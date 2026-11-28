@@ -1302,6 +1302,75 @@ func _ready() -> void:
 			else:
 				update_campaign_ui()
 				campaign_modal.visible = true
+		elif GameData.campaign_submode == "CHAMPIONSHIP":
+			var active_state = GameData.get_active_campaign_team_state()
+			var any_alive = false
+			for p in active_state:
+				if p.get("current_hp", 0) > 0:
+					any_alive = true
+					break
+			if GameData.championship_match_number > GameData.CHAMPIONSHIP_TOTAL_MATCHES or not any_alive or active_state.is_empty():
+				GameData.is_campaign_mode = false
+				update_adventure_regions_ui()
+				adventure_regions_modal.visible = true
+			else:
+				update_campaign_ui()
+				campaign_modal.visible = true
+				_check_and_run_camp_evolutions()
+		elif GameData.campaign_submode == "CHAOS":
+			var active_state = GameData.get_active_campaign_team_state()
+			var any_alive = false
+			for p in active_state:
+				if p.get("current_hp", 0) > 0:
+					any_alive = true
+					break
+			if GameData.chaos_match_number > GameData.CHAOS_TOTAL_MATCHES or not any_alive or active_state.is_empty():
+				GameData.is_campaign_mode = false
+				update_campaign_hub_ui()
+				campaign_hub_modal.visible = true
+			else:
+				update_campaign_ui()
+				campaign_modal.visible = true
+				_check_and_run_camp_evolutions()
+		elif GameData.campaign_submode == "TOURNAMENT":
+			var active_state = GameData.get_active_campaign_team_state()
+			var any_alive = false
+			for p in active_state:
+				if p.get("current_hp", 0) > 0:
+					any_alive = true
+					break
+			if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES or not any_alive or active_state.is_empty():
+				GameData.reset_campaign()
+				GameData.is_campaign_mode = false
+				update_campaign_hub_ui()
+				campaign_hub_modal.visible = true
+			else:
+				update_campaign_ui()
+				campaign_modal.visible = true
+				_check_and_run_camp_evolutions()
+		elif GameData.campaign_submode == "ADVENTURE":
+			var active_state = GameData.get_active_campaign_team_state()
+			var any_alive = false
+			for p in active_state:
+				if p.get("current_hp", 0) > 0:
+					any_alive = true
+					break
+			var total_stages = GameData.get_adventure_total_stages(GameData.adventure_current_episode)
+			if GameData.adventure_current_stage > total_stages or not any_alive or active_state.is_empty():
+				GameData.is_campaign_mode = false
+				if GameData.adventure_selected_region == "JOHTO":
+					_open_johto_episodes_modal()
+				elif GameData.adventure_selected_region == "HOENN":
+					_open_hoenn_episodes_modal()
+				elif GameData.adventure_selected_region == "SINNOH":
+					_open_sinnoh_episodes_modal()
+				else:
+					update_adventure_episodes_ui()
+					adventure_episodes_modal.visible = true
+			else:
+				update_campaign_ui()
+				campaign_modal.visible = true
+				_check_and_run_camp_evolutions()
 		else:
 			var active_state = GameData.get_active_campaign_team_state()
 			if active_state.size() > 0:
@@ -5900,11 +5969,11 @@ func update_campaign_ui() -> void:
 	var camp_desc = campaign_modal.get_node_or_null("Box/Desc")
 	var camp_team_header = campaign_modal.get_node_or_null("Box/TeamHeader")
 	if btn_camp_stadium_guide:
-		btn_camp_stadium_guide.visible = (GameData.campaign_submode not in ["ADVENTURE", "CHAMPIONSHIP"])
+		btn_camp_stadium_guide.visible = (GameData.campaign_submode in ["TOURNAMENT", "CHAOS"])
 		if GameData.campaign_submode == "CHAOS":
-			btn_camp_stadium_guide.text = "📖 View Chaos Odyssey Guide"
+			btn_camp_stadium_guide.text = "📖 Guía de la Odisea del Caos" if GameData.is_spanish() else "📖 View Chaos Odyssey Guide"
 		else:
-			btn_camp_stadium_guide.text = "📖 View Encounters Guide (All 9 Rounds)"
+			btn_camp_stadium_guide.text = "📖 Guía de Encuentros (9 Rondas)" if GameData.is_spanish() else "📖 View Encounters Guide (All 9 Rounds)"
 	if btn_championship_history:
 		btn_championship_history.visible = (GameData.campaign_submode == "CHAMPIONSHIP")
 	if GameData.campaign_submode == "ADVENTURE":
@@ -6197,7 +6266,7 @@ func update_campaign_ui() -> void:
 				match_info["phase_name"],
 				bonus_str
 			]
-			btn_start_campaign_battle.text = "⚔️ START BATTLE (%d/%d)" % [
+			btn_start_campaign_battle.text = ("⚔️ INICIAR COMBATE (%d/%d)" if GameData.is_spanish() else "⚔️ START BATTLE (%d/%d)") % [
 				GameData.campaign_match_number,
 				GameData.TOURNAMENT_TOTAL_MATCHES
 			]

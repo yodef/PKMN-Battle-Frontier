@@ -1295,42 +1295,44 @@ func _on_return_to_menu() -> void:
 	if GameData.is_online_pvp:
 		OnlineManager.leave_or_delete_room()
 		GameData.is_online_pvp = false
-	if not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "LAKE_OF_RAGE":
-		GameData.is_campaign_mode = false
-		GameData.campaign_submode = "ADVENTURE"
-		GameData.save_profile()
-	elif not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "PSYCHIC_DUEL":
-		GameData.reset_psychic_duel_run()
-		GameData.is_campaign_mode = false
-		GameData.campaign_submode = "ADVENTURE"
-		GameData.save_profile()
-	elif not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "CELESTIAL_FLIGHT":
-		GameData.reset_celestial_flight_run()
-		GameData.is_campaign_mode = false
-		GameData.campaign_submode = "ADVENTURE"
-		GameData.save_profile()
-	elif not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "PRIMAL_CALL":
-		GameData.reset_primal_call_run()
-		GameData.is_campaign_mode = false
-		GameData.campaign_submode = "ADVENTURE"
-		GameData.save_profile()
-	elif not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "ADVENTURE":
-		# Solo si se abandona a mitad de combate (forfeit):
-		# Si sales antes de terminar el combate, se reinicia el progreso del episodio conservando los recursos G y Diamonds
-		GameData.reset_adventure_episode(GameData.adventure_current_episode)
-		GameData.is_campaign_mode = false
-		GameData.save_profile()
-	elif not is_battle_over and GameData.is_campaign_mode and GameData.campaign_submode == "CHAOS":
-		if GameData.chaos_match_number == GameData.CHAOS_TOTAL_MATCHES:
-			GameData.chaos_last_played_date = Time.get_date_string_from_system()
-		GameData.reset_chaos_odyssey()
-		GameData.is_campaign_mode = false
-		GameData.save_profile()
-	elif GameData.is_campaign_mode and GameData.campaign_submode == "TOURNAMENT":
-		if (is_battle_over and not is_victory) or not is_battle_over:
+	if not is_battle_over and GameData.is_campaign_mode:
+		if GameData.campaign_submode == "LAKE_OF_RAGE":
+			GameData.is_campaign_mode = false
+			GameData.campaign_submode = "ADVENTURE"
+			GameData.save_profile()
+		elif GameData.campaign_submode == "PSYCHIC_DUEL":
+			GameData.reset_psychic_duel_run()
+			GameData.is_campaign_mode = false
+			GameData.campaign_submode = "ADVENTURE"
+			GameData.save_profile()
+		elif GameData.campaign_submode == "CELESTIAL_FLIGHT":
+			GameData.reset_celestial_flight_run()
+			GameData.is_campaign_mode = false
+			GameData.campaign_submode = "ADVENTURE"
+			GameData.save_profile()
+		elif GameData.campaign_submode == "PRIMAL_CALL":
+			GameData.reset_primal_call_run()
+			GameData.is_campaign_mode = false
+			GameData.campaign_submode = "ADVENTURE"
+			GameData.save_profile()
+		elif GameData.campaign_submode == "CHAMPIONSHIP":
+			GameData.reset_championship_league(false)
+			GameData.is_campaign_mode = false
+			GameData.save_profile()
+		elif GameData.campaign_submode == "ADVENTURE":
+			GameData.reset_adventure_episode(GameData.adventure_current_episode)
+			GameData.is_campaign_mode = false
+			GameData.save_profile()
+		elif GameData.campaign_submode == "CHAOS":
+			if GameData.chaos_match_number == GameData.CHAOS_TOTAL_MATCHES:
+				GameData.chaos_last_played_date = Time.get_date_string_from_system()
+			GameData.reset_chaos_odyssey()
+			GameData.is_campaign_mode = false
+			GameData.save_profile()
+		elif GameData.campaign_submode == "TOURNAMENT":
 			GameData.reset_campaign()
-		GameData.is_campaign_mode = false
-		GameData.save_profile()
+			GameData.is_campaign_mode = false
+			GameData.save_profile()
 	if bgm_player and bgm_player.playing:
 		bgm_player.stop()
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
@@ -4767,7 +4769,6 @@ func _resolve_battle_victory() -> void:
 					
 				# Reiniciar progreso del run del episodio al terminar para evitar farmear al jefe
 				GameData.reset_adventure_episode(ep_id)
-				GameData.is_campaign_mode = false
 				GameData.last_adventure_episode_conquered = true
 				GameData.save_profile()
 				show_game_over(
@@ -4820,7 +4821,6 @@ func _resolve_battle_victory() -> void:
 				GameData.chaos_last_played_date = Time.get_date_string_from_system()
 				var mined_diamonds = get_boss_diamond_rewards_for_damage(boss_damage_taken_total)
 				GameData.reset_chaos_odyssey()
-				GameData.is_campaign_mode = false
 				GameData.save_profile()
 				show_game_over(
 					"💎 CRYSTAL ONIX TRIAL COMPLETED!",
@@ -4860,7 +4860,6 @@ func _resolve_battle_victory() -> void:
 			if cur_round >= 3:
 				var was_first_clear = not GameData.psychic_duel_first_clear_claimed
 				GameData.complete_psychic_duel()
-				GameData.is_campaign_mode = false
 				if was_first_clear:
 					show_game_over(
 						"🔮 ¡DUELO CONTRA LOS PSÍQUICOS SUPERADO!",
@@ -4908,7 +4907,6 @@ func _resolve_battle_victory() -> void:
 			if cur_round >= 3:
 				var was_first_clear = not GameData.celestial_flight_first_clear_claimed
 				GameData.complete_celestial_flight()
-				GameData.is_campaign_mode = false
 				if was_first_clear:
 					show_game_over(
 						"🪽 ¡EL VUELO CELESTIAL SUPERADO!",
@@ -4956,7 +4954,6 @@ func _resolve_battle_victory() -> void:
 			if cur_round >= 4:
 				var was_first_clear = not GameData.primal_call_first_clear_claimed
 				GameData.complete_primal_call()
-				GameData.is_campaign_mode = false
 				if was_first_clear:
 					show_game_over(
 						"🌋 ¡LLAMADO PRIMIGENIO SUPERADO!",
@@ -5009,7 +5006,6 @@ func _resolve_battle_victory() -> void:
 				var was_first_clear = not GameData.championship_first_clear_claimed
 				GameData.record_championship_victory(player_team)
 				GameData.reset_championship_league(false)
-				GameData.is_campaign_mode = false
 				GameData.save_profile()
 				
 				if was_first_clear:
@@ -5182,7 +5178,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 		if GameData.campaign_submode == "ADVENTURE":
 			var ep_id = GameData.adventure_current_episode
 			GameData.reset_adventure_episode(ep_id)
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			var defeat_title = "⚔️ DOUBLE K.O. • DEFEAT!" if is_double_ko else "💀 DEFEATED IN ADVENTURE!"
 			var defeat_body = ""
@@ -5203,7 +5198,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 				GameData.chaos_last_played_date = Time.get_date_string_from_system()
 				var mined_diamonds = get_boss_diamond_rewards_for_damage(boss_damage_taken_total)
 				GameData.reset_chaos_odyssey()
-				GameData.is_campaign_mode = false
 				GameData.save_profile()
 				show_game_over(
 					"💎 CHAOS ODYSSEY - BOSS RESULT",
@@ -5215,14 +5209,12 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 				)
 			else:
 				GameData.reset_chaos_odyssey()
-				GameData.is_campaign_mode = false
 				GameData.save_profile()
 				show_game_over(
 					"💀 ELIMINATED FROM CHAOS ODYSSEY!",
 					"All your Pokémon have fainted in battle.\nThe Chaos run was reset, but your Gold and Diamonds are safe!%s\nYou can re-enter Chaos Odyssey to try again." % preserved_msg
 				)
 		elif GameData.campaign_submode == "LAKE_OF_RAGE":
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			show_game_over(
 				"💀 DERROTA EN EL LAGO DE LA FURIA",
@@ -5230,7 +5222,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 		elif GameData.campaign_submode == "PSYCHIC_DUEL":
 			GameData.reset_psychic_duel_run()
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			show_game_over(
 				"💀 DERROTA EN EL DUELO PSÍQUICO",
@@ -5238,7 +5229,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 		elif GameData.campaign_submode == "CELESTIAL_FLIGHT":
 			GameData.reset_celestial_flight_run()
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			show_game_over(
 				"💀 DERROTA EN EL VUELO CELESTIAL",
@@ -5246,7 +5236,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 		elif GameData.campaign_submode == "PRIMAL_CALL":
 			GameData.reset_primal_call_run()
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			show_game_over(
 				"💀 DERROTA EN EL LLAMADO PRIMIGENIO",
@@ -5254,7 +5243,6 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 		elif GameData.campaign_submode == "CHAMPIONSHIP":
 			GameData.reset_championship_league(false)
-			GameData.is_campaign_mode = false
 			GameData.save_profile()
 			show_game_over(
 				"💀 DERROTA EN LA LIGA DE CAMPEONATO",
@@ -7864,38 +7852,54 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 		GameData.just_completed_tutorial_combat1 = false
 		btn_restart.visible = false
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
-			btn_game_over_menu.text = "🗺️ Return to Johto"
+			btn_game_over_menu.text = "🗺️ Volver a Johto" if GameData.is_spanish() else "🗺️ Return to Johto"
 		elif GameData.campaign_submode == "PSYCHIC_DUEL":
 			if GameData.psychic_duel_current_round > 3 or (is_battle_over and not is_victory):
-				btn_game_over_menu.text = "🗺️ Volver a Kanto"
+				btn_game_over_menu.text = "🗺️ Volver a Kanto" if GameData.is_spanish() else "🗺️ Return to Kanto"
 			else:
-				btn_game_over_menu.text = "⛺ Campamento (Ronda %d/3)" % GameData.psychic_duel_current_round
+				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/3)" % GameData.psychic_duel_current_round) if GameData.is_spanish() else ("⛺ Camp (Round %d/3)" % GameData.psychic_duel_current_round)
 		elif GameData.campaign_submode == "CELESTIAL_FLIGHT":
 			if GameData.celestial_flight_current_round > 3 or (is_battle_over and not is_victory):
-				btn_game_over_menu.text = "🗺️ Volver a Johto"
+				btn_game_over_menu.text = "🗺️ Volver a Johto" if GameData.is_spanish() else "🗺️ Return to Johto"
 			else:
-				btn_game_over_menu.text = "⛺ Campamento (Ronda %d/3)" % GameData.celestial_flight_current_round
+				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/3)" % GameData.celestial_flight_current_round) if GameData.is_spanish() else ("⛺ Camp (Round %d/3)" % GameData.celestial_flight_current_round)
 		elif GameData.campaign_submode == "PRIMAL_CALL":
 			if GameData.primal_call_current_round > 4 or (is_battle_over and not is_victory):
-				btn_game_over_menu.text = "🗺️ Volver a Hoenn"
+				btn_game_over_menu.text = "🗺️ Volver a Hoenn" if GameData.is_spanish() else "🗺️ Return to Hoenn"
 			else:
-				btn_game_over_menu.text = "⛺ Campamento (Ronda %d/4)" % GameData.primal_call_current_round
+				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/4)" % GameData.primal_call_current_round) if GameData.is_spanish() else ("⛺ Camp (Round %d/4)" % GameData.primal_call_current_round)
+		elif GameData.campaign_submode == "CHAMPIONSHIP":
+			if GameData.championship_match_number > GameData.CHAMPIONSHIP_TOTAL_MATCHES:
+				btn_game_over_menu.text = "🏆 Salón de la Fama" if GameData.is_spanish() else "🏆 Hall of Fame"
+			elif is_battle_over and not is_victory:
+				btn_game_over_menu.text = "🗺️ Volver a la Liga" if GameData.is_spanish() else "🗺️ Return to League"
+			else:
+				var next_m = GameData.championship_match_number
+				var phase_label = "vs Campeón" if next_m == 5 else ("Fase %d/5" % next_m)
+				btn_game_over_menu.text = ("⛺ Campamento (%s)" % phase_label) if GameData.is_spanish() else ("⛺ Camp (%s)" % phase_label)
 		elif GameData.campaign_submode == "ADVENTURE":
-			btn_game_over_menu.text = "⛺ Camp / Shop"
-		elif GameData.campaign_submode == "CHAOS":
-			if GameData.chaos_match_number > GameData.CHAOS_TOTAL_MATCHES or "BOSS" in title_upper or "CRYSTAL ONIX" in title_upper:
-				btn_game_over_menu.text = "🏛️ Campaign Hub"
+			var total_st = GameData.get_adventure_total_stages(GameData.adventure_current_episode)
+			if GameData.adventure_current_stage > total_st or GameData.last_adventure_episode_conquered:
+				btn_game_over_menu.text = "🏆 Episodio Conquistado" if GameData.is_spanish() else "🏆 Episode Conquered"
+			elif is_battle_over and not is_victory:
+				btn_game_over_menu.text = "🗺️ Volver a Episodios" if GameData.is_spanish() else "🗺️ Return to Episodes"
 			else:
-				btn_game_over_menu.text = "⛺ Camp / Shop"
+				btn_game_over_menu.text = ("⛺ Campamento (Etapa %d/%d)" % [GameData.adventure_current_stage, total_st]) if GameData.is_spanish() else ("⛺ Camp (Stage %d/%d)" % [GameData.adventure_current_stage, total_st])
+		elif GameData.campaign_submode == "CHAOS":
+			if GameData.chaos_match_number > GameData.CHAOS_TOTAL_MATCHES or "BOSS" in title_upper or "CRYSTAL ONIX" in title_upper or (is_battle_over and not is_victory):
+				btn_game_over_menu.text = "🏛️ Volver al Hub" if GameData.is_spanish() else "🏛️ Campaign Hub"
+			else:
+				btn_game_over_menu.text = ("⛺ Campamento (Prueba %d/%d)" % [GameData.chaos_match_number, GameData.CHAOS_TOTAL_MATCHES]) if GameData.is_spanish() else ("⛺ Camp (Trial %d/%d)" % [GameData.chaos_match_number, GameData.CHAOS_TOTAL_MATCHES])
 		else:
 			if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
-				btn_game_over_menu.text = "🏆 Complete Tournament"
+				btn_game_over_menu.text = "🏆 Completar Torneo" if GameData.is_spanish() else "🏆 Complete Tournament"
 			elif is_battle_over and not is_victory:
 				btn_restart.visible = true
 				btn_restart.text = "🔄 Revancha" if GameData.is_spanish() else "🔄 Rematch"
 				btn_game_over_menu.text = "🏛️ Volver al Hub" if GameData.is_spanish() else "🏛️ Campaign Hub"
 			else:
-				btn_game_over_menu.text = "⛺ Camp / Shop"
+				var next_m = GameData.campaign_match_number
+				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/9)" % next_m) if GameData.is_spanish() else ("⛺ Camp / Shop (Round %d/9)" % next_m)
 	elif GameData.campaign_submode in ["ADVENTURE", "CHAOS"]:
 		btn_restart.visible = false
 		btn_game_over_menu.text = "⬅ Return to Campaign Hub"
