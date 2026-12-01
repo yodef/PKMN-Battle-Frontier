@@ -19305,26 +19305,37 @@ func _setup_online_mode_hub_modal() -> void:
 	bg.color = Color(0.03, 0.05, 0.09, 0.88)
 	online_mode_hub_modal.add_child(bg)
 
-	var center = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	online_mode_hub_modal.add_child(center)
+	var outer_margin = MarginContainer.new()
+	outer_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	outer_margin.add_theme_constant_override("margin_left", 16)
+	outer_margin.add_theme_constant_override("margin_right", 16)
+	outer_margin.add_theme_constant_override("margin_top", 24)
+	outer_margin.add_theme_constant_override("margin_bottom", 24)
+	online_mode_hub_modal.add_child(outer_margin)
+
+	var v_center = VBoxContainer.new()
+	v_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v_center.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer_margin.add_child(v_center)
 
 	var card = PanelContainer.new()
-	card.custom_minimum_size = Vector2(560, 0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = Color(0.07, 0.10, 0.16, 0.98)
 	sb.border_color = Color("#38BDF8")
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 16
-	sb.content_margin_bottom = 16
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
 	card.add_theme_stylebox_override("panel", sb)
-	center.add_child(card)
+	v_center.add_child(card)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 10)
 	card.add_child(vbox)
 
 	# Header
@@ -19336,12 +19347,12 @@ func _setup_online_mode_hub_modal() -> void:
 	title.name = "HubTitle"
 	title.text = "🌐 ONLINE BATTLE"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_font_size_override("font_size", 17)
 	title.add_theme_color_override("font_color", Color("#38BDF8"))
 	hdr.add_child(title)
 
 	online_hub_shiny_lbl = Label.new()
-	online_hub_shiny_lbl.add_theme_font_size_override("font_size", 12)
+	online_hub_shiny_lbl.add_theme_font_size_override("font_size", 11)
 	online_hub_shiny_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
 	hdr.add_child(online_hub_shiny_lbl)
 
@@ -19353,10 +19364,11 @@ func _setup_online_mode_hub_modal() -> void:
 	btn_x.pressed.connect(func(): online_mode_hub_modal.visible = false)
 	hdr.add_child(btn_x)
 
-	var cards_row = HBoxContainer.new()
-	cards_row.name = "ModeCardsRow"
-	cards_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(cards_row)
+	var cards_col = VBoxContainer.new()
+	cards_col.name = "ModeCardsRow"
+	cards_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_col.add_theme_constant_override("separation", 10)
+	vbox.add_child(cards_col)
 
 	# Card 1: FREE BATTLE
 	var free_card = _build_online_hub_mode_card(
@@ -19368,7 +19380,7 @@ func _setup_online_mode_hub_modal() -> void:
 			GameData.is_online_tourney_mode = false
 			_open_online_lobby()
 	)
-	cards_row.add_child(free_card)
+	cards_col.add_child(free_card)
 
 	# Card 2: ONLINE TOURNEY
 	var tourney_card = _build_online_hub_mode_card(
@@ -19382,7 +19394,7 @@ func _setup_online_mode_hub_modal() -> void:
 			else:
 				_open_team_select_for_online_tourney()
 	)
-	cards_row.add_child(tourney_card)
+	cards_col.add_child(tourney_card)
 
 	# Bottom Row: Friends + Back
 	var bot_row = HBoxContainer.new()
@@ -19709,26 +19721,28 @@ func _render_tourney_entry_view() -> void:
 	team_panel.add_theme_stylebox_override("panel", t_sb)
 	tourney_body_vbox.add_child(team_panel)
 
-	var t_hb = HBoxContainer.new()
-	t_hb.add_theme_constant_override("separation", 8)
-	team_panel.add_child(t_hb)
+	var t_vb = VBoxContainer.new()
+	t_vb.add_theme_constant_override("separation", 6)
+	team_panel.add_child(t_vb)
 
 	var badges_hb = HBoxContainer.new()
 	badges_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badges_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	badges_hb.add_theme_constant_override("separation", 6)
 	_render_pokemon_team_badges(badges_hb, GameData.get_online_tourney_team_ids())
-	t_hb.add_child(badges_hb)
+	t_vb.add_child(badges_hb)
 
 	var btn_edit = Button.new()
 	btn_edit.text = GameData.tr_text("✏️ Change Team", "✏️ Cambiar Equipo")
-	btn_edit.custom_minimum_size = Vector2(125, 34)
+	btn_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_edit.custom_minimum_size = Vector2(0, 32)
 	btn_edit.add_theme_font_size_override("font_size", 11)
 	_apply_retro_button_style(btn_edit, Color(0.20, 0.35, 0.55), Color(0.38, 0.68, 0.95), false)
 	btn_edit.pressed.connect(func():
 		online_tourney_modal.visible = false
 		_open_team_select_for_online_tourney()
 	)
-	t_hb.add_child(btn_edit)
+	t_vb.add_child(btn_edit)
 
 	# Action Row: Create Tourney + Join by Code
 	var act_hb = HBoxContainer.new()
@@ -20173,8 +20187,8 @@ func _render_tourney_camp_view() -> void:
 		ivb.add_child(hp_l)
 
 		var btn_col = HBoxContainer.new()
-		btn_col.add_theme_constant_override("separation", 4)
-		hb.add_child(btn_col)
+		btn_col.add_theme_constant_override("separation", 6)
+		ivb.add_child(btn_col)
 
 		if i > 0:
 			var btn_lead = Button.new()
