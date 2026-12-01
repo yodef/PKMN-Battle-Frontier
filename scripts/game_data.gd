@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.0"
+const GAME_VERSION: String = "v0.8.1"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -6594,12 +6594,391 @@ var player_rare_candies: int = 0:
 		rare_candies_changed.emit(player_rare_candies)
 
 signal mints_changed(new_count: int)
+signal shiny_tokens_changed(new_count: int)
 signal line_upgrades_changed()
 
 var player_mints: int = 0:
 	set(val):
 		player_mints = max(0, val)
 		mints_changed.emit(player_mints)
+
+var player_shiny_tokens: int = 0:
+	set(val):
+		player_shiny_tokens = max(0, val)
+		shiny_tokens_changed.emit(player_shiny_tokens)
+
+# ==============================================================================
+# --- ONLINE TOURNEY (8-PLAYER BRACKET) STATE, VALIDATOR & 18 PREDEFINED BOTS ---
+# ==============================================================================
+const ONLINE_TOURNEY_MAX_PLAYERS: int = 8
+const ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER: int = 25
+const ONLINE_TOURNEY_PRIZE_1ST_DIAMONDS: int = 25
+const ONLINE_TOURNEY_PRIZE_2ND_DIAMONDS: int = 15
+const ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS: int = 8
+
+var is_online_tourney_mode: bool = false
+var online_tourney_return_to_camp: bool = false
+var online_tourney_code: String = ""
+var online_tourney_match_index: int = -1
+var online_tourney_opponent_uid: String = ""
+var online_tourney_opponent_name: String = ""
+var online_tourney_opponent_is_bot: bool = false
+var online_tourney_team_state: Array[Dictionary] = []
+var online_tourney_earned_diamonds: int = 0
+var online_tourney_earned_gold: int = 0
+var online_tourney_prize_claimed: bool = false
+var online_tourney_last_match_won: bool = false
+var online_tourney_last_match_finished: bool = false
+
+# 18 predefined validated bot teams: [High-Stat Basic, Mid-Tier 2/3-Phase Basic, Legendary or High-Tier 3-Phase Basic]
+const ONLINE_TOURNEY_BOT_TEAMS: Array[Dictionary] = [
+	{"name": "Bot Red", "team": [146, 61, 1]},          # Lapras, Growlithe, Charmander
+	{"name": "Bot Lance", "team": [143, 144, 162]},     # Tauros, Magikarp, Dratini
+	{"name": "Bot Cynthia", "team": [446, 451, 447]},   # Spiritomb, Riolu, Gible
+	{"name": "Bot Steven", "team": [236, 99, 379]},     # Skarmory, Onix, Beldum
+	{"name": "Bot Drake", "team": [122, 354, 376]},     # Kangaskhan, Feebas, Bagon
+	{"name": "Bot Blue", "team": [142, 148, 2]},        # Pinsir, Eevee, Squirtle
+	{"name": "Bot Karen", "team": [364, 237, 251]},     # Absol, Houndour, Larvitar
+	{"name": "Bot Agatha", "team": [478, 224, 96]},     # Rotom, Sneasel, Ghastly
+	{"name": "Bot Tucker", "team": [329, 80, 260]},     # Torkoal, Ponyta, Torchic
+	{"name": "Bot Noland", "team": [223, 225, 257]},    # Heracross, Teddiursa, Treecko
+	{"name": "Bot Greta", "team": [246, 290, 69]},      # Miltank, Shroomish, Machop
+	{"name": "Bot Anabel", "team": [214, 128, 66]},     # Girafarig, Staryu, Abra
+	{"name": "Bot Eusine", "team": [340, 314, 250]},    # Zangoose, Electrike, Suicune
+	{"name": "Bot Volkner", "team": [343, 323, 160]},   # Solrock, Carvanha, Zapdos
+	{"name": "Bot Pryce", "team": [342, 94, 159]},      # Lunatone, Shellder, Articuno
+	{"name": "Bot Flint", "team": [341, 38, 249]},      # Seviper, Vulpix, Entei
+	{"name": "Bot Winona", "team": [362, 423, 386]},    # Tropius, Buizel, Latios
+	{"name": "Bot Tobias", "team": [374, 239, 490]}     # Relicanth, Phanpy, Darkrai
+]
+
+func get_online_tourney_player_uid() -> String:
+	var em = profile_email.strip_edges().to_lower()
+	if not em.is_empty():
+		return em
+	var pid = profile_id.strip_edges().to_lower()
+	if not pid.is_empty():
+		return pid
+	return "local_" + profile_name.strip_edges().to_lower().replace(" ", "_")
+
+func _find_catalog_entry_by_name(p_name: String) -> Dictionary:
+	var target = p_name.strip_edges().to_lower()
+	if target.is_empty():
+		return {}
+	for cid in pokemon_catalog.keys():
+		var e = pokemon_catalog[cid]
+		if str(e.get("name", "")).strip_edges().to_lower() == target:
+			return e
+	return {}
+
+func get_pokemon_evo_line_info(pkmn_id: int) -> Dictionary:
+	var cat = pokemon_catalog.get(pkmn_id, {})
+	if cat.is_empty():
+		return {"phases": 0, "final_tier": "D", "is_basic_form": false, "is_legendary": false, "bst": 0}
+	var st = str(cat.get("stage", "Basic")).strip_edges().to_lower()
+	var rar = str(cat.get("rarity", "Common")).strip_edges().to_lower()
+	var ev_from = str(cat.get("evolves_from", "")).strip_edges()
+	var is_leg = (st == "legendary") or (rar in ["legendary", "legendaria", "legendario"])
+	var is_boss = (st == "boss") or (rar == "boss") or (pkmn_id in ALL_BOSS_IDS) or (pkmn_id == CRYSTAL_ONIX_ID) or (pkmn_id == RED_GYARADOS_BOSS_ID)
+	var is_basic_form = (ev_from == "" and (st == "basic" or is_leg) and not is_boss)
+	var bst = int(cat.get("hp", 0)) + int(cat.get("attack", 0)) + int(cat.get("defense", 0)) + int(cat.get("speed", 0))
+
+	# Walk forward through evolutions to compute phase count and highest final tier
+	var tier_rank = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4, "S+": 5}
+	var best_final_tier = str(cat.get("tier", "C")).strip_edges().to_upper()
+	var max_phases = 1
+
+	var queue: Array = [[cat, 1]]
+	var visited: Dictionary = {str(cat.get("name", "")).to_lower(): true}
+	while not queue.is_empty():
+		var pair = queue.pop_front()
+		var cur: Dictionary = pair[0]
+		var depth: int = int(pair[1])
+		var ev_to_raw = str(cur.get("evolves_to", "")).strip_edges()
+		if ev_to_raw == "":
+			if depth > max_phases:
+				max_phases = depth
+				best_final_tier = str(cur.get("tier", "C")).strip_edges().to_upper()
+			elif depth == max_phases:
+				var ct = str(cur.get("tier", "C")).strip_edges().to_upper()
+				if tier_rank.get(ct, 0) > tier_rank.get(best_final_tier, 0):
+					best_final_tier = ct
+		else:
+			var parts = ev_to_raw.replace("|", ",").split(",")
+			var branched = false
+			for part in parts:
+				var n_name = part.strip_edges()
+				if n_name == "" or visited.has(n_name.to_lower()):
+					continue
+				var next_entry = _find_catalog_entry_by_name(n_name)
+				if not next_entry.is_empty():
+					visited[n_name.to_lower()] = true
+					queue.append([next_entry, depth + 1])
+					branched = true
+			if not branched and depth > max_phases:
+				max_phases = depth
+				best_final_tier = str(cur.get("tier", "C")).strip_edges().to_upper()
+
+	return {
+		"phases": max_phases,
+		"final_tier": best_final_tier,
+		"tier": str(cat.get("tier", "C")).strip_edges().to_upper(),
+		"is_basic_form": is_basic_form,
+		"is_legendary": is_leg,
+		"is_boss": is_boss,
+		"bst": bst
+	}
+
+func get_pokemon_tourney_slot_category(pkmn_id: int) -> String:
+	var info = get_pokemon_evo_line_info(pkmn_id)
+	if bool(info.get("is_boss", false)):
+		return "BOSS_INVALID"
+	if not bool(info.get("is_basic_form", false)):
+		return "EVOLVED_INVALID"
+	var phases = int(info.get("phases", 1))
+	var final_tier = str(info.get("final_tier", "C"))
+	var base_tier = str(info.get("tier", "C"))
+	var is_leg = bool(info.get("is_legendary", false))
+	var bst = int(info.get("bst", 0))
+
+	# Rule 3: Legendary OR 3-phase Pokémon whose final form is High Tier (S / S+)
+	if is_leg:
+		return "HIGH_ACE"
+	if phases >= 3 and final_tier in ["S", "S+"]:
+		return "HIGH_ACE"
+
+	# Rule 1: Single-stage High-Stat Basic (Tier A/S/S+ or BST >= 195)
+	if phases == 1 and (base_tier in ["A", "S", "S+"] or bst >= 195):
+		return "HIGH_BASIC"
+
+	# Rule 2: 2- or 3-phase Pokémon of Mid Tier (Final tier A, B, or C)
+	if phases >= 2 and final_tier in ["A", "B", "C"]:
+		return "MID_EVO"
+
+	return "UNQUALIFIED"
+
+func validate_online_tourney_team(team_ids: Array, require_unlocked: bool = true) -> Dictionary:
+	var errors: Array[String] = []
+	var has_high_basic = false
+	var has_mid_evo = false
+	var has_high_ace = false
+	var slot_tags: Dictionary = {}
+	var seen_ids: Dictionary = {}
+
+	for raw_id in team_ids:
+		var cid = int(raw_id)
+		var cat = pokemon_catalog.get(cid, {})
+		var cname = str(cat.get("name", "#%d" % cid))
+		if seen_ids.has(cid):
+			errors.append(tr_text("Duplicate Pokémon not allowed: %s", "No se permiten repetidos: %s") % cname)
+			continue
+		seen_ids[cid] = true
+		if require_unlocked and not is_pokemon_unlocked(cid):
+			errors.append(tr_text("%s is not unlocked.", "%s no está desbloqueado.") % cname)
+			continue
+		var role = get_pokemon_tourney_slot_category(cid)
+		slot_tags[cid] = role
+		if role == "BOSS_INVALID":
+			errors.append(tr_text("%s (Boss) is banned in Online Tourney.", "%s (Jefe) está prohibido en Torneo Online.") % cname)
+		elif role == "EVOLVED_INVALID":
+			errors.append(tr_text("%s must enter in its Basic unevolved form!", "¡%s debe entrar en su forma Básica sin evolucionar!") % cname)
+		elif role == "UNQUALIFIED":
+			errors.append(tr_text("%s does not fit any Online Tourney slot rule.", "%s no cumple ninguna de las 3 reglas del Torneo.") % cname)
+		elif role == "HIGH_BASIC":
+			if not has_high_basic:
+				has_high_basic = true
+			else:
+				errors.append(tr_text("Only 1 High-Stat Basic allowed (%s).", "Solo se permite 1 Básico de stats altos (%s).") % cname)
+		elif role == "MID_EVO":
+			if not has_mid_evo:
+				has_mid_evo = true
+			else:
+				errors.append(tr_text("Only 1 Mid-Tier 2/3-Phase Basic allowed (%s).", "Solo se permite 1 Pokémon de 2-3 fases Tier Medio (%s).") % cname)
+		elif role == "HIGH_ACE":
+			if not has_high_ace:
+				has_high_ace = true
+			else:
+				errors.append(tr_text("Only 1 Legendary or High-Tier 3-Phase Basic allowed (%s).", "Solo se permite 1 Legendario o 3 fases Tier Alto (%s).") % cname)
+
+	if team_ids.size() != 3:
+		errors.append(tr_text("Must select exactly 3 Pokémon (%d/3).", "Debes elegir exactamente 3 Pokémon (%d/3).") % team_ids.size())
+	if not has_high_basic:
+		errors.append(tr_text("Missing Slot 1: High-Stat single-stage Basic (Tier A).", "Falta Espacio 1: Básico de altos stats (Tier A)."))
+	if not has_mid_evo:
+		errors.append(tr_text("Missing Slot 2: Basic of a Mid-Tier 2 or 3-phase line.", "Falta Espacio 2: Básico de 2 o 3 fases de Tier Medio."))
+	if not has_high_ace:
+		errors.append(tr_text("Missing Slot 3: Legendary or Basic of a High-Tier (S/S+) 3-phase line.", "Falta Espacio 3: Legendario o Básico de 3 fases Tier Alto (S/S+)."))
+
+	var is_valid = (team_ids.size() == 3 and has_high_basic and has_mid_evo and has_high_ace and errors.is_empty())
+	return {
+		"valid": is_valid,
+		"has_high_basic": has_high_basic,
+		"has_mid_evo": has_mid_evo,
+		"has_high_ace": has_high_ace,
+		"errors": errors,
+		"slot_tags": slot_tags
+	}
+
+func init_online_tourney_team_state(team_ids: Array) -> void:
+	online_tourney_team_state.clear()
+	for raw_id in team_ids:
+		var cid = int(raw_id)
+		var inst = create_pokemon_instance(cid)
+		if inst:
+			online_tourney_team_state.append({
+				"id": cid,
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"max_hp": inst.max_hp,
+				"current_hp": inst.max_hp,
+				"current_exp": 0,
+				"max_exp": inst.get_required_exp(),
+				"burn_turns": 0,
+				"is_poisoned": false,
+				"is_flinched": false,
+				"held_item": ""
+			})
+	online_tourney_earned_diamonds = 0
+	online_tourney_earned_gold = 0
+	online_tourney_prize_claimed = false
+
+func heal_online_tourney_team_full() -> void:
+	for p in online_tourney_team_state:
+		var cid = int(p.get("id", -1))
+		var inst = create_pokemon_instance(cid)
+		if inst:
+			p["max_hp"] = inst.max_hp
+			p["current_hp"] = inst.max_hp
+			p["name"] = inst.name
+			p["stage"] = inst.stage
+			p["type"] = inst.type
+			p["speed"] = inst.speed
+			p["texture_path"] = inst.texture_path
+			p["max_exp"] = inst.get_required_exp()
+		else:
+			p["current_hp"] = int(p.get("max_hp", 50))
+		p["burn_turns"] = 0
+		p["is_poisoned"] = false
+		p["is_flinched"] = false
+
+func award_online_tourney_post_match_exp(won: bool) -> void:
+	# Award generous tourney EXP so Basic -> Stage 1 after QF and Stage 1 -> Stage 2 after SF
+	for p in online_tourney_team_state:
+		var cid = int(p.get("id", -1))
+		var req = get_pokemon_required_exp(cid)
+		if req > 0:
+			var cur = int(p.get("current_exp", 0))
+			var gain = req if won else int(ceil(float(req) * 0.75))
+			p["current_exp"] = min(req, cur + gain)
+			p["max_exp"] = req
+
+func evolve_online_tourney_member(team_idx: int, target_evo_id: int) -> bool:
+	if team_idx < 0 or team_idx >= online_tourney_team_state.size():
+		return false
+	var target_inst = create_pokemon_instance(target_evo_id)
+	if not target_inst:
+		return false
+	online_tourney_team_state[team_idx] = {
+		"id": target_evo_id,
+		"name": target_inst.name,
+		"stage": target_inst.stage,
+		"type": target_inst.type,
+		"speed": target_inst.speed,
+		"texture_path": target_inst.texture_path,
+		"max_hp": target_inst.max_hp,
+		"current_hp": target_inst.max_hp,
+		"current_exp": 0,
+		"max_exp": target_inst.get_required_exp(),
+		"burn_turns": 0,
+		"is_poisoned": false,
+		"is_flinched": false,
+		"held_item": ""
+	}
+	return true
+
+func get_online_tourney_team_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for p in online_tourney_team_state:
+		ids.append(int(p.get("id", 0)))
+	return ids
+
+func evolve_bot_team_for_round(base_team_ids: Array, round_num: int) -> Array[int]:
+	# Round 1 (QF): Basic forms | Round 2 (SF): evolve 1 step | Round 3 (Final/3rd): evolve up to 2 steps
+	var steps = clampi(round_num - 1, 0, 2)
+	var out: Array[int] = []
+	for raw_id in base_team_ids:
+		var cur_id = int(raw_id)
+		for _s in range(steps):
+			var cat = pokemon_catalog.get(cur_id, {})
+			var ev_raw = str(cat.get("evolves_to", "")).strip_edges()
+			if ev_raw == "":
+				break
+			var opts = ev_raw.replace("|", ",").split(",")
+			if opts.size() > 0:
+				var pick_name = opts[0].strip_edges()
+				var nxt = _find_catalog_entry_by_name(pick_name)
+				if not nxt.is_empty():
+					cur_id = int(nxt.get("id", cur_id))
+				else:
+					break
+		out.append(cur_id)
+	return out
+
+func get_tourney_next_evo_options(pkmn_id: int) -> Array[Dictionary]:
+	var options: Array[Dictionary] = []
+	var cat = pokemon_catalog.get(pkmn_id, {})
+	var ev_raw = str(cat.get("evolves_to", "")).strip_edges()
+	if ev_raw == "":
+		return options
+	for part in ev_raw.replace("|", ",").split(","):
+		var n_name = part.strip_edges()
+		if n_name == "":
+			continue
+		var nxt = _find_catalog_entry_by_name(n_name)
+		if not nxt.is_empty():
+			options.append(nxt)
+	return options
+
+func claim_online_tourney_podium_reward(placement: int) -> Dictionary:
+	if online_tourney_prize_claimed:
+		return {"diamonds": 0, "shiny_tokens": 0}
+	online_tourney_prize_claimed = true
+	var target_diamonds = 0
+	var tokens = 0
+	if placement == 1:
+		target_diamonds = ONLINE_TOURNEY_PRIZE_1ST_DIAMONDS
+		tokens = 1
+	elif placement == 2:
+		target_diamonds = ONLINE_TOURNEY_PRIZE_2ND_DIAMONDS
+	elif placement == 3:
+		target_diamonds = ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS
+	var remaining_cap = max(0, ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER - online_tourney_earned_diamonds)
+	var granted_diamonds = min(target_diamonds, remaining_cap)
+	if granted_diamonds > 0:
+		online_tourney_earned_diamonds += granted_diamonds
+		player_diamonds += granted_diamonds
+	if tokens > 0:
+		player_shiny_tokens += tokens
+	save_profile()
+	return {"diamonds": granted_diamonds, "shiny_tokens": tokens}
+
+func reset_online_tourney_runtime() -> void:
+	is_online_tourney_mode = false
+	online_tourney_return_to_camp = false
+	online_tourney_code = ""
+	online_tourney_match_index = -1
+	online_tourney_opponent_uid = ""
+	online_tourney_opponent_name = ""
+	online_tourney_opponent_is_bot = false
+	online_tourney_team_state.clear()
+	online_tourney_earned_diamonds = 0
+	online_tourney_earned_gold = 0
+	online_tourney_prize_claimed = false
+	online_tourney_last_match_won = false
+	online_tourney_last_match_finished = false
 
 # Dictionary: String(root_id) -> { "level": int (1..10), "nature": String }
 var player_line_upgrades: Dictionary = {}
@@ -11103,6 +11482,7 @@ func get_save_dict() -> Dictionary:
 			"diamonds": player_diamonds,
 			"rare_candies": player_rare_candies,
 			"mints": player_mints,
+			"shiny_tokens": player_shiny_tokens,
 			"gold": get_active_campaign_gold()
 		},
 		"line_upgrades": player_line_upgrades.duplicate(true),
@@ -11299,9 +11679,11 @@ func apply_save_dict(data: Dictionary) -> bool:
 	player_diamonds = int(econ.get("diamonds", 0))
 	player_rare_candies = int(econ.get("rare_candies", 0))
 	player_mints = int(econ.get("mints", 0))
+	player_shiny_tokens = int(econ.get("shiny_tokens", 0))
 	diamonds_changed.emit(player_diamonds)
 	rare_candies_changed.emit(player_rare_candies)
 	mints_changed.emit(player_mints)
+	shiny_tokens_changed.emit(player_shiny_tokens)
 	
 	var raw_upgrades = data.get("line_upgrades", {})
 	if typeof(raw_upgrades) == TYPE_DICTIONARY:
@@ -11745,6 +12127,7 @@ func erase_profile() -> void:
 	player_diamonds = 0
 	player_rare_candies = 0
 	player_mints = 0
+	player_shiny_tokens = 0
 	player_line_upgrades.clear()
 	set_active_campaign_gold(0)
 	

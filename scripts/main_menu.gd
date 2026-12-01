@@ -608,6 +608,22 @@ var team_sort_mode: String = "ID" # "ID", "DEX", "NAME"
 var selected_player_ids: Array[int] = []
 var selected_player_held_items: Array[String] = ["", "", ""]
 var slot_item_btns: Array[Button] = []
+var team_slot_views: Array = []
+
+# Online Battle Hub & Online Tourney UI modals
+var online_mode_hub_modal: Control = null
+var online_hub_shiny_lbl: Label = null
+var online_tourney_modal: Control = null
+var tourney_title_lbl: Label = null
+var tourney_sub_lbl: Label = null
+var tourney_body_scroll: ScrollContainer = null
+var tourney_body_vbox: VBoxContainer = null
+var tourney_status_lbl: Label = null
+var tourney_view_mode: String = "ENTRY" # "ENTRY", "QUEUE", "CAMP", "BRACKET"
+var tourney_join_code_input: LineEdit = null
+var tourney_open_list_box: VBoxContainer = null
+var tourney_evo_picker_modal: Control = null
+var tourney_pvp_connecting_match_idx: int = -1
 var equipping_held_item_slot: int = -1
 var camp_equipping_team_idx: int = -1
 var selected_enemy_ids: Array[int] = []
@@ -639,7 +655,7 @@ func _ready() -> void:
 	btn_campaign.pressed.connect(_on_campaign_pressed)
 	btn_quick_battle.pressed.connect(_on_quick_battle_pressed)
 	if btn_online_multiplayer:
-		btn_online_multiplayer.pressed.connect(_open_online_lobby)
+		btn_online_multiplayer.pressed.connect(_open_online_mode_hub)
 	btn_collection.pressed.connect(_on_collection_pressed)
 	btn_shop.pressed.connect(_on_shop_pressed)
 	btn_exit.pressed.connect(_on_exit_pressed)
@@ -1083,6 +1099,12 @@ func _ready() -> void:
 		OnlineManager.opponent_team_updated.connect(_on_online_opponent_team_updated)
 	if not OnlineManager.match_ready_to_start.is_connected(_on_online_match_ready):
 		OnlineManager.match_ready_to_start.connect(_on_online_match_ready)
+	if not OnlineManager.tourney_state_updated.is_connected(_on_tourney_state_updated):
+		OnlineManager.tourney_state_updated.connect(_on_tourney_state_updated)
+	if not OnlineManager.tourney_error.is_connected(_on_tourney_error):
+		OnlineManager.tourney_error.connect(_on_tourney_error)
+	if not OnlineManager.tourney_match_launch_ready.is_connected(_on_tourney_match_launch_ready):
+		OnlineManager.tourney_match_launch_ready.connect(_on_tourney_match_launch_ready)
 	join_code_input.text_submitted.connect(func(_t): _on_confirm_join_pressed())
 	join_code_input.gui_input.connect(func(event: InputEvent):
 		if (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
@@ -1106,6 +1128,12 @@ func _ready() -> void:
 		j_parent.move_child(b_pjc, join_code_input.get_index() + 1)
 	if not OnlineManager.match_ready_to_start.is_connected(_on_online_match_ready):
 		OnlineManager.match_ready_to_start.connect(_on_online_match_ready)
+	if not OnlineManager.tourney_state_updated.is_connected(_on_tourney_state_updated):
+		OnlineManager.tourney_state_updated.connect(_on_tourney_state_updated)
+	if not OnlineManager.tourney_error.is_connected(_on_tourney_error):
+		OnlineManager.tourney_error.connect(_on_tourney_error)
+	if not OnlineManager.tourney_match_launch_ready.is_connected(_on_tourney_match_launch_ready):
+		OnlineManager.tourney_match_launch_ready.connect(_on_tourney_match_launch_ready)
 	online_lobby_modal.visible = false
 	
 	# Modal Amigos (Friends System)
@@ -1227,8 +1255,13 @@ func _ready() -> void:
 	else:
 		login_modal.visible = false
 		
+	# Si regresamos de un combate de Online Tourney, reabrir el Campamento del Torneo
+	if GameData.online_tourney_return_to_camp:
+		GameData.online_tourney_return_to_camp = false
+		GameData.is_online_tourney_mode = false
+		_open_online_tourney_camp_after_battle()
 	# Si regresamos de completar el tutorial, un combate de campaña o de conquistar un episodio
-	if GameData.just_completed_tutorial_combat1 or (not GameData.tutorial_completed and (GameData.tutorial_step == 4 or GameData.tutorial_step == 5)):
+	elif GameData.just_completed_tutorial_combat1 or (not GameData.tutorial_completed and (GameData.tutorial_step == 4 or GameData.tutorial_step == 5)):
 		GameData.just_completed_tutorial_combat1 = false
 		GameData.campaign_submode = "ADVENTURE"
 		update_campaign_ui()
@@ -5914,10 +5947,10 @@ func update_campaign_ui() -> void:
 	var is_consumable_full = (consumable_count >= GameData.MAX_CONSUMABLE_ITEMS)
 	
 	if btn_camp_bag:
-		btn_camp_bag.text = "🎒 Bolso (%d/10)" % consumable_count
+		btn_camp_bag.text = "🎒 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
 	if camp_shop_stones_list and camp_shop_modal and camp_shop_modal.visible:
 		_refresh_camp_shop_stones_ui()
-	campaign_item_count_lbl.text = "Bolso: %d/10 Consumibles | %d Potions" % [consumable_count, potions]
+	campaign_item_count_lbl.text = GameData.tr_text("Bag: %d/10 Consumables | %d Potions", "Bolso: %d/10 Consumibles | %d Pociones") % [consumable_count, potions]
 	if campaign_super_potion_count_lbl:
 		campaign_super_potion_count_lbl.text = "Inventory: %d Super Potions" % super_potions
 	if campaign_hyper_potion_count_lbl:
@@ -7076,7 +7109,7 @@ func _setup_camp_modals() -> void:
 	bag_vbox.add_child(camp_bag_tab_bar)
 
 	btn_camp_tab_consumables = Button.new()
-	btn_camp_tab_consumables.text = "🧪 Bolso de Objetos"
+	btn_camp_tab_consumables.text = GameData.tr_text("🧪 Item Bag", "🧪 Bolso de Objetos")
 	btn_camp_tab_consumables.custom_minimum_size = Vector2(175, 32)
 	btn_camp_tab_consumables.add_theme_font_size_override("font_size", 12)
 	btn_camp_tab_consumables.pressed.connect(func():
@@ -7086,7 +7119,7 @@ func _setup_camp_modals() -> void:
 	camp_bag_tab_bar.add_child(btn_camp_tab_consumables)
 
 	btn_camp_tab_key_items = Button.new()
-	btn_camp_tab_key_items.text = "🗝️ Objetos Clave"
+	btn_camp_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos Equipables")
 	btn_camp_tab_key_items.custom_minimum_size = Vector2(150, 32)
 	btn_camp_tab_key_items.add_theme_font_size_override("font_size", 12)
 	btn_camp_tab_key_items.pressed.connect(func():
@@ -7315,6 +7348,17 @@ func _open_camp_bag_for_held_item(slot_idx: int) -> void:
 			camp_bag_items_view.visible = true
 		_refresh_camp_bag_items_ui()
 
+func _remove_pokemon_at_team_slot(slot_idx: int) -> void:
+	var is_player = (team_select_mode == "CAMPAIGN" or current_team_tab == "PLAYER")
+	var team = selected_player_ids if is_player else selected_enemy_ids
+	if slot_idx < 0 or slot_idx >= team.size():
+		return
+	team.remove_at(slot_idx)
+	if is_player and slot_idx < selected_player_held_items.size():
+		selected_player_held_items.remove_at(slot_idx)
+		selected_player_held_items.append("")
+	update_team_select_ui()
+
 func _setup_slots_container_held_item_buttons() -> void:
 	if not slot_item_btns.is_empty():
 		return
@@ -7324,31 +7368,171 @@ func _setup_slots_container_held_item_buttons() -> void:
 		team_select_modal.get_node_or_null("Box/SlotsContainer/Slot3")
 	]
 	var labels = [slot1_lbl, slot2_lbl, slot3_lbl]
+	var pokeball_empty_tex = load("res://assets/ui/menu_pokeball.png") if ResourceLoader.exists("res://assets/ui/menu_pokeball.png") else null
+	var pokeball_active_tex = load("res://assets/ui/menu_pokeball_active.png") if ResourceLoader.exists("res://assets/ui/menu_pokeball_active.png") else pokeball_empty_tex
+	team_slot_views.clear()
+
 	for i in range(3):
-		var slot_panel = slots[i]
-		var lbl = labels[i]
+		var slot_panel: PanelContainer = slots[i]
+		var lbl: Label = labels[i]
 		if not slot_panel or not lbl:
 			continue
+		slot_panel.custom_minimum_size = Vector2(0, 128)
 		slot_panel.remove_child(lbl)
+
 		var vbox = VBoxContainer.new()
 		vbox.name = "SlotVBox"
 		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		vbox.add_theme_constant_override("separation", 2)
+		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.add_theme_constant_override("separation", 4)
 		slot_panel.add_child(vbox)
+
+		# 1. Role Header Pill (Leader / Bench 1 / Bench 2)
+		var role_pill = PanelContainer.new()
+		role_pill.name = "RolePill"
+		role_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var role_lbl = Label.new()
+		role_lbl.name = "RoleLabel"
+		role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		role_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		role_lbl.add_theme_font_size_override("font_size", 10)
+		role_pill.add_child(role_lbl)
+		vbox.add_child(role_pill)
+
+		# 2. Interactive Pokéball + Pokémon Sprite Area (Click to remove!)
+		var sprite_center = CenterContainer.new()
+		sprite_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vbox.add_child(sprite_center)
+
+		var sprite_btn = Button.new()
+		sprite_btn.name = "BtnSlotSprite%d" % (i + 1)
+		sprite_btn.custom_minimum_size = Vector2(64, 64)
+		sprite_btn.focus_mode = Control.FOCUS_NONE
+		sprite_btn.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		sprite_btn.clip_contents = false
+
+		var sb_sprite_normal = StyleBoxFlat.new()
+		sb_sprite_normal.bg_color = Color(0.05, 0.08, 0.13, 0.92)
+		sb_sprite_normal.border_color = Color(0.28, 0.42, 0.58, 0.75)
+		sb_sprite_normal.set_border_width_all(2)
+		sb_sprite_normal.set_corner_radius_all(32)
+
+		var sb_sprite_hover = sb_sprite_normal.duplicate()
+		sb_sprite_hover.bg_color = Color(0.22, 0.08, 0.10, 0.95)
+		sb_sprite_hover.border_color = Color(0.95, 0.35, 0.35, 0.95)
+
+		var sb_sprite_disabled = sb_sprite_normal.duplicate()
+		sb_sprite_disabled.bg_color = Color(0.04, 0.06, 0.10, 0.78)
+		sb_sprite_disabled.border_color = Color(0.22, 0.30, 0.42, 0.55)
+
+		sprite_btn.add_theme_stylebox_override("normal", sb_sprite_normal)
+		sprite_btn.add_theme_stylebox_override("hover", sb_sprite_hover)
+		sprite_btn.add_theme_stylebox_override("pressed", sb_sprite_hover)
+		sprite_btn.add_theme_stylebox_override("disabled", sb_sprite_disabled)
+
+		# Pokéball background watermark texture inside sprite slot
+		var pb_margin = MarginContainer.new()
+		pb_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pb_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pb_margin.add_theme_constant_override("margin_left", 9)
+		pb_margin.add_theme_constant_override("margin_right", 9)
+		pb_margin.add_theme_constant_override("margin_top", 9)
+		pb_margin.add_theme_constant_override("margin_bottom", 9)
+		sprite_btn.add_child(pb_margin)
+
+		var pb_bg = TextureRect.new()
+		pb_bg.name = "PokeballBg"
+		pb_bg.texture = pokeball_empty_tex
+		pb_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pb_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pb_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		pb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pb_bg.modulate = Color(0.82, 0.90, 1.0, 0.42)
+		pb_margin.add_child(pb_bg)
+
+		# Pokémon Sprite overlaid on Pokéball texture
+		var pk_margin = MarginContainer.new()
+		pk_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pk_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pk_margin.add_theme_constant_override("margin_left", 4)
+		pk_margin.add_theme_constant_override("margin_right", 4)
+		pk_margin.add_theme_constant_override("margin_top", 4)
+		pk_margin.add_theme_constant_override("margin_bottom", 4)
+		sprite_btn.add_child(pk_margin)
+
+		var pk_sprite = TextureRect.new()
+		pk_sprite.name = "PokemonSprite"
+		pk_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pk_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pk_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pk_sprite.visible = false
+		pk_margin.add_child(pk_sprite)
+
+		# Small corner "✕" remove indicator badge (visible when occupied)
+		var rm_badge = PanelContainer.new()
+		rm_badge.name = "RemoveBadge"
+		rm_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rm_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		rm_badge.offset_left = -16
+		rm_badge.offset_top = -2
+		rm_badge.offset_right = 2
+		rm_badge.offset_bottom = 16
+		var rm_sb = StyleBoxFlat.new()
+		rm_sb.bg_color = Color(0.82, 0.18, 0.22, 0.96)
+		rm_sb.border_color = Color(1.0, 0.85, 0.85, 0.95)
+		rm_sb.set_border_width_all(1)
+		rm_sb.set_corner_radius_all(9)
+		rm_badge.add_theme_stylebox_override("panel", rm_sb)
+		var rm_lbl = Label.new()
+		rm_lbl.text = "✕"
+		rm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rm_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rm_lbl.add_theme_font_size_override("font_size", 9)
+		rm_lbl.add_theme_color_override("font_color", Color.WHITE)
+		rm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rm_badge.add_child(rm_lbl)
+		rm_badge.visible = false
+		sprite_btn.add_child(rm_badge)
+
+		var s_idx = i
+		sprite_btn.pressed.connect(func(): _remove_pokemon_at_team_slot(s_idx))
+		sprite_center.add_child(sprite_btn)
+
+		# 3. Pokémon Name Label
+		lbl.custom_minimum_size = Vector2(0, 18)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		vbox.add_child(lbl)
-		
+
+		# 4. Held Item Button
 		var btn = Button.new()
 		btn.name = "BtnHeldItem%d" % (i + 1)
-		btn.custom_minimum_size = Vector2(0, 26)
+		btn.custom_minimum_size = Vector2(0, 24)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.add_theme_font_size_override("font_size", 10)
-		btn.text = "🎒 + Item"
+		btn.text = GameData.tr_text("🎒 + Item", "🎒 + Objeto")
 		_apply_retro_button_style(btn, Color(0.20, 0.25, 0.32), Color(0.40, 0.50, 0.65), false)
-		var s_idx = i
 		btn.pressed.connect(func(): _open_camp_bag_for_held_item(s_idx))
 		vbox.add_child(btn)
 		slot_item_btns.append(btn)
+
+		team_slot_views.append({
+			"panel": slot_panel,
+			"role_pill": role_pill,
+			"role_lbl": role_lbl,
+			"sprite_btn": sprite_btn,
+			"pb_bg": pb_bg,
+			"pk_sprite": pk_sprite,
+			"rm_badge": rm_badge,
+			"name_lbl": lbl,
+			"pb_empty_tex": pokeball_empty_tex,
+			"pb_active_tex": pokeball_active_tex,
+			"sb_sprite_normal": sb_sprite_normal,
+			"sb_sprite_hover": sb_sprite_hover,
+			"sb_sprite_disabled": sb_sprite_disabled
+		})
 
 func _refresh_camp_bag_items_ui() -> void:
 	if not camp_bag_items_view:
@@ -7366,17 +7550,17 @@ func _refresh_camp_bag_items_ui() -> void:
 		
 	if btn_close_camp_bag:
 		if equipping_held_item_slot >= 0:
-			btn_close_camp_bag.text = "⬅ Back to Team Selection"
+			btn_close_camp_bag.text = GameData.tr_text("⬅ Back to Team Selection", "⬅ Volver a Selección de Equipo")
 		else:
-			btn_close_camp_bag.text = "⬅ Back to Camp"
+			btn_close_camp_bag.text = GameData.tr_text("⬅ Back to Camp", "⬅ Volver al Campamento")
 
 	if btn_camp_tab_consumables and btn_camp_tab_key_items:
-		btn_camp_tab_consumables.text = "🧪 Bolso (%d/10)" % consumable_count
-		btn_camp_tab_key_items.text = "🎒 Held Items"
+		btn_camp_tab_consumables.text = "🧪 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
+		btn_camp_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos")
 		if camp_bag_active_tab == "consumables":
 			_apply_retro_button_style(btn_camp_tab_consumables, Color(0.20, 0.45, 0.65), Color(0.35, 0.70, 0.95), false)
 			_apply_retro_button_style(btn_camp_tab_key_items, Color(0.18, 0.22, 0.28), Color(0.30, 0.38, 0.48), false)
-			camp_bag_capacity_lbl.text = "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)" % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
+			camp_bag_capacity_lbl.text = GameData.tr_text("📦 Capacity: %d / %d Consumables (Not carried over between campaigns)", "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)") % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
 		else:
 			_apply_retro_button_style(btn_camp_tab_consumables, Color(0.18, 0.22, 0.28), Color(0.30, 0.38, 0.48), false)
 			_apply_retro_button_style(btn_camp_tab_key_items, Color(0.65, 0.45, 0.15), Color(0.95, 0.70, 0.25), false)
@@ -7384,15 +7568,15 @@ func _refresh_camp_bag_items_ui() -> void:
 				var p_name = ""
 				if equipping_held_item_slot < selected_player_ids.size():
 					p_name = " (%s)" % get_card_short_name(selected_player_ids[equipping_held_item_slot])
-				camp_bag_capacity_lbl.text = "🎒 EQUIPAR HELD ITEM - Slot %d%s" % [equipping_held_item_slot + 1, p_name]
+				camp_bag_capacity_lbl.text = GameData.tr_text("🎒 EQUIP HELD ITEM - Slot %d%s", "🎒 EQUIPAR OBJETO - Espacio %d%s") % [equipping_held_item_slot + 1, p_name]
 			elif camp_equipping_team_idx >= 0:
 				var c_team = GameData.get_active_campaign_team_state()
 				var p_name = ""
 				if camp_equipping_team_idx < c_team.size():
 					p_name = " (%s)" % str(c_team[camp_equipping_team_idx].get("name", "Pokémon"))
-				camp_bag_capacity_lbl.text = "🎒 EQUIPAR / CAMBIAR OBJETO%s" % p_name
+				camp_bag_capacity_lbl.text = GameData.tr_text("🎒 EQUIP / CHANGE HELD ITEM%s", "🎒 EQUIPAR / CAMBIAR OBJETO%s") % p_name
 			else:
-				camp_bag_capacity_lbl.text = "🎒 Held Items (Objetos Clave permanentes equipables a tu equipo)"
+				camp_bag_capacity_lbl.text = GameData.tr_text("🎒 Held Items (Permanent equippable Key Items for your team)", "🎒 Objetos Equipables (Objetos Clave permanentes para tu equipo)")
 
 	var item_defs = []
 	if camp_bag_active_tab == "consumables":
@@ -7417,20 +7601,20 @@ func _refresh_camp_bag_items_ui() -> void:
 			},
 			{
 				"id": "revive",
-				"name": "Revive",
-				"desc": "Revives a fainted Pokémon with 50% max HP.",
+				"name": GameData.tr_text("Revive", "Revivir"),
+				"desc": GameData.tr_text("Revives a fainted Pokémon with 50% max HP.", "Revive a un Pokémon debilitado con 50% de sus PS máximos."),
 				"stock": inv.get("revive", 0)
 			},
 			{
 				"id": "remedy",
-				"name": "Remedy",
-				"desc": "Cures all negative status conditions (Burn, Poison, Flinch, etc).",
+				"name": GameData.tr_text("Remedy", "Remedio"),
+				"desc": GameData.tr_text("Cures all negative status conditions (Burn, Poison, Flinch, etc).", "Cura todos los estados alterados (Quemadura, Veneno, Retroceso, etc.)."),
 				"stock": inv.get("remedy", 0)
 			},
 			{
 				"id": "ether",
-				"name": "Ether",
-				"desc": "Restores 100% Energy (⚡). Used during combat.",
+				"name": GameData.tr_text("Ether", "Éter"),
+				"desc": GameData.tr_text("Restores 100% Energy (⚡). Used during combat.", "Restaura 100% de Energía (⚡). Se usa en combate."),
 				"stock": inv.get("ether", 0)
 			}
 		]
@@ -7510,36 +7694,36 @@ func _refresh_camp_bag_items_ui() -> void:
 			var holder_idx = GameData.get_campaign_team_held_item_holder(item_id)
 			if equipping_held_item_slot >= 0:
 				if equipping_held_item_slot < selected_player_held_items.size() and selected_player_held_items[equipping_held_item_slot] == item_id:
-					stock_lbl.text = "[Equipado en este Pokémon]"
+					stock_lbl.text = GameData.tr_text("[Equipped on this Pokémon]", "[Equipado en este Pokémon]")
 					stock_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
 				elif selected_player_held_items.has(item_id):
 					var other_slot = selected_player_held_items.find(item_id)
-					stock_lbl.text = "[Equipado en Slot %d]" % (other_slot + 1)
+					stock_lbl.text = GameData.tr_text("[Equipped on Slot %d]", "[Equipado en Espacio %d]") % (other_slot + 1)
 					stock_lbl.add_theme_color_override("font_color", Color("#80DEEA"))
 				else:
-					stock_lbl.text = "[Disponible]"
+					stock_lbl.text = GameData.tr_text("[Available]", "[Disponible]")
 					stock_lbl.add_theme_color_override("font_color", Color("#81C784"))
 			elif camp_equipping_team_idx >= 0:
 				if holder_idx == camp_equipping_team_idx:
-					stock_lbl.text = "[Equipado en este Pokémon]"
+					stock_lbl.text = GameData.tr_text("[Equipped on this Pokémon]", "[Equipado en este Pokémon]")
 					stock_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
 				elif holder_idx >= 0:
 					var h_name = c_team[holder_idx].get("name", "Slot %d" % (holder_idx + 1))
-					stock_lbl.text = "[Equipado en %s]" % h_name
+					stock_lbl.text = GameData.tr_text("[Equipped on %s]", "[Equipado en %s]") % h_name
 					stock_lbl.add_theme_color_override("font_color", Color("#80DEEA"))
 				else:
-					stock_lbl.text = "[Disponible]"
+					stock_lbl.text = GameData.tr_text("[Available]", "[Disponible]")
 					stock_lbl.add_theme_color_override("font_color", Color("#81C784"))
 			else:
 				if holder_idx >= 0:
 					var h_name = c_team[holder_idx].get("name", "Slot %d" % (holder_idx + 1))
-					stock_lbl.text = "[Equipado: %s]" % h_name
+					stock_lbl.text = GameData.tr_text("[Equipped: %s]", "[Equipado: %s]") % h_name
 					stock_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
 				else:
-					stock_lbl.text = "[Disponible]"
+					stock_lbl.text = GameData.tr_text("[Available]", "[Disponible]")
 					stock_lbl.add_theme_color_override("font_color", Color("#81C784"))
 		else:
-			stock_lbl.text = "[Owned: %d]" % stock
+			stock_lbl.text = GameData.tr_text("[Owned: %d]", "[Cantidad: %d]") % stock
 			stock_lbl.add_theme_color_override("font_color", Color("#FFD54F") if stock > 0 else Color("#78909C"))
 		stock_lbl.add_theme_font_size_override("font_size", 11)
 		title_row.add_child(stock_lbl)
@@ -7560,7 +7744,7 @@ func _refresh_camp_bag_items_ui() -> void:
 			var cur_slot = equipping_held_item_slot
 			var cur_it = item_id
 			if cur_slot < selected_player_held_items.size() and selected_player_held_items[cur_slot] == cur_it:
-				use_btn.text = "❌ Unequip / Quitar"
+				use_btn.text = GameData.tr_text("❌ Unequip", "❌ Quitar")
 				_apply_retro_button_style(use_btn, Color(0.75, 0.25, 0.25), Color(0.95, 0.40, 0.40), false)
 				use_btn.pressed.connect(func():
 					selected_player_held_items[cur_slot] = ""
@@ -7570,7 +7754,7 @@ func _refresh_camp_bag_items_ui() -> void:
 				)
 			elif selected_player_held_items.has(cur_it):
 				var other_slot = selected_player_held_items.find(cur_it)
-				use_btn.text = "🔄 Mover (Slot %d)" % (other_slot + 1)
+				use_btn.text = GameData.tr_text("🔄 Move (Slot %d)", "🔄 Mover (Esp. %d)") % (other_slot + 1)
 				_apply_retro_button_style(use_btn, Color(0.70, 0.50, 0.15), Color(0.95, 0.75, 0.25), false)
 				use_btn.pressed.connect(func():
 					selected_player_held_items[other_slot] = ""
@@ -7580,7 +7764,7 @@ func _refresh_camp_bag_items_ui() -> void:
 					_refresh_camp_bag_items_ui()
 				)
 			else:
-				use_btn.text = "✅ Equip / Equipar"
+				use_btn.text = GameData.tr_text("✅ Equip", "✅ Equipar")
 				_apply_retro_button_style(use_btn, Color(0.22, 0.63, 0.41), Color(0.40, 0.85, 0.60), false)
 				use_btn.pressed.connect(func():
 					selected_player_held_items[cur_slot] = cur_it
@@ -7594,7 +7778,7 @@ func _refresh_camp_bag_items_ui() -> void:
 			var holder_idx = GameData.get_campaign_team_held_item_holder(cur_it)
 			var c_team = GameData.get_active_campaign_team_state()
 			if holder_idx == cur_team_idx:
-				use_btn.text = "❌ Quitar"
+				use_btn.text = GameData.tr_text("❌ Unequip", "❌ Quitar")
 				_apply_retro_button_style(use_btn, Color(0.75, 0.25, 0.25), Color(0.95, 0.40, 0.40), false)
 				use_btn.pressed.connect(func():
 					GameData.remove_campaign_team_held_item(cur_team_idx)
@@ -7604,7 +7788,7 @@ func _refresh_camp_bag_items_ui() -> void:
 				)
 			elif holder_idx >= 0:
 				var other_p_name = c_team[holder_idx].get("name", "Slot %d" % (holder_idx + 1))
-				use_btn.text = "🔄 Mover aquí"
+				use_btn.text = GameData.tr_text("🔄 Move here", "🔄 Mover aquí")
 				_apply_retro_button_style(use_btn, Color(0.70, 0.50, 0.15), Color(0.95, 0.75, 0.25), false)
 				use_btn.pressed.connect(func():
 					GameData.set_campaign_team_held_item(cur_team_idx, cur_it)
@@ -7613,7 +7797,7 @@ func _refresh_camp_bag_items_ui() -> void:
 					_refresh_camp_bag_items_ui()
 				)
 			else:
-				use_btn.text = "✅ Equipar"
+				use_btn.text = GameData.tr_text("✅ Equip", "✅ Equipar")
 				_apply_retro_button_style(use_btn, Color(0.22, 0.63, 0.41), Color(0.40, 0.85, 0.60), false)
 				use_btn.pressed.connect(func():
 					GameData.set_campaign_team_held_item(cur_team_idx, cur_it)
@@ -7625,7 +7809,7 @@ func _refresh_camp_bag_items_ui() -> void:
 			var cur_it = item_id
 			var holder_idx = GameData.get_campaign_team_held_item_holder(cur_it)
 			if holder_idx >= 0:
-				use_btn.text = "❌ Quitar"
+				use_btn.text = GameData.tr_text("❌ Unequip", "❌ Quitar")
 				_apply_retro_button_style(use_btn, Color(0.75, 0.25, 0.25), Color(0.95, 0.40, 0.40), false)
 				use_btn.pressed.connect(func():
 					GameData.remove_campaign_team_held_item(holder_idx)
@@ -7634,7 +7818,7 @@ func _refresh_camp_bag_items_ui() -> void:
 					_refresh_camp_bag_items_ui()
 				)
 				var btn_change_target = Button.new()
-				btn_change_target.text = "🔄 Cambiar"
+				btn_change_target.text = GameData.tr_text("🔄 Change", "🔄 Cambiar")
 				btn_change_target.custom_minimum_size = Vector2(80, 36)
 				btn_change_target.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				btn_change_target.add_theme_font_size_override("font_size", 11)
@@ -7644,7 +7828,7 @@ func _refresh_camp_bag_items_ui() -> void:
 				)
 				hbox.add_child(btn_change_target)
 			else:
-				use_btn.text = "✅ Equipar"
+				use_btn.text = GameData.tr_text("✅ Equip", "✅ Equipar")
 				_apply_retro_button_style(use_btn, Color(0.22, 0.63, 0.41), Color(0.40, 0.85, 0.60), false)
 				use_btn.pressed.connect(func():
 					_show_camp_bag_held_item_targets(cur_it)
@@ -7988,7 +8172,7 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 	camp_bag_targets_view.visible = true
 	
 	var item_name = GameData.get_item_display_name(item_id)
-	camp_bag_prompt_lbl.text = "Elige a qué Pokémon equipar: %s" % item_name
+	camp_bag_prompt_lbl.text = GameData.tr_text("Choose a Pokémon to equip: %s", "Elige a qué Pokémon equipar: %s") % item_name
 	
 	for child in camp_bag_targets_container.get_children():
 		child.queue_free()
@@ -8029,7 +8213,7 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 		hbox.add_child(info_vbox)
 		
 		var name_lbl = Label.new()
-		var role_tag = "👑 Líder" if i == 0 else "🔄 Banca %d" % i
+		var role_tag = GameData.tr_text("👑 Leader", "👑 Líder") if i == 0 else (GameData.tr_text("🔄 Bench %d", "🔄 Banca %d") % i)
 		name_lbl.text = "%s • %s" % [p_name, role_tag]
 		name_lbl.add_theme_font_size_override("font_size", 13)
 		name_lbl.add_theme_color_override("font_color", Color.WHITE)
@@ -8037,13 +8221,13 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 		
 		var held_desc_lbl = Label.new()
 		if cur_held == item_id:
-			held_desc_lbl.text = "🎒 Ya tiene equipado este objeto"
+			held_desc_lbl.text = GameData.tr_text("🎒 Already holding this item", "🎒 Ya tiene equipado este objeto")
 			held_desc_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
 		elif cur_held != "":
-			held_desc_lbl.text = "🎒 Objeto actual: %s" % GameData.get_item_display_name(cur_held)
+			held_desc_lbl.text = GameData.tr_text("🎒 Current item: %s", "🎒 Objeto actual: %s") % GameData.get_item_display_name(cur_held)
 			held_desc_lbl.add_theme_color_override("font_color", Color("#80DEEA"))
 		else:
-			held_desc_lbl.text = "🎒 Sin objeto equipado"
+			held_desc_lbl.text = GameData.tr_text("🎒 No held item", "🎒 Sin objeto equipado")
 			held_desc_lbl.add_theme_color_override("font_color", Color("#81C784"))
 		held_desc_lbl.add_theme_font_size_override("font_size", 11)
 		info_vbox.add_child(held_desc_lbl)
@@ -8055,7 +8239,7 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 		
 		var target_idx = i
 		if cur_held == item_id:
-			action_btn.text = "❌ Quitar"
+			action_btn.text = GameData.tr_text("❌ Unequip", "❌ Quitar")
 			_apply_retro_button_style(action_btn, Color(0.75, 0.25, 0.25), Color(0.95, 0.40, 0.40), false)
 			action_btn.pressed.connect(func():
 				GameData.remove_campaign_team_held_item(target_idx)
@@ -8068,7 +8252,7 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 				_refresh_camp_bag_items_ui()
 			)
 		elif cur_held != "":
-			action_btn.text = "🔄 Reemplazar"
+			action_btn.text = GameData.tr_text("🔄 Replace", "🔄 Reemplazar")
 			_apply_retro_button_style(action_btn, Color(0.70, 0.50, 0.15), Color(0.95, 0.75, 0.25), false)
 			action_btn.pressed.connect(func():
 				GameData.set_campaign_team_held_item(target_idx, item_id)
@@ -8081,7 +8265,7 @@ func _show_camp_bag_held_item_targets(item_id: String) -> void:
 				_refresh_camp_bag_items_ui()
 			)
 		else:
-			action_btn.text = "✅ Equipar"
+			action_btn.text = GameData.tr_text("✅ Equip", "✅ Equipar")
 			_apply_retro_button_style(action_btn, Color(0.22, 0.63, 0.41), Color(0.40, 0.85, 0.60), false)
 			action_btn.pressed.connect(func():
 				GameData.set_campaign_team_held_item(target_idx, item_id)
@@ -8333,10 +8517,10 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	grid_row2.add_theme_constant_override("separation", 6)
 	stats_col.add_child(grid_row2)
 	
-	_create_stat_pill(grid_row2, "👟 SPD", str(spd_val), Color("#FFD54F"), Color("#FF6F00"))
+	_create_stat_pill(grid_row2, GameData.tr_text("👟 SPD", "👟 VEL"), str(spd_val), Color("#FFD54F"), Color("#FF6F00"))
 	_create_stat_pill(grid_row2, "⚡ NRG", "%d⚡" % nrg_val, Color("#FFF59D"), Color("#F57F17"))
 	var reg_str = str(p.get("region", full_inst.region if ("region" in full_inst) else "Kanto")).strip_edges().capitalize()
-	_create_stat_pill(grid_row2, "📍 REGION", reg_str, Color("#B0BEC5"), Color("#263238"))
+	_create_stat_pill(grid_row2, GameData.tr_text("📍 REGION", "📍 REGIÓN"), reg_str, Color("#B0BEC5"), Color("#263238"))
 	
 	var weak = full_inst.weakness if full_inst.weakness != "" else GameData.get_default_weakness_for_type(p_type)
 	var res = GameData.get_effective_resistances(p_type, full_inst.resistant)
@@ -8347,8 +8531,13 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	wr_lbl.bbcode_enabled = true
 	wr_lbl.fit_content = true
 	wr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var res_str = ", ".join(res) if not res.is_empty() else "None"
-	wr_lbl.text = "[color=#FF8A80]Debilidad (+2):[/color] %s   |   [color=#81D4FA]Resistencia (-2):[/color] %s" % [weak if weak != "" else "None", res_str]
+	var none_lbl = GameData.tr_text("None", "Ninguna")
+	var weak_disp = weak if (weak != "" and weak != "NONE") else none_lbl
+	var res_str = ", ".join(res) if not res.is_empty() else none_lbl
+	wr_lbl.text = GameData.tr_text(
+		"[color=#FF8A80]Weakness (x2):[/color] %s   |   [color=#81D4FA]Resistance (x0.5):[/color] %s",
+		"[color=#FF8A80]Debilidad (x2):[/color] %s   |   [color=#81D4FA]Resistencia (x0.5):[/color] %s"
+	) % [weak_disp, res_str]
 	wr_lbl.add_theme_font_size_override("normal_font_size", 10)
 	wr_box.add_child(wr_lbl)
 	stats_col.add_child(wr_box)
@@ -8356,7 +8545,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	if from_camp:
 		var cur_exp = int(p.get("current_exp", 0))
 		var req_exp = full_inst.get_required_exp()
-		var exp_str = "MAX (Final)" if req_exp <= 0 else "%d / %d" % [cur_exp, req_exp]
+		var exp_str = GameData.tr_text("MAX (Final)", "MÁX (Final)") if req_exp <= 0 else "%d / %d" % [cur_exp, req_exp]
 		var exp_lbl = Label.new()
 		exp_lbl.text = "🌟 EXP: %s" % exp_str
 		exp_lbl.add_theme_font_size_override("font_size", 10)
@@ -8366,16 +8555,16 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		var cond_lbl = Label.new()
 		cond_lbl.add_theme_font_size_override("font_size", 10)
 		if cur_hp <= 0:
-			cond_lbl.text = "Condición: 💀 Fainted / Debilitado"
+			cond_lbl.text = GameData.tr_text("Condition: 💀 Fainted", "Condición: 💀 Debilitado")
 			cond_lbl.add_theme_color_override("font_color", Color("#EF5350"))
 		elif int(p.get("burn_turns", 0)) > 0 or bool(p.get("is_poisoned", false)):
 			var s_list = []
-			if int(p.get("burn_turns", 0)) > 0: s_list.append("🔥 Burned (%d)" % int(p.get("burn_turns", 0)))
-			if bool(p.get("is_poisoned", false)): s_list.append("🟣 Poisoned")
-			cond_lbl.text = "Condición: " + ", ".join(s_list)
+			if int(p.get("burn_turns", 0)) > 0: s_list.append(GameData.tr_text("🔥 Burned (%d)", "🔥 Quemado (%d)") % int(p.get("burn_turns", 0)))
+			if bool(p.get("is_poisoned", false)): s_list.append(GameData.tr_text("🟣 Poisoned", "🟣 Envenenado"))
+			cond_lbl.text = GameData.tr_text("Condition: ", "Condición: ") + ", ".join(s_list)
 			cond_lbl.add_theme_color_override("font_color", Color("#FFA726"))
 		else:
-			cond_lbl.text = "Condición: 💚 Saludable (100% Listo)"
+			cond_lbl.text = GameData.tr_text("Condition: 💚 Healthy (100% Ready)", "Condición: 💚 Saludable (100% Listo)")
 			cond_lbl.add_theme_color_override("font_color", Color("#81C784"))
 		stats_col.add_child(cond_lbl)
 		
@@ -8383,13 +8572,13 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		var held_row = HBoxContainer.new()
 		held_row.add_theme_constant_override("separation", 6)
 		var held_lbl = Label.new()
-		held_lbl.text = "🎒 Objeto: %s" % (GameData.get_item_display_name(cur_held) if cur_held != "" else "Ninguno")
+		held_lbl.text = GameData.tr_text("🎒 Held Item: %s", "🎒 Objeto: %s") % (GameData.get_item_display_name(cur_held) if cur_held != "" else GameData.tr_text("None", "Ninguno"))
 		held_lbl.add_theme_font_size_override("font_size", 10)
 		held_lbl.add_theme_color_override("font_color", Color("#FFD54F") if cur_held != "" else Color("#B0BEC5"))
 		held_row.add_child(held_lbl)
 		
 		var btn_insp_held = Button.new()
-		btn_insp_held.text = "🔄 Cambiar" if cur_held != "" else "🎒 + Equipar"
+		btn_insp_held.text = GameData.tr_text("🔄 Change", "🔄 Cambiar") if cur_held != "" else GameData.tr_text("🎒 + Equip", "🎒 + Equipar")
 		btn_insp_held.custom_minimum_size = Vector2(85, 20)
 		btn_insp_held.add_theme_font_size_override("font_size", 9)
 		_apply_compact_order_button_style(btn_insp_held, Color(0.65, 0.48, 0.15), Color(0.95, 0.75, 0.25), false)
@@ -8412,7 +8601,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		var evo_info = GameData.get_pokemon_evolution_chain_status(cid)
 		var evo_color = Color(evo_info.get("color_hex", "#78909C"))
 		var evo_txt_lbl = Label.new()
-		evo_txt_lbl.text = "Evolución: %s %s" % [evo_info.get("icon", "—"), evo_info.get("text_badge", "")]
+		evo_txt_lbl.text = GameData.tr_text("Evolution: %s %s", "Evolución: %s %s") % [evo_info.get("icon", "—"), evo_info.get("text_badge", "")]
 		evo_txt_lbl.add_theme_font_size_override("font_size", 10)
 		evo_txt_lbl.add_theme_color_override("font_color", evo_color)
 		stats_col.add_child(evo_txt_lbl)
@@ -8422,7 +8611,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	
 	# --- 3. SECCIÓN DE MOVIMIENTOS Y PRECISIÓN ---
 	var moves_hdr = Label.new()
-	moves_hdr.text = "⚔️ POKÉMON MOVES & ACCURACY"
+	moves_hdr.text = GameData.tr_text("⚔️ POKÉMON MOVES & ACCURACY", "⚔️ MOVIMIENTOS Y PRECISIÓN")
 	moves_hdr.add_theme_font_size_override("font_size", 12)
 	moves_hdr.add_theme_color_override("font_color", Color("#80DEEA"))
 	vbox.add_child(moves_hdr)
@@ -8457,7 +8646,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		m_head.add_child(m_ico)
 		
 		var m_title = Label.new()
-		m_title.text = "Move %d: %s [%s]" % [m_idx + 1, m.name, m.type]
+		m_title.text = GameData.tr_text("Move %d: %s [%s]", "Mov. %d: %s [%s]") % [m_idx + 1, m.name, m.type]
 		m_title.add_theme_font_size_override("font_size", 12)
 		m_title.add_theme_color_override("font_color", Color("#FFE082"))
 		m_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -8466,13 +8655,13 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		var cat_lbl = Label.new()
 		cat_lbl.add_theme_font_size_override("font_size", 9)
 		if m.base_damage <= 0:
-			cat_lbl.text = "[STATUS / UTILIDAD]"
+			cat_lbl.text = GameData.tr_text("[STATUS / UTILITY]", "[ESTADO / UTILIDAD]")
 			cat_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
 		elif m.effect_type == "MULTI_ATTACK":
-			cat_lbl.text = "[MULTI-HIT]"
+			cat_lbl.text = GameData.tr_text("[MULTI-HIT]", "[MULTI-GOLPE]")
 			cat_lbl.add_theme_color_override("font_color", Color("#CE93D8"))
 		else:
-			cat_lbl.text = "[ATAQUE DIRECTO]"
+			cat_lbl.text = GameData.tr_text("[DIRECT ATTACK]", "[ATAQUE DIRECTO]")
 			cat_lbl.add_theme_color_override("font_color", Color("#FF8A80"))
 		m_head.add_child(cat_lbl)
 		
@@ -8480,12 +8669,12 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		metrics_row.add_theme_constant_override("separation", 6)
 		m_box.add_child(metrics_row)
 		
-		var pwr_str = "%d PWR" % m.base_damage if (m.base_damage > 0 and m.effect_type != "MULTI_ATTACK") else ("Multi-Hit" if m.effect_type == "MULTI_ATTACK" else "0 PWR")
+		var pwr_str = "%d PWR" % m.base_damage if (m.base_damage > 0 and m.effect_type != "MULTI_ATTACK") else (GameData.tr_text("Multi-Hit", "Multi-Golpe") if m.effect_type == "MULTI_ATTACK" else "0 PWR")
 		var acc_val = m.accuracy if ("accuracy" in m) else 100
-		_create_stat_pill(metrics_row, "💥 Power", pwr_str, Color("#FFCC80"), Color("#E65100"))
-		_create_stat_pill(metrics_row, "🎯 Acc", "%d%%" % acc_val, Color("#80CBC4"), Color("#004D40"))
-		_create_stat_pill(metrics_row, "⚡ Cost", "%d⚡" % m.cost, Color("#FFF59D"), Color("#F57F17"))
-		_create_stat_pill(metrics_row, "⚡ Req", "%d⚡" % m.min_energy_req, Color("#E1BEE7"), Color("#4A148C"))
+		_create_stat_pill(metrics_row, GameData.tr_text("💥 Power", "💥 Poder"), pwr_str, Color("#FFCC80"), Color("#E65100"))
+		_create_stat_pill(metrics_row, GameData.tr_text("🎯 Acc", "🎯 Prec."), "%d%%" % acc_val, Color("#80CBC4"), Color("#004D40"))
+		_create_stat_pill(metrics_row, GameData.tr_text("⚡ Cost", "⚡ Coste"), "%d⚡" % m.cost, Color("#FFF59D"), Color("#F57F17"))
+		_create_stat_pill(metrics_row, GameData.tr_text("⚡ Req", "⚡ Req."), "%d⚡" % m.min_energy_req, Color("#E1BEE7"), Color("#4A148C"))
 		
 		var m_desc = RichTextLabel.new()
 		m_desc.bbcode_enabled = true
@@ -8514,7 +8703,10 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 			b_lbl.bbcode_enabled = true
 			b_lbl.fit_content = true
 			b_lbl.add_theme_font_size_override("normal_font_size", 10)
-			b_lbl.text = "[color=#FFB74D]🔥 Boost (+%d⚡ Energía):[/color] [color=#FFE0B2]%s[/color]" % [
+			b_lbl.text = GameData.tr_text(
+				"[color=#FFB74D]🔥 Boost (+%d⚡ Energy):[/color] [color=#FFE0B2]%s[/color]",
+				"[color=#FFB74D]🔥 Impulso (+%d⚡ Energía):[/color] [color=#FFE0B2]%s[/color]"
+			) % [
 				m.boost_cost,
 				GameData.format_move_boost_summary(m.boost_cost, m.boost_damage, m.effect_type, m.description)
 			]
@@ -8542,7 +8734,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		pas_panel.add_child(p_box)
 		
 		var p_title = Label.new()
-		p_title.text = "✨ Habilidad Pasiva: %s" % full_inst.passive_name
+		p_title.text = GameData.tr_text("✨ Passive Ability: %s", "✨ Habilidad Pasiva: %s") % full_inst.passive_name
 		p_title.add_theme_font_size_override("font_size", 11)
 		p_title.add_theme_color_override("font_color", Color("#CE93D8"))
 		p_box.add_child(p_title)
@@ -8559,7 +8751,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	vbox.add_child(sep3)
 	
 	var btn_done = Button.new()
-	btn_done.text = "⬅ Volver al Campamento / Back to Camp" if from_camp else "⬅ Cerrar / Return"
+	btn_done.text = GameData.tr_text("⬅ Back to Camp", "⬅ Volver al Campamento") if from_camp else GameData.tr_text("⬅ Close", "⬅ Cerrar")
 	btn_done.custom_minimum_size = Vector2(0, 34)
 	btn_done.add_theme_font_size_override("font_size", 11)
 	btn_done.focus_mode = Control.FOCUS_NONE
@@ -9285,6 +9477,11 @@ func _on_close_team_select_pressed() -> void:
 	selected_player_held_items = ["", "", ""]
 	if team_select_mode == "ONLINE_LOBBY":
 		online_lobby_modal.visible = true
+	elif team_select_mode == "ONLINE_TOURNEY":
+		if OnlineManager.is_in_tourney:
+			_open_online_tourney_modal()
+		else:
+			_open_online_mode_hub()
 	elif team_select_mode == "CAMPAIGN":
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
 			GameData.campaign_submode = "ADVENTURE"
@@ -9374,10 +9571,20 @@ func build_team_select_cards_grid() -> void:
 	card_buttons_map.clear()
 	team_card_views_map.clear()
 	
-	var is_player = (team_select_mode == "CAMPAIGN" or current_team_tab == "PLAYER")
+	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY"] or current_team_tab == "PLAYER")
 	# Tanto jugador como rival/jugador 2 solo usan cartas desbloqueadas en el perfil
 	var pool = cards_data
-	if team_select_mode == "CAMPAIGN":
+	if team_select_mode == "ONLINE_TOURNEY":
+		var allowed_pool = []
+		for c in cards_data:
+			var cid = int(c.get("id", -1))
+			if not GameData.is_pokemon_unlocked(cid):
+				continue
+			var cat_role = GameData.get_pokemon_tourney_slot_category(cid)
+			if cat_role in ["HIGH_BASIC", "MID_EVO", "HIGH_ACE"]:
+				allowed_pool.append(c)
+		pool = allowed_pool
+	elif team_select_mode == "CAMPAIGN":
 		var allowed_pool = []
 		if GameData.campaign_submode == "CHAOS":
 			for c in cards_data:
@@ -9897,10 +10104,25 @@ func update_team_select_ui() -> void:
 		if clean_ids.size() != selected_player_ids.size():
 			selected_player_ids = clean_ids
 
-	var is_player = (team_select_mode == "CAMPAIGN" or current_team_tab == "PLAYER")
+	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY"] or current_team_tab == "PLAYER")
 	var active_team = selected_player_ids if is_player else selected_enemy_ids
 	
-	if team_select_mode == "ONLINE_LOBBY":
+	if team_select_mode == "ONLINE_TOURNEY":
+		if qb_mode_row:
+			qb_mode_row.visible = false
+		var val_res = GameData.validate_online_tourney_team(selected_player_ids)
+		var c1 = "✅" if bool(val_res["has_high_basic"]) else "❌"
+		var c2 = "✅" if bool(val_res["has_mid_evo"]) else "❌"
+		var c3 = "✅" if bool(val_res["has_high_ace"]) else "❌"
+		team_select_title.text = GameData.tr_text("🏆 ONLINE TOURNEY TEAM", "🏆 EQUIPO TORNEO ONLINE")
+		team_select_subtitle.text = GameData.tr_text(
+			"%s 1. High-Stat Basic (Tier A)  |  %s 2. Mid-Tier 2–3 Phase Basic\n%s 3. Legendary or High-Tier (S/S+) 3-Phase Basic (Unevolved!)",
+			"%s 1. Básico Stats Altos (Tier A)  |  %s 2. Básico 2–3 Fases Tier Medio\n%s 3. Legendario o Básico 3 Fases Tier Alto (S/S+, ¡sin evolucionar!)"
+		) % [c1, c2, c3]
+		btn_tab_player.text = GameData.tr_text("🏆 Tourney Team (%d/3)", "🏆 Equipo Torneo (%d/3)") % selected_player_ids.size()
+		btn_tab_enemy.visible = false
+		btn_random_enemy.visible = false
+	elif team_select_mode == "ONLINE_LOBBY":
 		if qb_mode_row:
 			qb_mode_row.visible = false
 		team_select_title.text = "🌐 ONLINE TEAM SELECTION"
@@ -9954,51 +10176,127 @@ func update_team_select_ui() -> void:
 	btn_tab_player.modulate = Color(0.4, 1.0, 0.5) if selected_player_ids.size() >= 1 else Color(1.0, 1.0, 1.0)
 	btn_tab_enemy.modulate = Color(0.3, 0.8, 1.0) if (GameData.is_pvp_mode and selected_enemy_ids.size() >= 1) else (Color(1.0, 0.65, 0.3) if selected_enemy_ids.size() >= 1 else Color(1.0, 1.0, 1.0))
 	
-	# Slots
-	var slot_color = Color(0.3, 1.0, 0.4) if is_player else (Color(0.3, 0.8, 1.0) if GameData.is_pvp_mode else Color(1.0, 0.6, 0.2))
-	var s1_title = "1st LEADER"
-	var s2_title = "2nd BENCH"
-	var s3_title = "3rd BENCH"
-	if team_select_mode != "CAMPAIGN":
-		var tag = ("P1" if is_player else "P2") if GameData.is_pvp_mode else ("YOU" if is_player else "AI")
-		s1_title = "LEADER (%s)" % tag
-		s2_title = "BENCH 1 (%s)" % tag
-		s3_title = "BENCH 2 (%s)" % tag
-		
-	if active_team.size() > 0:
-		slot1_lbl.text = "%s:\n%s" % [s1_title, get_card_short_name(active_team[0])]
-		slot1_lbl.modulate = slot_color
+	# Slots (Alta visibilidad + Textura de Pokébola + Tocar sprite para remover)
+	var is_es = GameData.is_spanish()
+	var slot_color = Color("#4ADE80") if is_player else (Color("#38BDF8") if GameData.is_pvp_mode else Color("#FB923C"))
+	var leader_accent = Color("#FFD54F") if is_player else (Color("#38BDF8") if GameData.is_pvp_mode else Color("#FFA726"))
+	var bench_accent = Color("#38BDF8") if is_player else (Color("#818CF8") if GameData.is_pvp_mode else Color("#F97316"))
+	var s_titles = [
+		"👑 1° LÍDER" if is_es else "👑 1st LEADER",
+		"🔄 2° BANCA" if is_es else "🔄 2nd BENCH",
+		"🔄 3° BANCA" if is_es else "🔄 3rd BENCH"
+	]
+	if team_select_mode != "CAMPAIGN" and team_select_mode != "ONLINE_LOBBY" and team_select_mode != "ONLINE_TOURNEY":
+		var tag = ("P1" if is_player else "P2") if GameData.is_pvp_mode else (("TÚ" if is_es else "YOU") if is_player else ("IA" if is_es else "AI"))
+		s_titles = [
+			("👑 LÍDER (%s)" if is_es else "👑 LEADER (%s)") % tag,
+			("🔄 BANCA 1 (%s)" if is_es else "🔄 BENCH 1 (%s)") % tag,
+			("🔄 BANCA 2 (%s)" if is_es else "🔄 BENCH 2 (%s)") % tag
+		]
+
+	if team_slot_views.size() == 3:
+		for i in range(3):
+			var sv: Dictionary = team_slot_views[i]
+			var spanel: PanelContainer = sv["panel"]
+			var rpill: PanelContainer = sv["role_pill"]
+			var rlbl: Label = sv["role_lbl"]
+			var sbtn: Button = sv["sprite_btn"]
+			var pb_bg: TextureRect = sv["pb_bg"]
+			var pk_spr: TextureRect = sv["pk_sprite"]
+			var rm_badge: PanelContainer = sv["rm_badge"]
+			var nlbl: Label = sv["name_lbl"]
+			var is_leader_slot = (i == 0)
+			var accent = leader_accent if is_leader_slot else bench_accent
+			var has_pkmn = (active_team.size() > i)
+
+			rlbl.text = s_titles[i]
+			var pill_sb = StyleBoxFlat.new()
+			pill_sb.set_corner_radius_all(5)
+			pill_sb.content_margin_left = 4
+			pill_sb.content_margin_right = 4
+			pill_sb.content_margin_top = 2
+			pill_sb.content_margin_bottom = 2
+			if has_pkmn:
+				pill_sb.bg_color = Color(accent.r * 0.28, accent.g * 0.28, accent.b * 0.28, 0.96)
+				pill_sb.border_color = accent
+				pill_sb.set_border_width_all(1)
+				rlbl.add_theme_color_override("font_color", Color.WHITE)
+			else:
+				pill_sb.bg_color = Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.14, 0.85)
+				pill_sb.border_color = Color(accent.r, accent.g, accent.b, 0.55)
+				pill_sb.set_border_width_all(1)
+				rlbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0, 0.95))
+			rpill.add_theme_stylebox_override("panel", pill_sb)
+
+			var card_sb = StyleBoxFlat.new()
+			card_sb.set_corner_radius_all(8)
+			card_sb.content_margin_left = 6
+			card_sb.content_margin_right = 6
+			card_sb.content_margin_top = 6
+			card_sb.content_margin_bottom = 6
+			if has_pkmn:
+				card_sb.bg_color = Color(0.09, 0.14, 0.22, 0.98) if not is_leader_slot else Color(0.14, 0.15, 0.11, 0.98)
+				card_sb.border_color = accent
+				card_sb.set_border_width_all(3 if is_leader_slot else 2)
+			else:
+				card_sb.bg_color = Color(0.07, 0.10, 0.16, 0.94)
+				card_sb.border_color = Color(accent.r, accent.g, accent.b, 0.55 if is_leader_slot else 0.42)
+				card_sb.set_border_width_all(2)
+			spanel.add_theme_stylebox_override("panel", card_sb)
+
+			if has_pkmn:
+				var pid = int(active_team[i])
+				var cat = GameData.pokemon_catalog.get(pid, {})
+				var tex_path = str(cat.get("texture_path", cat.get("texture_file", "")))
+				var p_tex = GameData.get_pokemon_texture(tex_path)
+				pk_spr.texture = p_tex
+				pk_spr.visible = (p_tex != null)
+				pb_bg.texture = sv["pb_active_tex"]
+				pb_bg.modulate = Color(1.0, 1.0, 1.0, 0.48)
+				rm_badge.visible = true
+				sbtn.disabled = false
+				sbtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				sbtn.tooltip_text = GameData.tr_text("Tap to remove from team", "Toca para quitar del equipo")
+				var sb_occ: StyleBoxFlat = sv["sb_sprite_normal"].duplicate()
+				sb_occ.border_color = accent
+				sb_occ.bg_color = Color(0.08, 0.12, 0.20, 0.96)
+				sbtn.add_theme_stylebox_override("normal", sb_occ)
+				nlbl.text = get_card_short_name(pid)
+				nlbl.modulate = slot_color
+			else:
+				pk_spr.texture = null
+				pk_spr.visible = false
+				pb_bg.texture = sv["pb_empty_tex"]
+				pb_bg.modulate = Color(0.80, 0.88, 1.0, 0.45)
+				rm_badge.visible = false
+				sbtn.disabled = true
+				sbtn.mouse_default_cursor_shape = Control.CURSOR_ARROW
+				sbtn.tooltip_text = ""
+				nlbl.text = "[Vacío]" if is_es else "[Empty]"
+				nlbl.modulate = Color(0.68, 0.76, 0.86)
 	else:
-		slot1_lbl.text = "%s:\n[Empty]" % s1_title
-		slot1_lbl.modulate = Color(0.7, 0.7, 0.7)
-		
-	if active_team.size() > 1:
-		slot2_lbl.text = "%s:\n%s" % [s2_title, get_card_short_name(active_team[1])]
-		slot2_lbl.modulate = slot_color
-	else:
-		slot2_lbl.text = "%s:\n[Empty]" % s2_title
-		slot2_lbl.modulate = Color(0.7, 0.7, 0.7)
-		
-	if active_team.size() > 2:
-		slot3_lbl.text = "%s:\n%s" % [s3_title, get_card_short_name(active_team[2])]
-		slot3_lbl.modulate = slot_color
-	else:
-		slot3_lbl.text = "%s:\n[Empty]" % s3_title
-		slot3_lbl.modulate = Color(0.7, 0.7, 0.7)
+		var fallback_lbls = [slot1_lbl, slot2_lbl, slot3_lbl]
+		for i in range(3):
+			if active_team.size() > i:
+				fallback_lbls[i].text = "%s:\n%s" % [s_titles[i], get_card_short_name(active_team[i])]
+				fallback_lbls[i].modulate = slot_color
+			else:
+				fallback_lbls[i].text = "%s:\n%s" % [s_titles[i], "[Vacío]" if is_es else "[Empty]"]
+				fallback_lbls[i].modulate = Color(0.7, 0.7, 0.7)
 		
 	# Actualizar botones de Held Items en Slots
 	while selected_player_held_items.size() < 3:
 		selected_player_held_items.append("")
 	for i in range(slot_item_btns.size()):
 		var s_btn = slot_item_btns[i]
-		if is_player and active_team.size() > i:
+		if is_player and active_team.size() > i and team_select_mode != "ONLINE_TOURNEY":
 			s_btn.visible = true
 			var cur_held = selected_player_held_items[i] if i < selected_player_held_items.size() else ""
 			if cur_held != "":
 				s_btn.text = "🎒 %s" % GameData.get_item_display_name(cur_held)
 				_apply_retro_button_style(s_btn, Color(0.70, 0.50, 0.15), Color(1.0, 0.85, 0.30), false)
 			else:
-				s_btn.text = "🎒 + Item"
+				s_btn.text = GameData.tr_text("🎒 + Item", "🎒 + Objeto")
 				_apply_retro_button_style(s_btn, Color(0.20, 0.25, 0.32), Color(0.40, 0.50, 0.65), false)
 		else:
 			s_btn.visible = false
@@ -10061,7 +10359,16 @@ func update_team_select_ui() -> void:
 			
 			name_lbl.add_theme_color_override("font_color", Color("#e2e8f0"))
 			
-	if team_select_mode == "ONLINE_LOBBY":
+	if team_select_mode == "ONLINE_TOURNEY":
+		var val_t = GameData.validate_online_tourney_team(selected_player_ids)
+		var is_ok = bool(val_t["valid"])
+		btn_start_battle.disabled = not is_ok
+		if is_ok:
+			btn_start_battle.text = GameData.tr_text("🏆 REGISTER VALID TEAM FOR TOURNEY!", "🏆 ¡REGISTRAR EQUIPO AL TORNEO!")
+		else:
+			var errs: Array = val_t["errors"]
+			btn_start_battle.text = "❌ " + (str(errs[0]) if not errs.is_empty() else GameData.tr_text("Invalid Tourney Team", "Equipo no permitido"))
+	elif team_select_mode == "ONLINE_LOBBY":
 		var p_count = selected_player_ids.size()
 		var ready = (p_count >= 1 and p_count <= 3)
 		btn_start_battle.disabled = not ready
@@ -10113,7 +10420,20 @@ func update_team_select_ui() -> void:
 			btn_start_battle.text = "Choose at least 1 for %s" % ("Player 2" if GameData.is_pvp_mode else "Rival AI")
 
 func _on_start_battle_pressed() -> void:
-	if team_select_mode == "ONLINE_LOBBY":
+	if team_select_mode == "ONLINE_TOURNEY":
+		var val_t = GameData.validate_online_tourney_team(selected_player_ids)
+		if not bool(val_t["valid"]):
+			return
+		GameData.init_online_tourney_team_state(selected_player_ids)
+		team_select_modal.visible = false
+		if OnlineManager.is_in_tourney and str(OnlineManager.tourney_state.get("status", "")) == "TOURNEY_LOBBY":
+			OnlineManager.set_tourney_lobby_ready(true, selected_player_ids)
+			tourney_view_mode = "QUEUE"
+		else:
+			tourney_view_mode = "ENTRY"
+		_open_online_tourney_modal()
+		return
+	elif team_select_mode == "ONLINE_LOBBY":
 		if selected_player_ids.size() < 1:
 			return
 		team_select_modal.visible = false
@@ -10497,6 +10817,9 @@ func _on_online_guest_connected(guest_name: String, guest_team: Array) -> void:
 	host_status_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
 
 func _on_online_guest_ready_changed(is_ready: bool) -> void:
+	if GameData.is_online_tourney_mode and OnlineManager.is_host and is_ready:
+		OnlineManager.start_online_match()
+		return
 	if is_ready:
 		if host_rival_ready_badge:
 			host_rival_ready_badge.text = "🟢 Rival: READY FOR BATTLE!"
@@ -10561,13 +10884,20 @@ func _on_online_match_ready() -> void:
 	GameData.enemy_team_ids = safe_enemy_ids
 
 	var safe_player_ids: Array[int] = []
-	for pid in selected_player_ids:
-		safe_player_ids.append(int(pid))
+	if GameData.is_online_tourney_mode and not GameData.online_tourney_team_state.is_empty():
+		safe_player_ids = GameData.get_online_tourney_team_ids()
+	else:
+		for pid in selected_player_ids:
+			safe_player_ids.append(int(pid))
 	if safe_player_ids.is_empty():
 		safe_player_ids.append(0)
 	GameData.player_team_ids = safe_player_ids
 	
 	online_lobby_modal.visible = false
+	if online_tourney_modal:
+		online_tourney_modal.visible = false
+	if online_mode_hub_modal:
+		online_mode_hub_modal.visible = false
 	team_select_modal.visible = false
 	if bgm_player and bgm_player.playing:
 		bgm_player.stop()
@@ -14440,26 +14770,29 @@ func show_collection_card(index: int) -> void:
 		var nat_key = eff.get("nature", "neutral")
 		var nat_name = GameData.get_nature_display_name(nat_key)
 		var nat_sum = GameData.get_nature_summary(nat_key)
-		detail_sub.text = "No. %s • Lv. %d • %s Nature • Stage: %s • %s Type • %s %s • [Tier %s] • Copies: x%d" % [p_num, lvl, nat_name, stage_raw, theme["name"], r_info.get("stars", "⭐"), r_info.get("name", "Common"), tier_str, stock]
+		detail_sub.text = GameData.tr_text(
+			"No. %s • Lv. %d • %s Nature • Stage: %s • %s Type • %s %s • [Tier %s] • Copies: x%d",
+			"N.º %s • Nv. %d • Naturaleza %s • Fase: %s • Tipo %s • %s %s • [Tier %s] • Copias: x%d"
+		) % [p_num, lvl, nat_name, stage_raw, theme["name"], r_info.get("stars", "⭐"), r_info.get("name", "Common"), tier_str, stock]
 		
 		stats_panel.visible = true
 		var evo_target = str(card.get("evolves_to", "")).strip_edges()
 		var req_exp_val = GameData.get_pokemon_required_exp(int(card.get("id", -1)))
-		var evo_suffix = ("  |  ⏫ Evolves to %s (%d EXP)" % [evo_target, req_exp_val]) if (evo_target != "" and req_exp_val > 0) else ""
-		stats_hp.text = "❤️ Max HP: %d HP%s" % [eff.hp, evo_suffix]
-		stats_spd.text = "👟 SPD: %d | ⚔️ ATK: %d | 🛡️ DEF: %d" % [eff.speed, eff.attack, eff.defense]
-		stats_energy.text = "🔋 Recovery: +%d EN / turn (Max: %d)  |  🏆 Rank: Tier %s" % [int(card.get("recover", 1)), int(card.get("energy", 3)), tier_str]
+		var evo_suffix = (GameData.tr_text("  |  ⏫ Evolves to %s (%d EXP)", "  |  ⏫ Evoluciona a %s (%d EXP)") % [evo_target, req_exp_val]) if (evo_target != "" and req_exp_val > 0) else ""
+		stats_hp.text = GameData.tr_text("❤️ Max HP: %d HP%s", "❤️ PS Máx.: %d HP%s") % [eff.hp, evo_suffix]
+		stats_spd.text = GameData.tr_text("👟 SPD: %d | ⚔️ ATK: %d | 🛡️ DEF: %d", "👟 VEL: %d | ⚔️ ATQ: %d | 🛡️ DEF: %d") % [eff.speed, eff.attack, eff.defense]
+		stats_energy.text = GameData.tr_text("🔋 Recovery: +%d EN / turn (Max: %d)  |  🏆 Rank: Tier %s", "🔋 Recarga: +%d EN / turno (Máx: %d)  |  🏆 Rango: Tier %s") % [int(card.get("recover", 1)), int(card.get("energy", 3)), tier_str]
 		
 		var weak_key = str(card.get("weakness", "NONE")).to_upper()
 		if weak_key != "NONE" and GameData.TYPE_ICON_FILES.has(weak_key):
 			deb_row.visible = true
 			deb_icon.visible = true
 			deb_icon.texture = GameData.get_type_icon_texture(weak_key)
-			deb_val.text = "%s (x2 damage taken)" % weak_key
+			deb_val.text = GameData.tr_text("%s (x2 damage taken)", "%s (x2 daño recibido)") % weak_key
 		else:
 			deb_row.visible = true
 			deb_icon.visible = false
-			deb_val.text = "None"
+			deb_val.text = GameData.tr_text("None", "Ninguna")
 			
 		var card_type = GameData.normalize_type_key(str(card.get("type", "NORMAL")))
 		var eff_resists = GameData.get_effective_resistances(card_type, str(card.get("resistant", "NONE")))
@@ -14473,11 +14806,11 @@ func show_collection_card(index: int) -> void:
 					res_desc_list.append("%s (Natural)" % r)
 				else:
 					res_desc_list.append(r)
-			res_val.text = "%s (x0.5 damage taken)" % ", ".join(res_desc_list)
+			res_val.text = GameData.tr_text("%s (x0.5 damage taken)", "%s (x0.5 daño recibido)") % ", ".join(res_desc_list)
 		else:
 			res_row.visible = true
 			res_icon.visible = false
-			res_val.text = "None"
+			res_val.text = GameData.tr_text("None", "Ninguna")
 			
 		# Panel de Mejora de Carta y Naturaleza
 		_setup_detail_card_upgrade_panel(cid, card, is_unlocked, index)
@@ -14487,7 +14820,7 @@ func show_collection_card(index: int) -> void:
 		var pas_desc = GameData.get_localized_passive_desc(pas_name, str(card.get("passive_desc", "")).strip_edges())
 		if pas_name != "":
 			passive_panel.visible = true
-			passive_title.text = "✨ Passive: %s" % pas_name
+			passive_title.text = GameData.tr_text("✨ Passive: %s", "✨ Pasiva: %s") % pas_name
 			passive_desc.text = pas_desc
 		else:
 			passive_panel.visible = false
@@ -14507,10 +14840,10 @@ func show_collection_card(index: int) -> void:
 		
 		m1_type_icon.visible = true
 		m1_type_icon.texture = GameData.get_type_icon_texture(m1_type_val)
-		m1_title.text = "%s (PWR: %d | ACC: %d%%)" % [m1_name_val, m1_dmg_val, m1_acc_val]
+		m1_title.text = GameData.tr_text("%s (PWR: %d | ACC: %d%%)", "%s (POD: %d | PREC: %d%%)") % [m1_name_val, m1_dmg_val, m1_acc_val]
 		var req_text1 = (" | Req: %d EN" % m1_req_val) if m1_req_val > m1_cost_val else ""
-		m1_sub.text = "Type: %s | Cost: ⚡ %d%s" % [m1_type_val, m1_cost_val, req_text1]
-		m1_desc.text = m1_desc_val if m1_desc_val != "" else "Basic attack with no secondary effect."
+		m1_sub.text = GameData.tr_text("Type: %s | Cost: ⚡ %d%s", "Tipo: %s | Coste: ⚡ %d%s") % [m1_type_val, m1_cost_val, req_text1]
+		m1_desc.text = m1_desc_val if m1_desc_val != "" else GameData.tr_text("Basic attack with no secondary effect.", "Ataque básico sin efecto secundario.")
 		
 		# Movimiento 2 con Icono Oficial
 		move2_panel.visible = true
@@ -14529,16 +14862,16 @@ func show_collection_card(index: int) -> void:
 		
 		m2_type_icon.visible = true
 		m2_type_icon.texture = GameData.get_type_icon_texture(m2_type_val)
-		m2_title.text = "%s (PWR: %d | ACC: %d%%)" % [m2_name_val, m2_dmg_val, m2_acc_val]
+		m2_title.text = GameData.tr_text("%s (PWR: %d | ACC: %d%%)", "%s (POD: %d | PREC: %d%%)") % [m2_name_val, m2_dmg_val, m2_acc_val]
 		var req_text2 = (" | Req: %d EN" % m2_req_val) if m2_req_val > m2_cost_val else ""
-		m2_sub.text = "Type: %s | Cost: ⚡ %d%s" % [m2_type_val, m2_cost_val, req_text2]
+		m2_sub.text = GameData.tr_text("Type: %s | Cost: ⚡ %d%s", "Tipo: %s | Coste: ⚡ %d%s") % [m2_type_val, m2_cost_val, req_text2]
 		if m2_bcost > 0:
 			m2_boost.visible = true
 			var boost_txt = GameData.format_move_boost_summary(m2_bcost, m2_bdmg, str(m2_data.get("effect_type", card.get("m2_effect_type", ""))), m2_desc_val)
-			m2_boost.text = "🔥 Boost (+%d⚡): %s" % [m2_bcost, boost_txt]
+			m2_boost.text = GameData.tr_text("🔥 Boost (+%d⚡): %s", "🔥 Impulso (+%d⚡): %s") % [m2_bcost, boost_txt]
 		else:
 			m2_boost.visible = false
-		m2_desc.text = m2_desc_val if m2_desc_val != "" else "Secondary attack."
+		m2_desc.text = m2_desc_val if m2_desc_val != "" else GameData.tr_text("Secondary attack.", "Ataque secundario.")
 	else:
 		# Si NO la tienes: solo número en Pokédex y ??? en los datos
 		_setup_detail_card_upgrade_panel(cid, card, false, index)
@@ -17274,7 +17607,8 @@ func _render_friend_profile_data(save_data: Dictionary, f_data: Dictionary) -> v
 	var sub_lbl = Label.new()
 	var sub_text = ""
 	var f_email_clean = email.strip_edges().to_lower()
-	var has_room = active_friend_rooms_map.has(f_email_clean)
+	var f_alias_key = "alias:" + alias.strip_edges().to_lower()
+	var has_room = (not f_email_clean.is_empty() and active_friend_rooms_map.has(f_email_clean)) or active_friend_rooms_map.has(f_alias_key)
 	var is_active = (has_room or GameData.is_trainer_active(act_val))
 	if is_active:
 		sub_text = "🟢 " + GameData.tr_text("Online now", "En línea ahora")
@@ -18359,30 +18693,52 @@ func _refresh_friends_and_rooms() -> void:
 			var d_invites = data.get("direct_invites", [])
 			var f_rooms = data.get("friend_rooms", [])
 			
-			# Mapear salas por email del anfitrión
-			for r in f_rooms:
+			# Mapear salas por email y alias del anfitrión, conservando SIEMPRE la más reciente (mayor room_unix)
+			var all_live_rooms: Array = []
+			all_live_rooms.append_array(d_invites)
+			all_live_rooms.append_array(f_rooms)
+			for r in all_live_rooms:
+				var r_unix = int(r.get("room_unix", 0))
 				var he = str(r.get("host_email", "")).strip_edges().to_lower()
 				if not he.is_empty():
-					active_friend_rooms_map[he] = r
+					if not active_friend_rooms_map.has(he) or r_unix > int(active_friend_rooms_map[he].get("room_unix", 0)):
+						active_friend_rooms_map[he] = r
+				var hn = str(r.get("host_name", "")).strip_edges().to_lower()
+				if not hn.is_empty() and hn != "trainer":
+					var alias_key = "alias:" + hn
+					if not active_friend_rooms_map.has(alias_key) or r_unix > int(active_friend_rooms_map[alias_key].get("room_unix", 0)):
+						active_friend_rooms_map[alias_key] = r
 					
-			# Revisar retos directos dirigidos a mí
+			# Revisar retos directos dirigidos a mí (ya ordenados del más reciente al más antiguo)
 			if d_invites.size() > 0:
 				active_direct_challenge = d_invites[0]
 				challenge_banner.visible = true
-				challenge_desc.text = "Host: %s  •  Room: %s  •  Click ACCEPT to battle!" % [
+				challenge_desc.text = GameData.tr_text(
+					"Host: %s  •  Room: %s  •  Click ACCEPT to battle!",
+					"Anfitrión: %s  •  Sala: %s  •  ¡Toca ACEPTAR para combatir!"
+				) % [
 					active_direct_challenge.get("host_name", "Friend"),
 					active_direct_challenge.get("room_code", "")
 				]
-				friends_feedback_lbl.text = "🔔 Challenge received from %s! Room: %s" % [
+				friends_feedback_lbl.text = GameData.tr_text(
+					"🔔 Challenge received from %s! Room: %s",
+					"🔔 ¡Reto recibido de %s! Sala: %s"
+				) % [
 					active_direct_challenge.get("host_name", "Friend"),
 					active_direct_challenge.get("room_code", "")
 				]
 			else:
 				challenge_banner.visible = false
 				active_direct_challenge.clear()
-				friends_feedback_lbl.text = "💡 Tip: Click '⚔️ Challenge' on any friend to start an instant online battle!"
+				friends_feedback_lbl.text = GameData.tr_text(
+					"💡 Tip: Click '⚔️ Challenge' on any friend to start an instant online battle!",
+					"💡 Consejo: Toca '⚔️' en cualquier amigo para iniciar un combate online al instante."
+				)
 		else:
-			friends_feedback_lbl.text = "⚠️ Could not connect to Google Cloud to refresh live rooms."
+			friends_feedback_lbl.text = GameData.tr_text(
+				"⚠️ Could not connect to Google Cloud to refresh live rooms.",
+				"⚠️ No se pudo conectar con Google Cloud para actualizar salas activas."
+			)
 			
 		_update_friends_ui()
 	)
@@ -18566,10 +18922,15 @@ func _create_friend_card(f_data: Dictionary) -> Control:
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_vbox.add_child(name_lbl)
 	
-	# ¿Tiene este amigo una sala esperando?
+	# ¿Tiene este amigo una sala esperando? (buscar por email o fallback por alias)
 	var f_email_clean = email.strip_edges().to_lower()
-	var has_room = active_friend_rooms_map.has(f_email_clean)
-	var active_room = active_friend_rooms_map.get(f_email_clean, {}) if has_room else {}
+	var f_alias_key = "alias:" + alias.strip_edges().to_lower()
+	var active_room = {}
+	if not f_email_clean.is_empty() and active_friend_rooms_map.has(f_email_clean):
+		active_room = active_friend_rooms_map[f_email_clean]
+	elif active_friend_rooms_map.has(f_alias_key):
+		active_room = active_friend_rooms_map[f_alias_key]
+	var has_room = not active_room.is_empty()
 	var is_active = (has_room or GameData.is_trainer_active(act_val))
 	
 	var rel_act = GameData.format_relative_activity_time(act_val)
@@ -18924,3 +19285,1283 @@ func _on_decline_direct_challenge_pressed() -> void:
 	challenge_banner.visible = false
 	active_direct_challenge.clear()
 	friends_feedback_lbl.text = "Challenge dismissed."
+
+# ==============================================================================
+# --- ONLINE BATTLE HUB (FREE BATTLE & ONLINE TOURNEY 8-PLAYER BRACKET) ---
+# ==============================================================================
+
+func _setup_online_mode_hub_modal() -> void:
+	if online_mode_hub_modal != null:
+		return
+	online_mode_hub_modal = Control.new()
+	online_mode_hub_modal.name = "OnlineModeHubModal"
+	online_mode_hub_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	online_mode_hub_modal.visible = false
+	online_mode_hub_modal.z_index = 48
+	add_child(online_mode_hub_modal)
+
+	var bg = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.05, 0.09, 0.88)
+	online_mode_hub_modal.add_child(bg)
+
+	var center = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	online_mode_hub_modal.add_child(center)
+
+	var card = PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 0)
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.10, 0.16, 0.98)
+	sb.border_color = Color("#38BDF8")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 16
+	card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	card.add_child(vbox)
+
+	# Header
+	var hdr = HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	vbox.add_child(hdr)
+
+	var title = Label.new()
+	title.name = "HubTitle"
+	title.text = "🌐 ONLINE BATTLE"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color("#38BDF8"))
+	hdr.add_child(title)
+
+	online_hub_shiny_lbl = Label.new()
+	online_hub_shiny_lbl.add_theme_font_size_override("font_size", 12)
+	online_hub_shiny_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
+	hdr.add_child(online_hub_shiny_lbl)
+
+	var btn_x = Button.new()
+	btn_x.text = "✕"
+	btn_x.custom_minimum_size = Vector2(32, 32)
+	btn_x.focus_mode = Control.FOCUS_NONE
+	_apply_retro_button_style(btn_x, Color(0.45, 0.16, 0.20), Color(0.85, 0.35, 0.40), false)
+	btn_x.pressed.connect(func(): online_mode_hub_modal.visible = false)
+	hdr.add_child(btn_x)
+
+	var cards_row = HBoxContainer.new()
+	cards_row.name = "ModeCardsRow"
+	cards_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(cards_row)
+
+	# Card 1: FREE BATTLE
+	var free_card = _build_online_hub_mode_card(
+		"res://assets/ui/campaign/preview_stadium.jpg",
+		Color("#38BDF8"),
+		"FreeBattleCard",
+		func():
+			online_mode_hub_modal.visible = false
+			GameData.is_online_tourney_mode = false
+			_open_online_lobby()
+	)
+	cards_row.add_child(free_card)
+
+	# Card 2: ONLINE TOURNEY
+	var tourney_card = _build_online_hub_mode_card(
+		"res://assets/ui/campaign/preview_league.jpg",
+		Color("#FBBF24"),
+		"OnlineTourneyCard",
+		func():
+			online_mode_hub_modal.visible = false
+			if OnlineManager.is_in_tourney and not OnlineManager.tourney_code.is_empty():
+				_open_online_tourney_modal()
+			else:
+				_open_team_select_for_online_tourney()
+	)
+	cards_row.add_child(tourney_card)
+
+	# Bottom Row: Friends + Back
+	var bot_row = HBoxContainer.new()
+	bot_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(bot_row)
+
+	var btn_fr = Button.new()
+	btn_fr.name = "BtnHubFriends"
+	btn_fr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_fr.custom_minimum_size = Vector2(0, 38)
+	btn_fr.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_fr, Color(0.14, 0.36, 0.56), Color(0.30, 0.68, 0.95), false)
+	btn_fr.pressed.connect(func():
+		online_mode_hub_modal.visible = false
+		_open_friends_modal()
+	)
+	bot_row.add_child(btn_fr)
+
+	var btn_back = Button.new()
+	btn_back.name = "BtnHubBack"
+	btn_back.custom_minimum_size = Vector2(120, 38)
+	btn_back.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_back, Color(0.22, 0.28, 0.36), Color(0.45, 0.55, 0.68), false)
+	btn_back.pressed.connect(func(): online_mode_hub_modal.visible = false)
+	bot_row.add_child(btn_back)
+
+func _build_online_hub_mode_card(img_path: String, accent: Color, node_name: String, on_click: Callable) -> PanelContainer:
+	var pc = PanelContainer.new()
+	pc.name = node_name
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.13, 0.20, 0.96)
+	sb.border_color = accent
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	pc.add_theme_stylebox_override("panel", sb)
+
+	var vb = VBoxContainer.new()
+	vb.name = "VBox"
+	vb.add_theme_constant_override("separation", 8)
+	pc.add_child(vb)
+
+	var banner = PanelContainer.new()
+	banner.custom_minimum_size = Vector2(0, 118)
+	var b_sb = StyleBoxFlat.new()
+	b_sb.bg_color = Color(0.04, 0.06, 0.10, 1.0)
+	b_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+	b_sb.set_border_width_all(1)
+	b_sb.set_corner_radius_all(8)
+	banner.add_theme_stylebox_override("panel", b_sb)
+	banner.clip_contents = true
+	var trect = TextureRect.new()
+	trect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	trect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	trect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	if ResourceLoader.exists(img_path):
+		trect.texture = load(img_path)
+	banner.add_child(trect)
+	vb.add_child(banner)
+
+	var t_lbl = Label.new()
+	t_lbl.name = "CardTitle"
+	t_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t_lbl.add_theme_font_size_override("font_size", 15)
+	t_lbl.add_theme_color_override("font_color", accent)
+	vb.add_child(t_lbl)
+
+	var s_lbl = Label.new()
+	s_lbl.name = "CardSub"
+	s_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	s_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	s_lbl.custom_minimum_size = Vector2(0, 38)
+	s_lbl.add_theme_font_size_override("font_size", 11)
+	s_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
+	vb.add_child(s_lbl)
+
+	var btn = Button.new()
+	btn.name = "CardBtn"
+	btn.custom_minimum_size = Vector2(0, 42)
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_apply_retro_button_style(btn, Color(accent.r * 0.45, accent.g * 0.45, accent.b * 0.45), accent, false)
+	btn.pressed.connect(on_click)
+	vb.add_child(btn)
+	return pc
+
+func _open_online_mode_hub() -> void:
+	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+		_start_tutorial_flow_or_settings()
+		return
+	if online_mode_hub_modal == null:
+		_setup_online_mode_hub_modal()
+	if online_hub_shiny_lbl:
+		online_hub_shiny_lbl.text = "✨ %s: %d" % [GameData.tr_text("Shiny Tokens", "Tokens Shiny"), GameData.player_shiny_tokens]
+
+	var free_card = online_mode_hub_modal.find_child("FreeBattleCard", true, false)
+	if free_card:
+		(free_card.find_child("CardTitle", true, false) as Label).text = "⚔️ FREE BATTLE"
+		(free_card.find_child("CardSub", true, false) as Label).text = GameData.tr_text(
+			"Classic 1v1 online battle by room code or direct friend invite.",
+			"Combate online 1v1 clásico por código de sala o reto directo a amigos."
+		)
+		(free_card.find_child("CardBtn", true, false) as Button).text = GameData.tr_text("⚔️ ENTER FREE BATTLE", "⚔️ ENTRAR A FREE BATTLE")
+
+	var trn_card = online_mode_hub_modal.find_child("OnlineTourneyCard", true, false)
+	if trn_card:
+		(trn_card.find_child("CardTitle", true, false) as Label).text = "🏆 ONLINE TOURNEY"
+		(trn_card.find_child("CardSub", true, false) as Label).text = GameData.tr_text(
+			"8-player bracket (auto-bots), evolve in camp, up to 25💎 + ✨ Shiny Token!",
+			"Torneo de 8 jugadores (bots auto), evoluciona en campamento, ¡hasta 25💎 + ✨ Token Shiny!"
+		)
+		var in_active = (OnlineManager.is_in_tourney and not OnlineManager.tourney_code.is_empty())
+		(trn_card.find_child("CardBtn", true, false) as Button).text = (
+			GameData.tr_text("🏆 RESUME TOURNEY (%s)", "🏆 VOLVER AL TORNEO (%s)") % OnlineManager.tourney_code
+			if in_active else GameData.tr_text("🏆 ENTER ONLINE TOURNEY", "🏆 ENTRAR A ONLINE TOURNEY")
+		)
+
+	var btn_fr = online_mode_hub_modal.find_child("BtnHubFriends", true, false) as Button
+	if btn_fr:
+		btn_fr.text = GameData.tr_text("👥 Friends & Invites", "👥 Amigos e Invitaciones")
+	var btn_bk = online_mode_hub_modal.find_child("BtnHubBack", true, false) as Button
+	if btn_bk:
+		btn_bk.text = GameData.tr_text("⬅ Back", "⬅ Volver")
+
+	online_mode_hub_modal.visible = true
+
+func _open_team_select_for_online_tourney() -> void:
+	team_select_mode = "ONLINE_TOURNEY"
+	current_team_tab = "PLAYER"
+	selected_player_ids.clear()
+	if not GameData.online_tourney_team_state.is_empty():
+		var cur_ids = GameData.get_online_tourney_team_ids()
+		if bool(GameData.validate_online_tourney_team(cur_ids)["valid"]):
+			selected_player_ids.assign(cur_ids)
+	btn_tab_player.button_pressed = true
+	btn_tab_enemy.button_pressed = false
+	btn_tab_enemy.visible = false
+	btn_random_enemy.visible = false
+	if qb_mode_row:
+		qb_mode_row.visible = false
+	update_team_sort_buttons_ui()
+	build_team_select_cards_grid()
+	update_team_select_ui()
+	team_select_modal.visible = true
+
+func _setup_online_tourney_modal() -> void:
+	if online_tourney_modal != null:
+		return
+	online_tourney_modal = Control.new()
+	online_tourney_modal.name = "OnlineTourneyModal"
+	online_tourney_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	online_tourney_modal.visible = false
+	online_tourney_modal.z_index = 52
+	add_child(online_tourney_modal)
+
+	var bg = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.05, 0.09, 0.92)
+	online_tourney_modal.add_child(bg)
+
+	var margin = MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	online_tourney_modal.add_child(margin)
+
+	var card = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.09, 0.15, 0.98)
+	sb.border_color = Color("#FBBF24")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	card.add_theme_stylebox_override("panel", sb)
+	margin.add_child(card)
+
+	var root_vb = VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 8)
+	card.add_child(root_vb)
+
+	# Header
+	var hdr = HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	root_vb.add_child(hdr)
+
+	var title_vb = VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 2)
+	hdr.add_child(title_vb)
+
+	tourney_title_lbl = Label.new()
+	tourney_title_lbl.text = "🏆 ONLINE TOURNEY"
+	tourney_title_lbl.add_theme_font_size_override("font_size", 17)
+	tourney_title_lbl.add_theme_color_override("font_color", Color("#FBBF24"))
+	title_vb.add_child(tourney_title_lbl)
+
+	tourney_sub_lbl = Label.new()
+	tourney_sub_lbl.text = ""
+	tourney_sub_lbl.add_theme_font_size_override("font_size", 11)
+	tourney_sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	tourney_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_vb.add_child(tourney_sub_lbl)
+
+	var btn_close = Button.new()
+	btn_close.text = "✕"
+	btn_close.custom_minimum_size = Vector2(32, 32)
+	btn_close.focus_mode = Control.FOCUS_NONE
+	_apply_retro_button_style(btn_close, Color(0.45, 0.16, 0.20), Color(0.85, 0.35, 0.40), false)
+	btn_close.pressed.connect(func():
+		online_tourney_modal.visible = false
+		if not OnlineManager.is_in_tourney:
+			_open_online_mode_hub()
+	)
+	hdr.add_child(btn_close)
+
+	tourney_status_lbl = Label.new()
+	tourney_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tourney_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tourney_status_lbl.add_theme_font_size_override("font_size", 11)
+	tourney_status_lbl.add_theme_color_override("font_color", Color("#7DD3FC"))
+	root_vb.add_child(tourney_status_lbl)
+
+	tourney_body_scroll = ScrollContainer.new()
+	tourney_body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tourney_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tourney_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(tourney_body_scroll)
+
+	tourney_body_vbox = VBoxContainer.new()
+	tourney_body_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tourney_body_vbox.add_theme_constant_override("separation", 10)
+	tourney_body_scroll.add_child(tourney_body_vbox)
+
+func _open_online_tourney_modal() -> void:
+	if online_tourney_modal == null:
+		_setup_online_tourney_modal()
+	if OnlineManager.is_in_tourney:
+		var st = str(OnlineManager.tourney_state.get("status", "TOURNEY_LOBBY"))
+		if st == "TOURNEY_LOBBY":
+			tourney_view_mode = "QUEUE"
+		elif tourney_view_mode != "BRACKET":
+			tourney_view_mode = "CAMP"
+		OnlineManager.start_tourney_polling()
+	else:
+		tourney_view_mode = "ENTRY"
+	online_tourney_modal.visible = true
+	_refresh_online_tourney_ui()
+
+func _open_online_tourney_camp_after_battle() -> void:
+	tourney_pvp_connecting_match_idx = -1
+	GameData.heal_online_tourney_team_full()
+	if online_tourney_modal == null:
+		_setup_online_tourney_modal()
+	tourney_view_mode = "CAMP"
+	online_tourney_modal.visible = true
+	if OnlineManager.is_in_tourney:
+		OnlineManager.start_tourney_polling()
+		OnlineManager._on_tourney_poll_tick()
+	_refresh_online_tourney_ui()
+
+func _on_tourney_state_updated(state: Dictionary) -> void:
+	var st = str(state.get("status", "TOURNEY_LOBBY"))
+	if st == "TOURNEY_ACTIVE" and tourney_view_mode == "QUEUE":
+		tourney_view_mode = "CAMP"
+		GameData.heal_online_tourney_team_full()
+	elif st == "TOURNEY_FINISHED" and tourney_view_mode == "QUEUE":
+		tourney_view_mode = "CAMP"
+	if online_tourney_modal and online_tourney_modal.visible:
+		_refresh_online_tourney_ui()
+
+func _on_tourney_error(msg: String) -> void:
+	if tourney_status_lbl:
+		tourney_status_lbl.text = "⚠️ " + msg
+		tourney_status_lbl.add_theme_color_override("font_color", Color("#F87171"))
+	if not OnlineManager.is_in_tourney and online_tourney_modal and online_tourney_modal.visible:
+		tourney_view_mode = "ENTRY"
+		_refresh_online_tourney_ui()
+
+func _refresh_online_tourney_ui() -> void:
+	if not tourney_body_vbox:
+		return
+	for c in tourney_body_vbox.get_children():
+		c.queue_free()
+
+	if tourney_view_mode == "ENTRY":
+		_render_tourney_entry_view()
+	elif tourney_view_mode == "QUEUE":
+		_render_tourney_queue_view()
+	elif tourney_view_mode == "BRACKET":
+		_render_tourney_bracket_view()
+	else:
+		_render_tourney_camp_view()
+
+func _render_tourney_entry_view() -> void:
+	tourney_title_lbl.text = GameData.tr_text("🏆 ONLINE TOURNEY • REGISTRATION", "🏆 TORNEO ONLINE • REGISTRO")
+	tourney_sub_lbl.text = GameData.tr_text(
+		"Up to 8 players (auto-bots fill empty slots) • Prizes: 🥇25💎+✨Shiny Token | 🥈15💎 | 🥉8💎",
+		"Hasta 8 jugadores (bots llenan cupos libres) • Premios: 🥇25💎+✨Token Shiny | 🥈15💎 | 🥉8💎"
+	)
+
+	# Validated Team Preview Strip
+	var team_panel = PanelContainer.new()
+	var t_sb = StyleBoxFlat.new()
+	t_sb.bg_color = Color(0.08, 0.13, 0.20, 0.96)
+	t_sb.border_color = Color("#4ADE80")
+	t_sb.set_border_width_all(2)
+	t_sb.set_corner_radius_all(8)
+	t_sb.content_margin_left = 10
+	t_sb.content_margin_right = 10
+	t_sb.content_margin_top = 8
+	t_sb.content_margin_bottom = 8
+	team_panel.add_theme_stylebox_override("panel", t_sb)
+	tourney_body_vbox.add_child(team_panel)
+
+	var t_hb = HBoxContainer.new()
+	t_hb.add_theme_constant_override("separation", 8)
+	team_panel.add_child(t_hb)
+
+	var badges_hb = HBoxContainer.new()
+	badges_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badges_hb.add_theme_constant_override("separation", 6)
+	_render_pokemon_team_badges(badges_hb, GameData.get_online_tourney_team_ids())
+	t_hb.add_child(badges_hb)
+
+	var btn_edit = Button.new()
+	btn_edit.text = GameData.tr_text("✏️ Change Team", "✏️ Cambiar Equipo")
+	btn_edit.custom_minimum_size = Vector2(125, 34)
+	btn_edit.add_theme_font_size_override("font_size", 11)
+	_apply_retro_button_style(btn_edit, Color(0.20, 0.35, 0.55), Color(0.38, 0.68, 0.95), false)
+	btn_edit.pressed.connect(func():
+		online_tourney_modal.visible = false
+		_open_team_select_for_online_tourney()
+	)
+	t_hb.add_child(btn_edit)
+
+	# Action Row: Create Tourney + Join by Code
+	var act_hb = HBoxContainer.new()
+	act_hb.add_theme_constant_override("separation", 10)
+	tourney_body_vbox.add_child(act_hb)
+
+	var btn_create = Button.new()
+	btn_create.text = GameData.tr_text("➕ CREATE TOURNEY ROOM", "➕ CREAR SALA DE TORNEO")
+	btn_create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_create.custom_minimum_size = Vector2(0, 44)
+	btn_create.add_theme_font_size_override("font_size", 13)
+	_apply_retro_button_style(btn_create, Color(0.15, 0.52, 0.28), Color(0.30, 0.90, 0.50), false)
+	btn_create.pressed.connect(func():
+		var ids = GameData.get_online_tourney_team_ids()
+		var val = GameData.validate_online_tourney_team(ids)
+		if not bool(val["valid"]):
+			tourney_status_lbl.text = "❌ " + str(val["errors"][0])
+			return
+		btn_create.disabled = true
+		tourney_status_lbl.text = GameData.tr_text("⏳ Creating Online Tourney room...", "⏳ Creando sala de Torneo Online...")
+		OnlineManager.create_tourney(GameData.profile_name, ids, func(ok: bool, info: String):
+			btn_create.disabled = false
+			if ok:
+				tourney_status_lbl.text = GameData.tr_text("✅ Tourney created! Share code: %s", "✅ ¡Torneo creado! Comparte código: %s") % info
+				tourney_view_mode = "QUEUE"
+				_refresh_online_tourney_ui()
+			else:
+				tourney_status_lbl.text = "❌ " + info
+		)
+	)
+	act_hb.add_child(btn_create)
+
+	var join_box = HBoxContainer.new()
+	join_box.add_theme_constant_override("separation", 6)
+	tourney_body_vbox.add_child(join_box)
+
+	tourney_join_code_input = LineEdit.new()
+	tourney_join_code_input.placeholder_text = GameData.tr_text("Enter 4-char Tourney Code (e.g. K7M2)", "Ingresa código de 4 letras (ej. K7M2)")
+	tourney_join_code_input.max_length = 6
+	tourney_join_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tourney_join_code_input.custom_minimum_size = Vector2(0, 38)
+	join_box.add_child(tourney_join_code_input)
+
+	var btn_join = Button.new()
+	btn_join.text = GameData.tr_text("🔑 JOIN CODE", "🔑 UNIRSE")
+	btn_join.custom_minimum_size = Vector2(120, 38)
+	btn_join.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_join, Color(0.18, 0.42, 0.72), Color(0.38, 0.78, 1.0), false)
+	btn_join.pressed.connect(func():
+		var rcode = tourney_join_code_input.text.strip_edges().to_upper()
+		_join_online_tourney_by_code(rcode)
+	)
+	join_box.add_child(btn_join)
+
+	# Open Live Tourneys Section
+	var open_hdr = HBoxContainer.new()
+	tourney_body_vbox.add_child(open_hdr)
+	var open_lbl = Label.new()
+	open_lbl.text = GameData.tr_text("📡 OPEN ONLINE TOURNEYS (LIVE QUEUES)", "📡 TORNEOS ONLINE ABIERTOS (COLAS EN VIVO)")
+	open_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	open_lbl.add_theme_font_size_override("font_size", 12)
+	open_lbl.add_theme_color_override("font_color", Color("#FBBF24"))
+	open_hdr.add_child(open_lbl)
+
+	var btn_ref = Button.new()
+	btn_ref.text = GameData.tr_text("🔄 Refresh", "🔄 Actualizar")
+	btn_ref.custom_minimum_size = Vector2(96, 28)
+	btn_ref.add_theme_font_size_override("font_size", 10)
+	_apply_retro_button_style(btn_ref, Color(0.20, 0.28, 0.38), Color(0.40, 0.55, 0.70), false)
+	btn_ref.pressed.connect(_refresh_open_tourneys_list)
+	open_hdr.add_child(btn_ref)
+
+	tourney_open_list_box = VBoxContainer.new()
+	tourney_open_list_box.add_theme_constant_override("separation", 6)
+	tourney_body_vbox.add_child(tourney_open_list_box)
+	_refresh_open_tourneys_list()
+
+func _refresh_open_tourneys_list() -> void:
+	if not tourney_open_list_box:
+		return
+	for c in tourney_open_list_box.get_children():
+		c.queue_free()
+	var loading = Label.new()
+	loading.text = GameData.tr_text("⏳ Searching open tourneys...", "⏳ Buscando torneos abiertos...")
+	loading.add_theme_font_size_override("font_size", 11)
+	loading.add_theme_color_override("font_color", Color("#94A3B8"))
+	tourney_open_list_box.add_child(loading)
+
+	OnlineManager.fetch_open_tourneys(func(ok: bool, list: Array):
+		if not is_instance_valid(tourney_open_list_box):
+			return
+		for c in tourney_open_list_box.get_children():
+			c.queue_free()
+		if not ok or list.is_empty():
+			var empty_l = Label.new()
+			empty_l.text = GameData.tr_text("No open tourneys right now. Create one and invite friends or play vs bots!", "No hay torneos abiertos ahora. ¡Crea uno e invita amigos o juega con bots!")
+			empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			empty_l.add_theme_font_size_override("font_size", 11)
+			empty_l.add_theme_color_override("font_color", Color("#94A3B8"))
+			tourney_open_list_box.add_child(empty_l)
+			return
+		for trn in list:
+			var row_p = PanelContainer.new()
+			var r_sb = StyleBoxFlat.new()
+			r_sb.bg_color = Color(0.08, 0.12, 0.19, 0.95)
+			r_sb.border_color = Color(0.30, 0.50, 0.72, 0.8)
+			r_sb.set_border_width_all(1)
+			r_sb.set_corner_radius_all(6)
+			r_sb.content_margin_left = 10
+			r_sb.content_margin_right = 10
+			r_sb.content_margin_top = 6
+			r_sb.content_margin_bottom = 6
+			row_p.add_theme_stylebox_override("panel", r_sb)
+
+			var hb = HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 8)
+			row_p.add_child(hb)
+
+			var t_code = str(trn.get("tourney_code", ""))
+			var h_name = str(trn.get("owner_name", "Host"))
+			var p_cnt = (trn.get("players", []) as Array).size()
+			var info_l = Label.new()
+			info_l.text = "🏆 [%s]  %s  •  👤 %d/8" % [t_code, h_name, p_cnt]
+			info_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info_l.add_theme_font_size_override("font_size", 12)
+			info_l.add_theme_color_override("font_color", Color.WHITE)
+			hb.add_child(info_l)
+
+			var j_btn = Button.new()
+			j_btn.text = GameData.tr_text("⚡ Join", "⚡ Unirse")
+			j_btn.custom_minimum_size = Vector2(88, 30)
+			j_btn.add_theme_font_size_override("font_size", 11)
+			_apply_retro_button_style(j_btn, Color(0.16, 0.52, 0.30), Color(0.32, 0.90, 0.52), false)
+			var snap_code = t_code
+			j_btn.pressed.connect(func(): _join_online_tourney_by_code(snap_code))
+			hb.add_child(j_btn)
+			tourney_open_list_box.add_child(row_p)
+	)
+
+func _join_online_tourney_by_code(rcode: String) -> void:
+	var ids = GameData.get_online_tourney_team_ids()
+	var val = GameData.validate_online_tourney_team(ids)
+	if not bool(val["valid"]):
+		tourney_status_lbl.text = "❌ " + str(val["errors"][0])
+		return
+	tourney_status_lbl.text = GameData.tr_text("🔄 Joining Tourney %s...", "🔄 Uniéndose al Torneo %s...") % rcode
+	OnlineManager.join_tourney(rcode, GameData.profile_name, ids, func(ok: bool, info: String):
+		if ok:
+			tourney_status_lbl.text = GameData.tr_text("✅ Joined Tourney %s!", "✅ ¡Te uniste al Torneo %s!") % rcode
+			var st = str(OnlineManager.tourney_state.get("status", "TOURNEY_LOBBY"))
+			tourney_view_mode = "QUEUE" if st == "TOURNEY_LOBBY" else "CAMP"
+			_refresh_online_tourney_ui()
+		else:
+			tourney_status_lbl.text = "❌ " + info
+	)
+
+func _render_tourney_queue_view() -> void:
+	var st = OnlineManager.tourney_state
+	var t_code = str(st.get("tourney_code", OnlineManager.tourney_code))
+	var players: Array = st.get("players", [])
+	tourney_title_lbl.text = "🏆 ONLINE TOURNEY • %s: %s" % [GameData.tr_text("CODE", "CÓDIGO"), t_code]
+	tourney_sub_lbl.text = GameData.tr_text(
+		"Waiting Room (%d/8 Humans) • Remaining slots auto-fill with Predefined Bots on Start",
+		"Sala de Espera (%d/8 Humanos) • Los espacios vacíos se llenan con Bots Predefinidos al iniciar"
+	) % players.size()
+
+	# 8-Slot Queue Grid
+	var all_humans_ready = true
+	var my_ready = false
+	for i in range(8):
+		var slot_p = PanelContainer.new()
+		var s_sb = StyleBoxFlat.new()
+		var is_filled = (i < players.size())
+		s_sb.bg_color = Color(0.09, 0.15, 0.22, 0.96) if is_filled else Color(0.06, 0.08, 0.13, 0.78)
+		s_sb.border_color = Color("#4ADE80") if is_filled else Color(0.28, 0.35, 0.45, 0.6)
+		s_sb.set_border_width_all(1)
+		s_sb.set_corner_radius_all(6)
+		s_sb.content_margin_left = 10
+		s_sb.content_margin_right = 10
+		s_sb.content_margin_top = 5
+		s_sb.content_margin_bottom = 5
+		slot_p.add_theme_stylebox_override("panel", s_sb)
+
+		var hb = HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		slot_p.add_child(hb)
+
+		var idx_l = Label.new()
+		idx_l.text = "#%d" % (i + 1)
+		idx_l.custom_minimum_size = Vector2(26, 0)
+		idx_l.add_theme_font_size_override("font_size", 11)
+		idx_l.add_theme_color_override("font_color", Color("#FBBF24"))
+		hb.add_child(idx_l)
+
+		if is_filled:
+			var p: Dictionary = players[i]
+			var p_uid = str(p.get("uid", ""))
+			var p_name = str(p.get("name", "Trainer"))
+			var p_ready = bool(p.get("ready", false))
+			var is_owner_p = (p_uid == str(st.get("owner_uid", "")))
+			if p_uid == OnlineManager.tourney_my_uid:
+				my_ready = p_ready
+			if not p_ready:
+				all_humans_ready = false
+			var n_l = Label.new()
+			n_l.text = ("%s " % ("👑" if is_owner_p else "👤")) + p_name
+			n_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			n_l.add_theme_font_size_override("font_size", 12)
+			n_l.add_theme_color_override("font_color", Color.WHITE)
+			hb.add_child(n_l)
+
+			var st_l = Label.new()
+			st_l.text = GameData.tr_text("🟢 READY", "🟢 LISTO") if p_ready else GameData.tr_text("🟡 NOT READY", "🟡 ESPERANDO")
+			st_l.add_theme_font_size_override("font_size", 11)
+			st_l.add_theme_color_override("font_color", Color("#4ADE80") if p_ready else Color("#FBBF24"))
+			hb.add_child(st_l)
+		else:
+			var bot_l = Label.new()
+			bot_l.text = GameData.tr_text("🤖 Empty Slot (Auto-Bot Predefined Team on Start)", "🤖 Espacio Libre (Bot Predefinido al Iniciar)")
+			bot_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bot_l.add_theme_font_size_override("font_size", 11)
+			bot_l.add_theme_color_override("font_color", Color("#64748B"))
+			hb.add_child(bot_l)
+
+		tourney_body_vbox.add_child(slot_p)
+
+	# Controls Row
+	var ctrl_hb = HBoxContainer.new()
+	ctrl_hb.add_theme_constant_override("separation", 8)
+	tourney_body_vbox.add_child(ctrl_hb)
+
+	var btn_ready = Button.new()
+	btn_ready.text = GameData.tr_text("↩️ Unready", "↩️ Cancelar Listo") if my_ready else GameData.tr_text("✅ READY", "✅ ESTOY LISTO")
+	btn_ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_ready.custom_minimum_size = Vector2(0, 40)
+	btn_ready.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_ready, Color(0.60, 0.38, 0.12) if my_ready else Color(0.16, 0.55, 0.30), Color(0.95, 0.65, 0.25) if my_ready else Color(0.32, 0.92, 0.52), false)
+	btn_ready.pressed.connect(func():
+		OnlineManager.set_tourney_lobby_ready(not my_ready, GameData.get_online_tourney_team_ids())
+	)
+	ctrl_hb.add_child(btn_ready)
+
+	if OnlineManager.tourney_is_owner:
+		var btn_start = Button.new()
+		btn_start.text = GameData.tr_text("🚀 START TOURNEY (8/8)", "🚀 INICIAR TORNEO (8/8)")
+		btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_start.custom_minimum_size = Vector2(0, 40)
+		btn_start.add_theme_font_size_override("font_size", 12)
+		btn_start.disabled = not all_humans_ready
+		_apply_retro_button_style(btn_start, Color(0.70, 0.48, 0.10), Color("#FBBF24"), false)
+		btn_start.pressed.connect(func():
+			btn_start.disabled = true
+			tourney_status_lbl.text = GameData.tr_text("🚀 Generating 8-player bracket with bots...", "🚀 Generando llave de 8 jugadores con bots...")
+			OnlineManager.start_tourney_as_owner(func(ok: bool, msg: String):
+				if not ok:
+					btn_start.disabled = false
+					tourney_status_lbl.text = "⚠️ " + msg
+				else:
+					tourney_status_lbl.text = ""
+					tourney_view_mode = "CAMP"
+					_refresh_online_tourney_ui()
+			)
+		)
+		ctrl_hb.add_child(btn_start)
+
+	var btn_leave = Button.new()
+	btn_leave.text = GameData.tr_text("🚪 Leave Queue", "🚪 Salir de la Cola")
+	btn_leave.custom_minimum_size = Vector2(0, 34)
+	btn_leave.add_theme_font_size_override("font_size", 11)
+	_apply_retro_button_style(btn_leave, Color(0.45, 0.16, 0.20), Color(0.85, 0.35, 0.40), false)
+	btn_leave.pressed.connect(func():
+		OnlineManager.leave_tourney()
+		GameData.reset_online_tourney_runtime()
+		tourney_view_mode = "ENTRY"
+		online_tourney_modal.visible = false
+		_open_online_mode_hub()
+	)
+	tourney_body_vbox.add_child(btn_leave)
+
+func _get_tourney_round_label(m_idx: int) -> String:
+	if m_idx < 4:
+		return GameData.tr_text("Quarterfinals", "Cuartos de Final")
+	elif m_idx < 6:
+		return GameData.tr_text("Semifinals", "Semifinales")
+	elif m_idx == 6:
+		return GameData.tr_text("🥉 3rd Place Match", "🥉 Combate por 3er Lugar")
+	return GameData.tr_text("🏆 Grand Final", "🏆 Gran Final")
+
+func _render_tourney_camp_view() -> void:
+	GameData.heal_online_tourney_team_full()
+	var st = OnlineManager.tourney_state
+	var players: Array = st.get("players", [])
+	var my_uid = OnlineManager.tourney_my_uid
+	var my_p = OnlineManager._find_tourney_player(players, my_uid)
+	var my_placement = int(my_p.get("placement", 0))
+	var my_match = OnlineManager.get_my_active_tourney_match(st)
+
+	tourney_title_lbl.text = GameData.tr_text("⛺ TOURNEY CAMP • CODE %s", "⛺ CAMPAMENTO DEL TORNEO • CÓDIGO %s") % str(st.get("tourney_code", OnlineManager.tourney_code))
+	tourney_sub_lbl.text = GameData.tr_text(
+		"💚 Team 100%% Healed • No Shop (Evolve & Reorder Only) • 💰 +%d G  |  💎 %d/%d",
+		"💚 Equipo Curado 100%% • Sin Tienda (Solo Evolución y Orden) • 💰 +%d G  |  💎 %d/%d"
+	) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
+
+	# Top Bar: View Bracket Button + Match Status Banner
+	var top_hb = HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 8)
+	tourney_body_vbox.add_child(top_hb)
+
+	var btn_bracket = Button.new()
+	btn_bracket.text = GameData.tr_text("🏆 View Bracket & Status", "🏆 Ver Bracket del Torneo")
+	btn_bracket.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_bracket.custom_minimum_size = Vector2(0, 38)
+	btn_bracket.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_bracket, Color(0.18, 0.36, 0.62), Color("#38BDF8"), false)
+	btn_bracket.pressed.connect(func():
+		tourney_view_mode = "BRACKET"
+		_refresh_online_tourney_ui()
+	)
+	top_hb.add_child(btn_bracket)
+
+	# Podium / Eliminated Banner if player's run finished!
+	if my_placement > 0 and my_match.is_empty():
+		var pod_panel = PanelContainer.new()
+		var p_sb = StyleBoxFlat.new()
+		p_sb.bg_color = Color(0.14, 0.11, 0.04, 0.96) if my_placement <= 3 else Color(0.14, 0.06, 0.08, 0.96)
+		p_sb.border_color = Color("#FBBF24") if my_placement <= 3 else Color("#EF4444")
+		p_sb.set_border_width_all(2)
+		p_sb.set_corner_radius_all(10)
+		p_sb.content_margin_left = 12
+		p_sb.content_margin_right = 12
+		p_sb.content_margin_top = 10
+		p_sb.content_margin_bottom = 10
+		pod_panel.add_theme_stylebox_override("panel", p_sb)
+		tourney_body_vbox.add_child(pod_panel)
+
+		var pod_vb = VBoxContainer.new()
+		pod_vb.add_theme_constant_override("separation", 6)
+		pod_panel.add_child(pod_vb)
+
+		var reward_res = {"diamonds": 0, "shiny_tokens": 0}
+		if my_placement <= 3 and not GameData.online_tourney_prize_claimed:
+			reward_res = GameData.claim_online_tourney_podium_reward(my_placement)
+
+		var place_title = ""
+		if my_placement == 1:
+			place_title = GameData.tr_text("🥇 1ST PLACE CHAMPION!", "🥇 ¡CAMPEÓN DE 1ER LUGAR!")
+		elif my_placement == 2:
+			place_title = GameData.tr_text("🥈 2ND PLACE RUNNER-UP!", "🥈 ¡2DO LUGAR SUBCAMPEÓN!")
+		elif my_placement == 3:
+			place_title = GameData.tr_text("🥉 3RD PLACE WINNER!", "🥉 ¡3ER LUGAR EN EL PODIO!")
+		else:
+			place_title = GameData.tr_text("🏁 TOURNAMENT RUN ENDED (Place #%d)", "🏁 FIN DEL TORNEO (Puesto #%d)") % my_placement
+
+		var pt_lbl = Label.new()
+		pt_lbl.text = place_title
+		pt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pt_lbl.add_theme_font_size_override("font_size", 16)
+		pt_lbl.add_theme_color_override("font_color", Color("#FBBF24") if my_placement <= 3 else Color("#FCA5A5"))
+		pod_vb.add_child(pt_lbl)
+
+		var prize_str = GameData.tr_text(
+			"Total Earned: 💰 +%d G  |  💎 +%d Diamonds (Cap: %d)",
+			"Total Ganado: 💰 +%d G  |  💎 +%d Diamantes (Máx: %d)"
+		) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
+		if my_placement == 1:
+			prize_str += "\n" + GameData.tr_text("✨ SPECIAL REWARD: +1 SHINY TOKEN! (Total: %d)", "✨ RECOMPENSA ESPECIAL: ¡+1 TOKEN SHINY! (Total: %d)") % GameData.player_shiny_tokens
+
+		var pd_lbl = Label.new()
+		pd_lbl.text = prize_str
+		pd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pd_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		pd_lbl.add_theme_font_size_override("font_size", 12)
+		pd_lbl.add_theme_color_override("font_color", Color("#E2E8F0"))
+		pod_vb.add_child(pd_lbl)
+
+		var btn_exit = Button.new()
+		btn_exit.text = GameData.tr_text("🚪 Exit Tournament", "🚪 Salir del Torneo")
+		btn_exit.custom_minimum_size = Vector2(0, 40)
+		btn_exit.add_theme_font_size_override("font_size", 13)
+		_apply_retro_button_style(btn_exit, Color(0.20, 0.45, 0.30), Color("#4ADE80"), false)
+		btn_exit.pressed.connect(func():
+			OnlineManager.leave_tourney()
+			GameData.reset_online_tourney_runtime()
+			online_tourney_modal.visible = false
+			_open_online_mode_hub()
+		)
+		pod_vb.add_child(btn_exit)
+		return
+
+	# Your 3-Pokémon Evolution & Reorder Cards
+	var team_state = GameData.online_tourney_team_state
+	for i in range(team_state.size()):
+		var p = team_state[i]
+		var cid = int(p.get("id", 0))
+		var cur_exp = int(p.get("current_exp", 0))
+		var max_exp = int(p.get("max_exp", 0))
+		var next_evos = GameData.get_tourney_next_evo_options(cid)
+		var can_evolve = (max_exp > 0 and cur_exp >= max_exp and not next_evos.is_empty())
+
+		var pc = PanelContainer.new()
+		var c_sb = StyleBoxFlat.new()
+		c_sb.bg_color = Color(0.08, 0.13, 0.20, 0.96)
+		c_sb.border_color = Color("#FBBF24") if i == 0 else Color(0.28, 0.48, 0.68, 0.85)
+		c_sb.set_border_width_all(2 if i == 0 else 1)
+		c_sb.set_corner_radius_all(8)
+		c_sb.content_margin_left = 10
+		c_sb.content_margin_right = 10
+		c_sb.content_margin_top = 8
+		c_sb.content_margin_bottom = 8
+		pc.add_theme_stylebox_override("panel", c_sb)
+		tourney_body_vbox.add_child(pc)
+
+		var hb = HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 10)
+		pc.add_child(hb)
+
+		var spr = TextureRect.new()
+		spr.custom_minimum_size = Vector2(54, 54)
+		spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var tex = GameData.get_pokemon_texture(str(p.get("texture_path", "")))
+		if tex: spr.texture = tex
+		hb.add_child(spr)
+
+		var ivb = VBoxContainer.new()
+		ivb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ivb.add_theme_constant_override("separation", 2)
+		hb.add_child(ivb)
+
+		var role_txt = GameData.tr_text("👑 LEADER", "👑 LÍDER") if i == 0 else (GameData.tr_text("🔄 BENCH %d", "🔄 BANCA %d") % i)
+		var nl = Label.new()
+		nl.text = "%s  •  %s (%s)" % [str(p.get("name", "PKMN")), role_txt, str(p.get("stage", "Basic"))]
+		nl.add_theme_font_size_override("font_size", 13)
+		nl.add_theme_color_override("font_color", Color("#FBBF24") if i == 0 else Color.WHITE)
+		ivb.add_child(nl)
+
+		var hp_l = Label.new()
+		var exp_txt = ("MAX" if max_exp <= 0 else "%d/%d" % [cur_exp, max_exp])
+		hp_l.text = "💚 HP: %d/%d  |  ⭐ EXP: %s" % [int(p.get("current_hp", 0)), int(p.get("max_hp", 0)), exp_txt]
+		hp_l.add_theme_font_size_override("font_size", 11)
+		hp_l.add_theme_color_override("font_color", Color("#86EFAC"))
+		ivb.add_child(hp_l)
+
+		var btn_col = HBoxContainer.new()
+		btn_col.add_theme_constant_override("separation", 4)
+		hb.add_child(btn_col)
+
+		if i > 0:
+			var btn_lead = Button.new()
+			btn_lead.text = "👑"
+			btn_lead.tooltip_text = GameData.tr_text("Make Leader", "Hacer Líder")
+			btn_lead.custom_minimum_size = Vector2(34, 34)
+			_apply_retro_button_style(btn_lead, Color(0.45, 0.32, 0.10), Color("#FBBF24"), false)
+			var swap_i = i
+			btn_lead.pressed.connect(func():
+				var tmp = GameData.online_tourney_team_state[0]
+				GameData.online_tourney_team_state[0] = GameData.online_tourney_team_state[swap_i]
+				GameData.online_tourney_team_state[swap_i] = tmp
+				if not my_match.is_empty():
+					var m_i_sync = int(my_match.get("idx", -1))
+					var i_p1_sync = (str(my_match.get("p1_uid", "")) == my_uid)
+					var already_r = bool(my_match.get("p1_ready", false)) if i_p1_sync else bool(my_match.get("p2_ready", false))
+					if already_r and m_i_sync >= 0:
+						OnlineManager.set_tourney_match_ready(m_i_sync, true, GameData.get_online_tourney_team_ids())
+				_refresh_online_tourney_ui()
+			)
+			btn_col.add_child(btn_lead)
+
+		var btn_insp = Button.new()
+		btn_insp.text = "🔍"
+		btn_insp.custom_minimum_size = Vector2(34, 34)
+		_apply_retro_button_style(btn_insp, Color(0.18, 0.30, 0.46), Color("#38BDF8"), false)
+		var p_snap = p.duplicate(true)
+		btn_insp.pressed.connect(func(): open_pokemon_inspector(p_snap, false))
+		btn_col.add_child(btn_insp)
+
+		if can_evolve:
+			var btn_evo = Button.new()
+			btn_evo.text = GameData.tr_text("✨ EVOLVE!", "✨ ¡EVOLUCIONAR!")
+			btn_evo.custom_minimum_size = Vector2(115, 34)
+			btn_evo.add_theme_font_size_override("font_size", 11)
+			_apply_retro_button_style(btn_evo, Color(0.55, 0.22, 0.72), Color("#E879F9"), false)
+			var evo_idx = i
+			var ev_opts = next_evos
+			btn_evo.pressed.connect(func():
+				if ev_opts.size() == 1:
+					GameData.evolve_online_tourney_member(evo_idx, int(ev_opts[0]["id"]))
+					GameData.play_combat_sfx("power up.wav")
+					if not my_match.is_empty():
+						var m_i_sync = int(my_match.get("idx", -1))
+						var i_p1_sync = (str(my_match.get("p1_uid", "")) == my_uid)
+						var already_r = bool(my_match.get("p1_ready", false)) if i_p1_sync else bool(my_match.get("p2_ready", false))
+						if already_r and m_i_sync >= 0:
+							OnlineManager.set_tourney_match_ready(m_i_sync, true, GameData.get_online_tourney_team_ids())
+					_refresh_online_tourney_ui()
+				else:
+					_open_tourney_evo_picker(evo_idx, ev_opts)
+			)
+			btn_col.add_child(btn_evo)
+
+	# Next Match Ready / Waiting Footer
+	var match_panel = PanelContainer.new()
+	var m_sb = StyleBoxFlat.new()
+	m_sb.bg_color = Color(0.08, 0.14, 0.12, 0.96)
+	m_sb.border_color = Color("#4ADE80")
+	m_sb.set_border_width_all(2)
+	m_sb.set_corner_radius_all(8)
+	m_sb.content_margin_left = 12
+	m_sb.content_margin_right = 12
+	m_sb.content_margin_top = 10
+	m_sb.content_margin_bottom = 10
+	match_panel.add_theme_stylebox_override("panel", m_sb)
+	tourney_body_vbox.add_child(match_panel)
+
+	var m_vb = VBoxContainer.new()
+	m_vb.add_theme_constant_override("separation", 6)
+	match_panel.add_child(m_vb)
+
+	if my_match.is_empty():
+		var w_l = Label.new()
+		w_l.text = GameData.tr_text("⏳ Waiting for other matches to complete...", "⏳ Esperando a que terminen los demás combates...")
+		w_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		w_l.add_theme_font_size_override("font_size", 12)
+		w_l.add_theme_color_override("font_color", Color("#FBBF24"))
+		m_vb.add_child(w_l)
+	else:
+		var m_idx = int(my_match.get("idx", 0))
+		var p1_u = str(my_match.get("p1_uid", ""))
+		var p2_u = str(my_match.get("p2_uid", ""))
+		var i_am_p1 = (p1_u == my_uid)
+		var opp_u = p2_u if i_am_p1 else p1_u
+		var my_m_ready = bool(my_match.get("p1_ready", false)) if i_am_p1 else bool(my_match.get("p2_ready", false))
+		var opp_m_ready = bool(my_match.get("p2_ready", false)) if i_am_p1 else bool(my_match.get("p1_ready", false))
+		var r_label = _get_tourney_round_label(m_idx)
+
+		if opp_u.is_empty():
+			var wait_opp = Label.new()
+			wait_opp.text = "⏳ %s — %s" % [r_label, GameData.tr_text("Waiting for your next opponent to advance...", "Esperando a que tu próximo rival avance...")]
+			wait_opp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			wait_opp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			wait_opp.add_theme_font_size_override("font_size", 12)
+			wait_opp.add_theme_color_override("font_color", Color("#FBBF24"))
+			m_vb.add_child(wait_opp)
+		else:
+			var opp_p = OnlineManager._find_tourney_player(players, opp_u)
+			var opp_name = str(opp_p.get("name", "Rival"))
+			var opp_is_bot = bool(opp_p.get("is_bot", false))
+
+			var info_l = Label.new()
+			info_l.text = "⚔️ %s:  vs %s %s" % [r_label, "🤖" if opp_is_bot else "👤", opp_name]
+			info_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			info_l.add_theme_font_size_override("font_size", 14)
+			info_l.add_theme_color_override("font_color", Color("#FBBF24"))
+			m_vb.add_child(info_l)
+
+			var ready_info = Label.new()
+			if opp_is_bot:
+				ready_info.text = GameData.tr_text("🤖 Bot is ready! Evolve/reorder above, then tap READY to battle.", "🤖 ¡El Bot está listo! Evoluciona u ordena tu equipo y pulsa LISTO para combatir.")
+			elif my_m_ready and not opp_m_ready:
+				ready_info.text = GameData.tr_text("⏳ You are READY! Waiting for %s to tap READY...", "⏳ ¡Estás LISTO! Esperando a que %s pulse LISTO...") % opp_name
+			elif not my_m_ready and opp_m_ready:
+				ready_info.text = GameData.tr_text("⚡ %s is READY and waiting for you!", "⚡ ¡%s ya está LISTO y te espera!") % opp_name
+			else:
+				ready_info.text = GameData.tr_text("Prepare your evolutions and tap READY when set.", "Prepara tus evoluciones y pulsa LISTO cuando quieras combatir.")
+			ready_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			ready_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ready_info.add_theme_font_size_override("font_size", 11)
+			ready_info.add_theme_color_override("font_color", Color("#CBD5E1"))
+			m_vb.add_child(ready_info)
+
+			var btn_m_ready = Button.new()
+			btn_m_ready.custom_minimum_size = Vector2(0, 44)
+			btn_m_ready.add_theme_font_size_override("font_size", 13)
+			if my_m_ready:
+				btn_m_ready.text = GameData.tr_text("⏳ READY (Waiting for Opponent...)", "⏳ LISTO (Esperando al Rival...)")
+				btn_m_ready.disabled = (tourney_pvp_connecting_match_idx == m_idx)
+				_apply_retro_button_style(btn_m_ready, Color(0.55, 0.38, 0.12), Color("#FBBF24"), false)
+				btn_m_ready.pressed.connect(func():
+					OnlineManager.set_tourney_match_ready(m_idx, false, GameData.get_online_tourney_team_ids())
+				)
+			else:
+				btn_m_ready.text = GameData.tr_text("✅ READY FOR NEXT MATCH!", "✅ ¡LISTO PARA EL COMBATE!")
+				_apply_retro_button_style(btn_m_ready, Color(0.15, 0.56, 0.30), Color("#4ADE80"), false)
+				btn_m_ready.pressed.connect(func():
+					btn_m_ready.disabled = true
+					OnlineManager.set_tourney_match_ready(m_idx, true, GameData.get_online_tourney_team_ids())
+				)
+			m_vb.add_child(btn_m_ready)
+
+	var btn_abandon = Button.new()
+	btn_abandon.text = GameData.tr_text("🚪 Leave Tournament", "🚪 Abandonar Torneo")
+	btn_abandon.custom_minimum_size = Vector2(0, 32)
+	btn_abandon.add_theme_font_size_override("font_size", 11)
+	_apply_retro_button_style(btn_abandon, Color(0.40, 0.14, 0.18), Color(0.78, 0.30, 0.36), false)
+	btn_abandon.pressed.connect(func():
+		if not my_match.is_empty():
+			var m_idx_ab = int(my_match.get("idx", -1))
+			var p1_ab = str(my_match.get("p1_uid", ""))
+			var p2_ab = str(my_match.get("p2_uid", ""))
+			var opp_ab = p2_ab if p1_ab == my_uid else p1_ab
+			if m_idx_ab >= 0 and not opp_ab.is_empty():
+				OnlineManager.report_tourney_match_result(m_idx_ab, opp_ab, my_uid, GameData.get_online_tourney_team_ids())
+		OnlineManager.leave_tourney()
+		GameData.reset_online_tourney_runtime()
+		tourney_pvp_connecting_match_idx = -1
+		online_tourney_modal.visible = false
+		_open_online_mode_hub()
+	)
+	tourney_body_vbox.add_child(btn_abandon)
+
+func _open_tourney_evo_picker(team_idx: int, evo_options: Array[Dictionary]) -> void:
+	if tourney_evo_picker_modal and is_instance_valid(tourney_evo_picker_modal):
+		tourney_evo_picker_modal.queue_free()
+	tourney_evo_picker_modal = Control.new()
+	tourney_evo_picker_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tourney_evo_picker_modal.z_index = 70
+	add_child(tourney_evo_picker_modal)
+
+	var bg = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0, 0, 0, 0.80)
+	tourney_evo_picker_modal.add_child(bg)
+
+	var center = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tourney_evo_picker_modal.add_child(center)
+
+	var panel = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(360, 0)
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.11, 0.18, 0.98)
+	sb.border_color = Color("#E879F9")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", sb)
+	center.add_child(panel)
+
+	var vb = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	panel.add_child(vb)
+
+	var title = Label.new()
+	title.text = GameData.tr_text("✨ Choose Evolution", "✨ Elige Evolución")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_color_override("font_color", Color("#F0ABFC"))
+	vb.add_child(title)
+
+	for opt in evo_options:
+		var oid = int(opt.get("id", -1))
+		var oname = str(opt.get("name", "Evolution"))
+		var otype = str(opt.get("type", "NORMAL"))
+		var obtn = Button.new()
+		obtn.text = "✨ %s [%s]" % [oname, otype]
+		obtn.custom_minimum_size = Vector2(0, 36)
+		_apply_retro_button_style(obtn, Color(0.28, 0.16, 0.45), Color("#E879F9"), false)
+		obtn.pressed.connect(func():
+			GameData.evolve_online_tourney_member(team_idx, oid)
+			GameData.play_combat_sfx("power up.wav")
+			if tourney_evo_picker_modal and is_instance_valid(tourney_evo_picker_modal):
+				tourney_evo_picker_modal.queue_free()
+				tourney_evo_picker_modal = null
+			_refresh_online_tourney_ui()
+		)
+		vb.add_child(obtn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = GameData.tr_text("Cancel", "Cancelar")
+	cancel_btn.custom_minimum_size = Vector2(0, 32)
+	cancel_btn.pressed.connect(func():
+		if tourney_evo_picker_modal and is_instance_valid(tourney_evo_picker_modal):
+			tourney_evo_picker_modal.queue_free()
+			tourney_evo_picker_modal = null
+	)
+	vb.add_child(cancel_btn)
+
+func _render_tourney_bracket_view() -> void:
+	var st = OnlineManager.tourney_state
+	var players: Array = st.get("players", [])
+	var matches: Array = st.get("matches", [])
+	var my_uid = OnlineManager.tourney_my_uid
+
+	tourney_title_lbl.text = GameData.tr_text("🏆 TOURNAMENT BRACKET • CODE %s", "🏆 BRACKET DEL TORNEO • CÓDIGO %s") % str(st.get("tourney_code", OnlineManager.tourney_code))
+	tourney_sub_lbl.text = GameData.tr_text("Live 8-player progression • Updates automatically", "Progreso en vivo de 8 jugadores • Se actualiza automáticamente")
+
+	var btn_back = Button.new()
+	btn_back.text = GameData.tr_text("⬅ Back to Tourney Camp", "⬅ Volver al Campamento")
+	btn_back.custom_minimum_size = Vector2(0, 36)
+	btn_back.add_theme_font_size_override("font_size", 12)
+	_apply_retro_button_style(btn_back, Color(0.18, 0.36, 0.56), Color("#38BDF8"), false)
+	btn_back.pressed.connect(func():
+		tourney_view_mode = "CAMP"
+		_refresh_online_tourney_ui()
+	)
+	tourney_body_vbox.add_child(btn_back)
+
+	var sections = [
+		{"title": GameData.tr_text("⚔️ QUARTERFINALS (ROUND 1)", "⚔️ CUARTOS DE FINAL (RONDA 1)"), "indices": [0, 1, 2, 3]},
+		{"title": GameData.tr_text("🔥 SEMIFINALS (ROUND 2)", "🔥 SEMIFINALES (RONDA 2)"), "indices": [4, 5]},
+		{"title": GameData.tr_text("🥉 3RD PLACE MATCH", "🥉 COMBATE POR 3ER LUGAR"), "indices": [6]},
+		{"title": GameData.tr_text("🏆 GRAND FINAL", "🏆 GRAN FINAL"), "indices": [7]}
+	]
+
+	for sec in sections:
+		var sh = Label.new()
+		sh.text = sec["title"]
+		sh.add_theme_font_size_override("font_size", 12)
+		sh.add_theme_color_override("font_color", Color("#FBBF24"))
+		tourney_body_vbox.add_child(sh)
+
+		for m_i in sec["indices"]:
+			if m_i >= matches.size():
+				continue
+			var m: Dictionary = matches[m_i]
+			var p1_u = str(m.get("p1_uid", ""))
+			var p2_u = str(m.get("p2_uid", ""))
+			var p1 = OnlineManager._find_tourney_player(players, p1_u)
+			var p2 = OnlineManager._find_tourney_player(players, p2_u)
+			var p1_n = ("🤖 " if bool(p1.get("is_bot", false)) else "👤 ") + str(p1.get("name", "TBD")) if not p1.is_empty() else "TBD"
+			var p2_n = ("🤖 " if bool(p2.get("is_bot", false)) else "👤 ") + str(p2.get("name", "TBD")) if not p2.is_empty() else "TBD"
+			var win_u = str(m.get("winner_uid", ""))
+			var m_st = str(m.get("status", "PENDING"))
+			var involves_me = (p1_u == my_uid or p2_u == my_uid)
+
+			var mp = PanelContainer.new()
+			var msb = StyleBoxFlat.new()
+			msb.bg_color = Color(0.11, 0.18, 0.14, 0.96) if involves_me else Color(0.08, 0.11, 0.18, 0.94)
+			msb.border_color = Color("#4ADE80") if involves_me else Color(0.26, 0.36, 0.50, 0.8)
+			msb.set_border_width_all(2 if involves_me else 1)
+			msb.set_corner_radius_all(6)
+			msb.content_margin_left = 10
+			msb.content_margin_right = 10
+			msb.content_margin_top = 6
+			msb.content_margin_bottom = 6
+			mp.add_theme_stylebox_override("panel", msb)
+
+			var hb = HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 8)
+			mp.add_child(hb)
+
+			var p1_mark = "👑 " if (not win_u.is_empty() and win_u == p1_u) else ""
+			var p2_mark = "👑 " if (not win_u.is_empty() and win_u == p2_u) else ""
+			var vs_l = Label.new()
+			vs_l.text = "%s%s   vs   %s%s" % [p1_mark, p1_n, p2_mark, p2_n]
+			vs_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			vs_l.add_theme_font_size_override("font_size", 11)
+			vs_l.add_theme_color_override("font_color", Color("#86EFAC") if involves_me else Color.WHITE)
+			hb.add_child(vs_l)
+
+			var st_badge = Label.new()
+			if m_st == "DONE":
+				st_badge.text = GameData.tr_text("DONE", "LISTO")
+				st_badge.add_theme_color_override("font_color", Color("#4ADE80"))
+			elif m_st == "IN_BATTLE":
+				st_badge.text = GameData.tr_text("⚔️ LIVE", "⚔️ EN VIVO")
+				st_badge.add_theme_color_override("font_color", Color("#F87171"))
+			elif m_st == "WAITING_READY":
+				st_badge.text = GameData.tr_text("⏳ READY?", "⏳ ESPERA")
+				st_badge.add_theme_color_override("font_color", Color("#FBBF24"))
+			else:
+				st_badge.text = "—"
+				st_badge.add_theme_color_override("font_color", Color("#64748B"))
+			st_badge.add_theme_font_size_override("font_size", 10)
+			hb.add_child(st_badge)
+
+			tourney_body_vbox.add_child(mp)
+
+func _on_tourney_match_launch_ready(m: Dictionary) -> void:
+	var st = OnlineManager.tourney_state
+	var players: Array = st.get("players", [])
+	var m_idx = int(m.get("idx", -1))
+	var round_num = int(m.get("round", 1))
+	var p1_u = str(m.get("p1_uid", ""))
+	var p2_u = str(m.get("p2_uid", ""))
+	var my_uid = OnlineManager.tourney_my_uid
+	var i_am_p1 = (p1_u == my_uid)
+	var opp_u = p2_u if i_am_p1 else p1_u
+	var opp_p = OnlineManager._find_tourney_player(players, opp_u)
+	var opp_name = str(opp_p.get("name", "Rival"))
+	var opp_is_bot = bool(opp_p.get("is_bot", false))
+	var opp_team_raw: Array = opp_p.get("team", [])
+
+	GameData.heal_online_tourney_team_full()
+	GameData.is_online_tourney_mode = true
+	GameData.is_campaign_mode = false
+	GameData.is_pvp_mode = false
+	GameData.online_tourney_match_index = m_idx
+	GameData.online_tourney_opponent_uid = opp_u
+	GameData.online_tourney_opponent_name = opp_name
+	GameData.online_tourney_opponent_is_bot = opp_is_bot
+	GameData.online_rival_name = opp_name
+	var my_team_ids = GameData.get_online_tourney_team_ids()
+	GameData.player_team_ids = my_team_ids.duplicate()
+
+	if opp_is_bot:
+		GameData.is_online_pvp = false
+		var bot_evolved = GameData.evolve_bot_team_for_round(opp_team_raw, round_num)
+		GameData.enemy_team_ids = bot_evolved
+		if online_tourney_modal:
+			online_tourney_modal.visible = false
+		if bgm_player and bgm_player.playing:
+			bgm_player.stop()
+		get_tree().change_scene_to_file("res://scenes/battle.tscn")
+	else:
+		# Human vs Human match via dedicated battle room code!
+		tourney_pvp_connecting_match_idx = m_idx
+		_is_online_match_launching = false
+		var bcode = str(m.get("battle_room_code", ""))
+		if tourney_status_lbl:
+			tourney_status_lbl.text = GameData.tr_text("⚔️ Connecting live match vs %s (Room %s)...", "⚔️ Conectando combate en vivo vs %s (Sala %s)...") % [opp_name, bcode]
+		if i_am_p1:
+			OnlineManager.create_room(GameData.profile_name, my_team_ids, func(ok: bool, _c: String):
+				if not ok and tourney_status_lbl:
+					tourney_status_lbl.text = "❌ Error creating match room."
+			, {}, bcode)
+		else:
+			var t = get_tree().create_timer(1.2)
+			t.timeout.connect(func(): _connect_tourney_pvp_guest_retry(bcode, my_team_ids, 0))
+
+func _connect_tourney_pvp_guest_retry(bcode: String, my_team_ids: Array, attempt: int) -> void:
+	if not GameData.is_online_tourney_mode:
+		return
+	OnlineManager.join_room(bcode, GameData.profile_name, my_team_ids, func(ok: bool, _msg: String):
+		if ok:
+			OnlineManager.set_guest_ready(true)
+		elif attempt < 15 and GameData.is_online_tourney_mode:
+			var t = get_tree().create_timer(1.2)
+			t.timeout.connect(func(): _connect_tourney_pvp_guest_retry(bcode, my_team_ids, attempt + 1))
+		elif tourney_status_lbl:
+			tourney_pvp_connecting_match_idx = -1
+			tourney_status_lbl.text = GameData.tr_text("⚠️ Could not connect to match room %s. Tap READY to retry.", "⚠️ No se pudo conectar a la sala %s. Pulsa LISTO para reintentar.") % bcode
+	)

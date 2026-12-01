@@ -709,7 +709,7 @@ func _setup_details_inspector_modal() -> void:
 	
 	# Botón inferior para cerrar
 	var bot_close = Button.new()
-	bot_close.text = "Close / Return to Battle"
+	bot_close.text = GameData.tr_text("Close", "Cerrar")
 	bot_close.custom_minimum_size = Vector2(0, 32)
 	bot_close.pressed.connect(func(): details_modal.visible = false)
 	main_vbox.add_child(bot_close)
@@ -835,11 +835,16 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	
 	# Weakness & Resistances
 	var eff_resists = GameData.get_effective_resistances(pkmn.type, pkmn.resistant)
-	var res_text = ", ".join(eff_resists) if not eff_resists.is_empty() else "NONE"
+	var none_lbl = GameData.tr_text("None", "Ninguna")
+	var weak_disp = pkmn.weakness if (pkmn.weakness != "" and pkmn.weakness != "NONE") else none_lbl
+	var res_text = ", ".join(eff_resists) if not eff_resists.is_empty() else none_lbl
 	var weak_lbl = RichTextLabel.new()
 	weak_lbl.bbcode_enabled = true
 	weak_lbl.fit_content = true
-	weak_lbl.text = "[color=#FF8A80]Weakness (x2 DMG):[/color] %s  |  [color=#81D4FA]Resist (x0.5 DMG):[/color] %s" % [pkmn.weakness, res_text]
+	weak_lbl.text = GameData.tr_text(
+		"[color=#FF8A80]Weakness (x2):[/color] %s  |  [color=#81D4FA]Resist (x0.5):[/color] %s",
+		"[color=#FF8A80]Debilidad (x2):[/color] %s  |  [color=#81D4FA]Resistencia (x0.5):[/color] %s"
+	) % [weak_disp, res_text]
 	weak_lbl.add_theme_font_size_override("normal_font_size", 10)
 	info_vbox.add_child(weak_lbl)
 	
@@ -847,14 +852,14 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	var status_list = _format_status_list(pkmn)
 	if not status_list.is_empty():
 		var st_lbl = Label.new()
-		st_lbl.text = "⚠️ Status: " + " | ".join(status_list)
+		st_lbl.text = GameData.tr_text("⚠️ Status: ", "⚠️ Estado: ") + " | ".join(status_list)
 		st_lbl.add_theme_font_size_override("font_size", 10)
 		st_lbl.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
 		info_vbox.add_child(st_lbl)
 
 	# 2. MOVES SECTION
 	var moves_title = Label.new()
-	moves_title.text = "⚔️ POKÉMON MOVES"
+	moves_title.text = GameData.tr_text("⚔️ POKÉMON MOVES", "⚔️ MOVIMIENTOS DEL POKÉMON")
 	moves_title.add_theme_font_size_override("font_size", 12)
 	moves_title.add_theme_color_override("font_color", Color(0.4, 0.85, 1.0))
 	details_content_box.add_child(moves_title)
@@ -894,16 +899,19 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 		m_head.add_child(m_ico)
 		
 		var m_name_lbl = Label.new()
-		m_name_lbl.text = "Move %d: %s [%s]" % [m_idx + 1, m.name, m.type]
+		m_name_lbl.text = GameData.tr_text("Move %d: %s [%s]", "Mov. %d: %s [%s]") % [m_idx + 1, m.name, m.type]
 		m_name_lbl.add_theme_font_size_override("font_size", 12)
 		m_name_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
 		m_head.add_child(m_name_lbl)
 		
 		# Move Stats Line
 		var m_stats = Label.new()
-		var dmg_str = "%d PWR" % m.base_damage if m.effect_type != "MULTI_ATTACK" else "Multi-Hit"
+		var dmg_str = "%d PWR" % m.base_damage if m.effect_type != "MULTI_ATTACK" else GameData.tr_text("Multi-Hit", "Multi-Golpe")
 		var acc_val = m.accuracy if ("accuracy" in m) else 100
-		m_stats.text = "💥 Power: %s  |  🎯 Acc: %d%%  |  ⚡ Cost: %d⚡  |  ⚡ Req: %d⚡" % [dmg_str, acc_val, m.cost, m.min_energy_req]
+		m_stats.text = GameData.tr_text(
+			"💥 Power: %s  |  🎯 Acc: %d%%  |  ⚡ Cost: %d⚡  |  ⚡ Req: %d⚡",
+			"💥 Poder: %s  |  🎯 Prec.: %d%%  |  ⚡ Coste: %d⚡  |  ⚡ Req.: %d⚡"
+		) % [dmg_str, acc_val, m.cost, m.min_energy_req]
 		m_stats.add_theme_font_size_override("font_size", 10)
 		m_stats.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 		m_vbox.add_child(m_stats)
@@ -925,7 +933,10 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 			boost_lbl.bbcode_enabled = true
 			boost_lbl.fit_content = true
 			boost_lbl.add_theme_font_size_override("normal_font_size", 10)
-			boost_lbl.text = "[color=#FFB74D]🔥 Boost Effect (+%d⚡):[/color] [color=#FFE0B2]%s[/color]" % [
+			boost_lbl.text = GameData.tr_text(
+				"[color=#FFB74D]🔥 Boost (+%d⚡):[/color] [color=#FFE0B2]%s[/color]",
+				"[color=#FFB74D]🔥 Impulso (+%d⚡):[/color] [color=#FFE0B2]%s[/color]"
+			) % [
 				m.boost_cost,
 				GameData.format_move_boost_summary(m.boost_cost, m.boost_damage, m.effect_type, m.description)
 			]
@@ -934,7 +945,7 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	# 3. PASSIVE ABILITY SECTION
 	if pkmn.has_passive and pkmn.passive_name != "":
 		var pas_title = Label.new()
-		pas_title.text = "✨ PASSIVE ABILITY"
+		pas_title.text = GameData.tr_text("✨ PASSIVE ABILITY", "✨ HABILIDAD PASIVA")
 		pas_title.add_theme_font_size_override("font_size", 12)
 		pas_title.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
 		details_content_box.add_child(pas_title)
@@ -1262,6 +1273,8 @@ func _on_confirm_forfeit_pressed() -> void:
 		forfeit_modal.visible = false
 	if GameData.is_online_pvp:
 		OnlineManager.send_battle_action({ "type": "SURRENDER" })
+	if GameData.is_online_tourney_mode and not is_battle_over:
+		_finalize_online_tourney_battle(false)
 	_on_return_to_menu()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1296,8 +1309,13 @@ func _on_return_to_menu() -> void:
 	Engine.time_scale = 1.0
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		GameData.is_tutorial_mode = false
+	if GameData.is_online_tourney_mode and not is_battle_over:
+		_finalize_online_tourney_battle(false)
 	if GameData.is_online_pvp:
-		OnlineManager.leave_or_delete_room()
+		if is_battle_over:
+			OnlineManager.reset_session()
+		else:
+			OnlineManager.leave_or_delete_room()
 		GameData.is_online_pvp = false
 	if not is_battle_over and GameData.is_campaign_mode:
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
@@ -1346,7 +1364,10 @@ func _exit_tree() -> void:
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		GameData.is_tutorial_mode = false
 	if GameData.is_online_pvp:
-		OnlineManager.leave_or_delete_room()
+		if is_battle_over:
+			OnlineManager.reset_session()
+		else:
+			OnlineManager.leave_or_delete_room()
 		GameData.is_online_pvp = false
 
 func get_active_player():
@@ -1802,7 +1823,14 @@ func start_new_game() -> void:
 			if fallback_e_inst:
 				enemy_team.append(fallback_e_inst)
 			
-		if GameData.is_online_pvp:
+		if GameData.is_online_tourney_mode:
+			var r_lbl = GameData.tr_text("Quarterfinals", "Cuartos") if GameData.online_tourney_match_index < 4 else (
+				GameData.tr_text("Semifinals", "Semifinales") if GameData.online_tourney_match_index < 6 else (
+				GameData.tr_text("3rd Place", "3er Lugar") if GameData.online_tourney_match_index == 6 else GameData.tr_text("Grand Final", "Gran Final")
+			))
+			var opp_disp = GameData.online_tourney_opponent_name if not GameData.online_tourney_opponent_name.is_empty() else GameData.online_rival_name
+			battle_title_lbl.text = "🏆 %s vs %s" % [r_lbl, opp_disp]
+		elif GameData.is_online_pvp:
 			battle_title_lbl.text = "🌐 Online vs %s (%d vs %d)" % [GameData.online_rival_name, player_team.size(), enemy_team.size()]
 		else:
 			battle_title_lbl.text = "Quick Battle (%d vs %d)" % [player_team.size(), enemy_team.size()]
@@ -1828,7 +1856,9 @@ func start_new_game() -> void:
 	round_step = 0
 	
 	var mode_str = "QUICK BATTLE"
-	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
+	if GameData.is_online_tourney_mode:
+		mode_str = "ONLINE TOURNEY"
+	elif GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		mode_str = "COMBAT TUTORIAL"
 	elif GameData.is_online_pvp:
 		mode_str = "ONLINE BATTLE"
@@ -2001,11 +2031,12 @@ func start_new_round() -> void:
 	var p_spd = get_pokemon_effective_speed(p, e)
 	var e_spd = get_pokemon_effective_speed(e, p)
 	
-	var p_quick_claw = (p != null and p.held_item == "quick_claw" and randf() < 0.25)
-	var e_quick_claw = (e != null and e.held_item == "quick_claw" and randf() < 0.25)
+	var p_quick_claw = (p != null and p.held_item == "quick_claw" and _online_deterministic_roll(_get_online_role_for_side(true) + "_QC") < 0.25)
+	var e_quick_claw = (e != null and e.held_item == "quick_claw" and _online_deterministic_roll(_get_online_role_for_side(false) + "_QC") < 0.25)
 	
 	var initiative_msg = ""
 	var is_sp = GameData.is_spanish()
+	var spd_lbl = "VEL" if is_sp else "SPD"
 	var p_is_faster = (p_spd < e_spd) if (trick_room_turns > 0) else (p_spd > e_spd)
 	var e_is_faster = (e_spd < p_spd) if (trick_room_turns > 0) else (e_spd > p_spd)
 	var tr_tag = (" [color=purple]🌀 TR(%d)[/color]" % trick_room_turns) if trick_room_turns > 0 else ""
@@ -2018,10 +2049,10 @@ func start_new_round() -> void:
 		initiative_msg = ("⚡ Rival [b]%s[/b] " + ("¡Garra Rápida! Ataca primero" if is_sp else "Quick Claw! Acts first") + "%s") % [e.name, tr_tag]
 	elif p_is_faster:
 		round_order = ["PLAYER", "ENEMY"]
-		initiative_msg = ("[b]%s[/b] (VEL %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [p.name, p_spd, e_spd, tr_tag]
+		initiative_msg = ("[b]%s[/b] (%s %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [p.name, spd_lbl, p_spd, e_spd, tr_tag]
 	elif e_is_faster:
 		round_order = ["ENEMY", "PLAYER"]
-		initiative_msg = ("Rival [b]%s[/b] (VEL %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [e.name, e_spd, p_spd, tr_tag]
+		initiative_msg = ("Rival [b]%s[/b] (%s %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [e.name, spd_lbl, e_spd, p_spd, tr_tag]
 	else:
 		var coin = randf() < 0.5
 		if GameData.is_online_pvp:
@@ -2118,6 +2149,39 @@ func execute_round_turn() -> void:
 	else:
 		start_enemy_turn()
 
+var _last_status_clears: Dictionary = {}
+
+func _get_online_role_for_side(is_player: bool) -> String:
+	if OnlineManager.is_host:
+		return "HOST" if is_player else "GUEST"
+	return "GUEST" if is_player else "HOST"
+
+func _online_deterministic_roll(tag: String) -> float:
+	if not GameData.is_online_pvp:
+		return randf()
+	var rng = RandomNumberGenerator.new()
+	rng.seed = hash("%s|%d|%s" % [OnlineManager.room_code, round_number, tag])
+	return rng.randf()
+
+func _apply_opponent_status_clears(actor, clears: Dictionary) -> void:
+	if not actor or clears.is_empty():
+		return
+	if bool(clears.get("woke_up", false)):
+		actor.is_asleep_turns = 0
+		actor.immune_sleep_rounds = 1
+		log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("woke up!", "¡despertó!")], "ENEMY")
+	if bool(clears.get("thawed", false)):
+		actor.is_frozen = false
+		actor.frozen_turns = 0
+		log_action("🔥 [b]%s[/b] [color=orange]%s[/color]" % [actor.name, GameData.tr_text("thawed out!", "¡se descongeló!")], "ENEMY")
+	if bool(clears.get("resisted_paralysis", false)):
+		log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")], "ENEMY")
+	if bool(clears.get("snapped_confusion", false)):
+		actor.is_confused = false
+		actor.confused_turns = 0
+		log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")], "ENEMY")
+	update_ui()
+
 func _is_turn_action_allowed() -> bool:
 	if is_busy or is_battle_over or is_enemy_fainting or is_player_fainting or not can_player_act:
 		return false
@@ -2210,7 +2274,7 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 	# 4. Two-Turn Move Release (Solar Beam, Dig, Bounce)
 	if actor.charging_move != "":
 		# Check if actor is unable to act due to Sleep, Freeze, Paralysis, Confusion
-		if not _check_action_impeding_status(actor, is_player):
+		if not _check_action_impeding_status(actor, is_player, true):
 			actor.charging_move = ""
 			actor.is_digging = false
 			actor.is_evasive = false
@@ -2230,6 +2294,9 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 			move_to_fire = GameData.get_move_instance(move_name)
 			
 		if move_to_fire != null:
+			if GameData.is_online_pvp:
+				var rel_role = _get_online_role_for_side(is_player)
+				seed(hash("%s|%d|%s_CHARGE_FIRE" % [OnlineManager.room_code, round_number, rel_role]))
 			perform_attack(actor, opponent, move_to_fire, false, 0, actor_img, opponent_img, true)
 			
 		update_ui()
@@ -2263,10 +2330,13 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 	return false
 
 # Checks if an action (Move or Recharge) can proceed or fails due to status conditions (Sleep, Freeze, Paralysis, Confusion).
-func _check_action_impeding_status(actor, is_player: bool) -> bool:
+func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: bool = false) -> bool:
+	_last_status_clears = {}
 	if not actor:
 		return true
 	var st_side = "PLAYER" if is_player else "ENEMY"
+	var role_tag = _get_online_role_for_side(is_player) if GameData.is_online_pvp else ""
+	var should_sync_skip = (GameData.is_online_pvp and is_player and not is_auto_turn_start)
 
 	# 1. Sleep: Decrement sleep turns upon attempting an action
 	if actor.is_asleep_turns > 0:
@@ -2275,10 +2345,18 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 			var sleep_msg = GameData.tr_text("asleep (%d rd)", "dormido (%d rd)")
 			log_action("💤 [b]%s[/b] [color=lightblue]%s[/color]" % [actor.name, sleep_msg % actor.is_asleep_turns], st_side)
 			update_ui()
+			if should_sync_skip:
+				OnlineManager.send_battle_action({
+					"type": "STATUS_SKIP",
+					"reason": "ASLEEP",
+					"sleep_turns": actor.is_asleep_turns,
+					"status_clears": _last_status_clears.duplicate()
+				})
 			_end_failed_action_turn(is_player)
 			return false
 		else:
 			actor.immune_sleep_rounds = 1
+			_last_status_clears["woke_up"] = true
 			var wake_msg = GameData.tr_text("woke up!", "¡despertó!")
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, wake_msg], st_side)
 			update_ui()
@@ -2286,9 +2364,11 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 	# 2. Freeze: Thaw check (20% natural thaw or Fire hit)
 	if actor.is_frozen:
 		actor.frozen_turns += 1
-		if randf() < 0.20:
+		var thaw_roll = _online_deterministic_roll(role_tag + "_CHG_THAW") if is_auto_turn_start else randf()
+		if thaw_roll < 0.20:
 			actor.is_frozen = false
 			actor.frozen_turns = 0
+			_last_status_clears["thawed"] = true
 			var thaw_msg = GameData.tr_text("thawed out!", "¡se descongeló!")
 			log_action("🔥 [b]%s[/b] [color=orange]%s[/color]" % [actor.name, thaw_msg], st_side)
 			update_ui()
@@ -2296,31 +2376,48 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 			var frozen_msg = GameData.tr_text("frozen solid!", "¡congelado!")
 			log_action("❄️ [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, frozen_msg], st_side)
 			update_ui()
+			if should_sync_skip:
+				OnlineManager.send_battle_action({
+					"type": "STATUS_SKIP",
+					"reason": "FROZEN",
+					"frozen_turns": actor.frozen_turns,
+					"status_clears": _last_status_clears.duplicate()
+				})
 			_end_failed_action_turn(is_player)
 			return false
 
 	# 3. Paralysis: 25% chance unable to act & -50% Speed
 	if actor.is_paralyzed:
-		if randf() < 0.25:
+		var par_roll = _online_deterministic_roll(role_tag + "_CHG_PAR") if is_auto_turn_start else randf()
+		if par_roll < 0.25:
 			var par_msg = GameData.tr_text("paralyzed! Can't move.", "¡paralizado! No ataca.")
 			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_msg], st_side)
 			var target_overlay = player_status_overlay if (actor == get_active_player()) else enemy_status_overlay
 			if target_overlay:
 				target_overlay.trigger_paralyze_effect(1.4)
 			update_ui()
+			if should_sync_skip:
+				OnlineManager.send_battle_action({
+					"type": "STATUS_SKIP",
+					"reason": "PARALYZED",
+					"status_clears": _last_status_clears.duplicate()
+				})
 			_end_failed_action_turn(is_player)
 			return false
 		else:
+			_last_status_clears["resisted_paralysis"] = true
 			var par_push_msg = GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")
 			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_push_msg], st_side)
 			update_ui()
 
-	# 4. Confusion: 35% snap out or max 3 turns, else self-inflicts 2 DMG
+	# 4. Confusion: 35% snap out or max 3 turns, else self-inflicts damage
 	if actor.is_confused:
 		actor.confused_turns += 1
-		if actor.confused_turns >= 3 or randf() < 0.35:
+		var conf_roll = _online_deterministic_roll(role_tag + "_CHG_CONF") if is_auto_turn_start else randf()
+		if actor.confused_turns >= 3 or conf_roll < 0.35:
 			actor.is_confused = false
 			actor.confused_turns = 0
+			_last_status_clears["snapped_confusion"] = true
 			var snap_msg = GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, snap_msg], st_side)
 			update_ui()
@@ -2333,6 +2430,14 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 			play_damage_hit(actor_img, "NORMAL", self_dmg)
 			spawn_floating_combat_number(actor_img, -self_dmg, false)
 			update_ui()
+			if should_sync_skip:
+				OnlineManager.send_battle_action({
+					"type": "STATUS_SKIP",
+					"reason": "CONFUSED",
+					"confused_turns": actor.confused_turns,
+					"self_dmg": self_dmg,
+					"status_clears": _last_status_clears.duplicate()
+				})
 			if check_active_faint():
 				if check_team_defeat():
 					return false
@@ -2710,12 +2815,13 @@ func _finish_round() -> void:
 			play_damage_hit(foe_vis, "DARK", bd_dmg)
 		if pkmn.has_passive and pkmn.passive_name == "Speed Boost":
 			pkmn.speed_boost_stacks = int(pkmn.get("speed_boost_stacks")) + 1
-			log_action("⚡ [color=cyan]%s +5 VEL (Speed Boost)[/color]" % pkmn.name, my_side)
+			log_action("⚡ [color=cyan]%s +5 %s (Speed Boost)[/color]" % [pkmn.name, GameData.tr_text("SPD", "VEL")], my_side)
 			spawn_floating_combat_text(my_vis, "+5 SPD!", Color("#38bdf8"))
 		if pkmn.has_passive and pkmn.passive_name in ["Shed Skin", "Hydration"]:
 			var has_any_st = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0 or pkmn.is_confused)
 			var chance = 0.40 if pkmn.passive_name == "Hydration" else 0.35
-			if has_any_st and randf() < chance:
+			var end_cure_roll = _online_deterministic_roll(_get_online_role_for_side(my_side == "PLAYER") + "_END_CURE")
+			if has_any_st and end_cure_roll < chance:
 				pkmn.burn_turns = 0
 				pkmn.is_poisoned = false
 				pkmn.toxic_envenomed = false
@@ -4540,9 +4646,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	
 	check_active_faint()
 
-# Procesa recompensas dinámicas por Pokémon enemigos derrotados en el torneo
+# Procesa recompensas dinámicas por Pokémon enemigos derrotados en campaña o torneo online
 func process_defeated_enemies() -> void:
-	if not GameData.is_campaign_mode:
+	if not GameData.is_campaign_mode and not GameData.is_online_tourney_mode:
 		return
 		
 	for i in range(enemy_team.size()):
@@ -5445,12 +5551,21 @@ func _resolve_battle_victory() -> void:
 					]
 				)
 	else:
-		GameData.save_profile()
-		if GameData.is_online_pvp:
+		if GameData.is_online_tourney_mode:
+			var loot_txt = _finalize_online_tourney_battle(true)
+			var opp_n = GameData.online_tourney_opponent_name if not GameData.online_tourney_opponent_name.is_empty() else GameData.online_rival_name
+			show_game_over(
+				GameData.tr_text("🏆 TOURNEY MATCH VICTORY!", "🏆 ¡VICTORIA EN TORNEO ONLINE!"),
+				GameData.tr_text("You defeated %s!%s\n💚 Your team is healed and ready to evolve in Camp.", "¡Derrotaste a %s!%s\n💚 Tu equipo se curó por completo y está listo para evolucionar en el Campamento.") % [opp_n, loot_txt]
+			)
+		elif GameData.is_online_pvp:
+			GameData.save_profile()
 			show_game_over("🏆 ONLINE VICTORY!", "You defeated %s's entire team!" % GameData.online_rival_name)
 		elif GameData.is_pvp_mode:
+			GameData.save_profile()
 			show_game_over("🏆 PLAYER 1 WINS!", "Player 1 has defeated all of Player 2's Pokémon!")
 		else:
+			GameData.save_profile()
 			show_game_over("VICTORY!", "You defeated the rival team!")
 func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 	is_battle_over = true
@@ -5602,12 +5717,21 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 			show_game_over(defeat_title, defeat_desc)
 	else:
-		GameData.save_profile()
-		if GameData.is_online_pvp:
+		if GameData.is_online_tourney_mode:
+			var loot_txt = _finalize_online_tourney_battle(false)
+			var opp_n = GameData.online_tourney_opponent_name if not GameData.online_tourney_opponent_name.is_empty() else GameData.online_rival_name
+			show_game_over(
+				GameData.tr_text("💀 TOURNEY MATCH DEFEAT", "💀 DERROTA EN TORNEO ONLINE"),
+				GameData.tr_text("%s defeated your team.%s\nReturn to Tourney Camp to view the bracket.", "%s derrotó a tu equipo.%s\nVuelve al Campamento del Torneo para ver los resultados.") % [opp_n, loot_txt]
+			)
+		elif GameData.is_online_pvp:
+			GameData.save_profile()
 			show_game_over("💀 ONLINE DEFEAT", "%s defeated all your Pokémon." % GameData.online_rival_name)
 		elif GameData.is_pvp_mode:
+			GameData.save_profile()
 			show_game_over("🏆 PLAYER 2 WINS!", "Player 2 has defeated all of Player 1's Pokémon!")
 		else:
+			GameData.save_profile()
 			show_game_over("DEFEAT!", "Your Pokémon have been defeated!")
 
 # --- GESTIÓN DE EVOLUCIONES CON ANIMACIÓN Y CURACIÓN ---
@@ -5871,6 +5995,11 @@ func execute_player_move(move, boosted: bool, energy_to_spend: int) -> void:
 	is_busy = true
 	set_controls_enabled(false)
 	
+	var rng_seed: int = 0
+	if GameData.is_online_pvp:
+		rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ ((OnlineManager.last_processed_seq + 1) * 40503))
+		seed(rng_seed)
+	
 	perform_attack(actor, defender, move, boosted, energy_to_spend, actor_img, defender_img)
 	chk_boost.button_pressed = false
 	
@@ -5879,7 +6008,9 @@ func execute_player_move(move, boosted: bool, energy_to_spend: int) -> void:
 			"type": "MOVE",
 			"move_name": move.name,
 			"energy_spent": energy_to_spend,
-			"boosted": boosted
+			"boosted": boosted,
+			"rng_seed": rng_seed,
+			"status_clears": _last_status_clears.duplicate()
 		}
 		OnlineManager.send_battle_action(action_payload)
 	
@@ -6278,6 +6409,8 @@ func _on_passive_pressed() -> void:
 		spawn_floating_combat_number(defender_img, -dmg, false)
 		update_ui()
 		check_active_faint()
+		if GameData.is_online_pvp and not is_p2:
+			OnlineManager.send_battle_action({ "type": "TURTLE_SHELL" })
 		
 		var timer = get_tree().create_timer(2.2)
 		timer.timeout.connect(func():
@@ -6323,7 +6456,10 @@ func _on_recover_pressed() -> void:
 	set_controls_enabled(false)
 	
 	if GameData.is_online_pvp:
-		OnlineManager.send_battle_action({ "type": "RECHARGE" })
+		OnlineManager.send_battle_action({
+			"type": "RECHARGE",
+			"status_clears": _last_status_clears.duplicate()
+		})
 	
 	var timer = get_tree().create_timer(1.4)
 	timer.timeout.connect(func():
@@ -6536,6 +6672,9 @@ func _execute_opponent_action(action: Dictionary) -> void:
 			end_enemy_turn()
 			return
 		
+		if action.has("status_clears") and typeof(action["status_clears"]) == TYPE_DICTIONARY:
+			_apply_opponent_status_clears(actor, action["status_clears"])
+		
 		var move = null
 		if actor.moves:
 			for m in actor.moves:
@@ -6551,6 +6690,9 @@ func _execute_opponent_action(action: Dictionary) -> void:
 			is_busy = false
 			end_enemy_turn()
 			return
+		
+		if action.has("rng_seed") and int(action["rng_seed"]) != 0:
+			seed(int(action["rng_seed"]))
 			
 		perform_attack(actor, defender, move, boosted, energy_spent, enemy_card_img, player_card_img)
 		
@@ -6572,6 +6714,88 @@ func _execute_opponent_action(action: Dictionary) -> void:
 				return
 			end_enemy_turn()
 		)
+	elif action_type == "STATUS_SKIP":
+		var actor = get_active_enemy()
+		if actor:
+			if action.has("status_clears") and typeof(action["status_clears"]) == TYPE_DICTIONARY:
+				_apply_opponent_status_clears(actor, action["status_clears"])
+			var reason = str(action.get("reason", "PARALYZED"))
+			if reason == "ASLEEP":
+				actor.is_asleep_turns = max(0, int(action.get("sleep_turns", max(0, actor.is_asleep_turns - 1))))
+				var sleep_msg = GameData.tr_text("asleep (%d rd)", "dormido (%d rd)")
+				log_action("💤 [b]%s[/b] [color=lightblue]%s[/color]" % [actor.name, sleep_msg % actor.is_asleep_turns], "ENEMY")
+			elif reason == "FROZEN":
+				actor.frozen_turns = int(action.get("frozen_turns", actor.frozen_turns + 1))
+				var frozen_msg = GameData.tr_text("frozen solid!", "¡congelado!")
+				log_action("❄️ [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, frozen_msg], "ENEMY")
+			elif reason == "PARALYZED":
+				var par_msg = GameData.tr_text("paralyzed! Can't move.", "¡paralizado! No ataca.")
+				log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_msg], "ENEMY")
+				if enemy_status_overlay:
+					enemy_status_overlay.trigger_paralyze_effect(1.4)
+			elif reason == "CONFUSED":
+				actor.confused_turns = int(action.get("confused_turns", actor.confused_turns + 1))
+				var self_dmg = int(action.get("self_dmg", max(2, int(round(float(actor.max_hp) * 0.08)))))
+				actor.current_hp = max(0, actor.current_hp - self_dmg)
+				var conf_msg = GameData.tr_text("confused! -%d HP (%d/3)", "¡confuso! -%d HP (%d/3)")
+				log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, conf_msg % [self_dmg, actor.confused_turns]], "ENEMY")
+				play_damage_hit(enemy_card_img, "NORMAL", self_dmg)
+				spawn_floating_combat_number(enemy_card_img, -self_dmg, false)
+			update_ui()
+			if check_active_faint() and check_team_defeat():
+				is_processing_opponent_action = false
+				is_busy = false
+				return
+		var timer = get_tree().create_timer(1.6)
+		timer.timeout.connect(func():
+			if is_battle_over:
+				is_processing_opponent_action = false
+				is_busy = false
+				return
+			if is_enemy_fainting or is_player_fainting:
+				var wait_t = get_tree().create_timer(0.4)
+				wait_t.timeout.connect(func():
+					if is_battle_over:
+						is_processing_opponent_action = false
+						is_busy = false
+						return
+					end_enemy_turn()
+				)
+				return
+			end_enemy_turn()
+		)
+	elif action_type == "TURTLE_SHELL":
+		var actor = get_active_enemy()
+		var defender = get_active_player()
+		if actor and defender:
+			actor.current_energy = max(0, actor.current_energy - 1)
+			actor.temp_speed_mod = 2
+			actor.speed_mod_expires_round = round_number + 1
+			var dmg = 3
+			if GameData.is_attack_resisted(defender.type, defender.resistant, "NORMAL"):
+				dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
+			defender.current_hp = max(0, defender.current_hp - dmg)
+			log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [actor.name, dmg], "ENEMY")
+			lunge_card(enemy_card_img, false)
+			play_damage_hit(player_card_img, "NORMAL", dmg)
+			spawn_floating_combat_number(player_card_img, -dmg, false)
+			update_ui()
+			check_active_faint()
+		var timer = get_tree().create_timer(2.0)
+		timer.timeout.connect(func():
+			if is_battle_over:
+				is_processing_opponent_action = false
+				is_busy = false
+				return
+			if is_enemy_fainting or is_player_fainting:
+				var wait_t = get_tree().create_timer(0.4)
+				wait_t.timeout.connect(func():
+					if not is_battle_over:
+						end_enemy_turn()
+				)
+				return
+			end_enemy_turn()
+		)
 	elif action_type == "SWAP":
 		var target_name = str(action.get("target_name", ""))
 		var target_idx = -1
@@ -6588,8 +6812,31 @@ func _execute_opponent_action(action: Dictionary) -> void:
 				
 		if target_idx != -1 and target_idx < enemy_team.size():
 			var current = get_active_enemy()
+			if current:
+				current.is_confused = false
+				current.confused_turns = 0
+				current.is_seeded_turns = 0
+				current.is_constricted_dmg = 0
+				current.constricted_turns = 0
+				current.shield_reduction = 0
+				current.shield_turns = 0
+				current.wall_hp = 0
+				current.is_evasive = false
+				current.evasive_reflects_dmg = 0
+				current.is_digging = false
+				current.charging_move = ""
+				current.rest_next_turn = false
+				current.damage_buff = 0
+				current.damage_buff_turns = 0
+				current.foe_damage_debuff = 0
+				current.foe_damage_debuff_turns = 0
+				current.temp_speed_mod = 0
+				if current.has_method("reset_stat_modifiers"):
+					current.reset_stat_modifiers()
+				_cleanse_pokemon_status(current)
 			active_enemy_idx = target_idx
 			var target_pkmn = enemy_team[target_idx]
+			_trigger_entry_passives(target_pkmn, get_active_player(), false)
 			log_action("🔄 %s → [b]%s[/b]" % [current.name, target_pkmn.name], "ENEMY")
 			
 			var orig_e_pos = enemy_card_img.position
@@ -6621,6 +6868,8 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		)
 	elif action_type == "RECHARGE":
 		var actor = get_active_enemy()
+		if actor and action.has("status_clears") and typeof(action["status_clears"]) == TYPE_DICTIONARY:
+			_apply_opponent_status_clears(actor, action["status_clears"])
 		var rec = min(actor.recover_amount, actor.max_energy - actor.current_energy)
 		actor.current_energy += rec
 		log_action("⚡ [b]%s[/b] +%d⚡ (%d/%d)" % [actor.name, rec, actor.current_energy, actor.max_energy], "ENEMY")
@@ -6641,11 +6890,47 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		is_busy = false
 		_on_online_opponent_surrender()
 
+func _finalize_online_tourney_battle(won: bool) -> String:
+	process_defeated_enemies()
+	var g_gain = combat_earned_gold
+	var rem_d_cap = max(0, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER - GameData.online_tourney_earned_diamonds)
+	var d_gain = min(combat_earned_diamonds, rem_d_cap)
+	if g_gain > 0:
+		GameData.campaign_gold += g_gain
+		GameData.online_tourney_earned_gold += g_gain
+	if d_gain > 0:
+		GameData.player_diamonds += d_gain
+		GameData.online_tourney_earned_diamonds += d_gain
+	GameData.award_online_tourney_post_match_exp(won)
+	GameData.heal_online_tourney_team_full()
+	GameData.online_tourney_last_match_won = won
+	GameData.online_tourney_last_match_finished = true
+	GameData.online_tourney_return_to_camp = true
+
+	var my_uid = OnlineManager.tourney_my_uid if not OnlineManager.tourney_my_uid.is_empty() else GameData.get_online_tourney_player_uid()
+	var opp_uid = GameData.online_tourney_opponent_uid
+	var w_uid = my_uid if won else opp_uid
+	var l_uid = opp_uid if won else my_uid
+	OnlineManager.report_tourney_match_result(GameData.online_tourney_match_index, w_uid, l_uid, GameData.get_online_tourney_team_ids())
+	GameData.save_profile()
+
+	var loot_line = ""
+	if g_gain > 0 or d_gain > 0:
+		loot_line = "\n💰 +%d G  |  💎 +%d %s (%d/%d)" % [g_gain, d_gain, GameData.tr_text("Diamonds", "Diamantes"), GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
+	return loot_line
+
 func _on_online_opponent_surrender() -> void:
 	if is_battle_over:
 		return
 	is_battle_over = true
-	show_game_over("🏆 VICTORY BY FORFEIT!", "Opponent %s has forfeited or left the battle." % GameData.online_rival_name)
+	if GameData.is_online_tourney_mode:
+		var loot_txt = _finalize_online_tourney_battle(true)
+		show_game_over(
+			GameData.tr_text("🏆 VICTORY BY FORFEIT!", "🏆 ¡VICTORIA POR RETIRO!"),
+			GameData.tr_text("Opponent %s left the match.%s\nReturn to Tourney Camp to advance.", "El rival %s abandonó el combate.%s\nVuelve al Campamento del Torneo para avanzar.") % [GameData.online_rival_name, loot_txt]
+		)
+	else:
+		show_game_over("🏆 VICTORY BY FORFEIT!", "Opponent %s has forfeited or left the battle." % GameData.online_rival_name)
 
 func _setup_battle_hud_theme() -> void:
 	var slate_box = StyleBoxTexture.new()
@@ -8197,6 +8482,9 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 			btn_game_over_menu.text = GameData.tr_text("🏛️ Enter Main Lobby", "🏛️ Entrar al Lobby Principal")
 		else:
 			btn_game_over_menu.text = GameData.tr_text("🏛️ Return to Main Menu", "🏛️ Volver al Menú Principal")
+	elif GameData.is_online_tourney_mode:
+		btn_restart.visible = false
+		btn_game_over_menu.text = GameData.tr_text("🏆 Tourney Camp & Bracket", "🏆 Campamento y Bracket")
 	elif GameData.is_online_pvp:
 		btn_restart.visible = false
 		btn_game_over_menu.text = "⬅ Main Menu"
@@ -8798,7 +9086,7 @@ func refresh_bag_items_ui() -> void:
 		battle_bag_tab_bar.add_child(btn_battle_tab_consumables)
 
 		btn_battle_tab_key_items = Button.new()
-		btn_battle_tab_key_items.text = "🗝️ Objetos Clave"
+		btn_battle_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos")
 		btn_battle_tab_key_items.custom_minimum_size = Vector2(150, 32)
 		btn_battle_tab_key_items.add_theme_font_size_override("font_size", 12)
 		btn_battle_tab_key_items.pressed.connect(func():
@@ -8828,16 +9116,16 @@ func refresh_bag_items_ui() -> void:
 	var consumable_count = GameData.get_consumable_items_count(cur_inv)
 
 	if btn_battle_tab_consumables and btn_battle_tab_key_items:
-		btn_battle_tab_consumables.text = "🧪 Bolso (%d/10)" % consumable_count
-		btn_battle_tab_key_items.text = "🎒 Held Items"
+		btn_battle_tab_consumables.text = "🧪 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
+		btn_battle_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos")
 		if battle_bag_active_tab == "consumables":
 			_style_battle_tab_btn(btn_battle_tab_consumables, true, Color(0.25, 0.70, 0.95))
 			_style_battle_tab_btn(btn_battle_tab_key_items, false, Color(0.85, 0.65, 0.25))
-			battle_bag_capacity_lbl.text = "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)" % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
+			battle_bag_capacity_lbl.text = GameData.tr_text("📦 Capacity: %d / %d Consumables (Not carried over between campaigns)", "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)") % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
 		else:
 			_style_battle_tab_btn(btn_battle_tab_consumables, false, Color(0.25, 0.70, 0.95))
 			_style_battle_tab_btn(btn_battle_tab_key_items, true, Color(0.85, 0.65, 0.25))
-			battle_bag_capacity_lbl.text = "🎒 Held Items (Objetos Clave permanentes equipables)"
+			battle_bag_capacity_lbl.text = GameData.tr_text("🎒 Held Items (Permanent equippable Key Items)", "🎒 Objetos Equipables (Objetos Clave permanentes)")
 
 	var item_defs = []
 	if battle_bag_active_tab == "consumables":

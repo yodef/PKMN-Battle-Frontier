@@ -889,9 +889,26 @@ func fetch_incoming_friend_additions(callback: Callable) -> void:
 		if callback.is_valid():
 			callback.call(false, [], "Failed to initiate incoming friends request.")
 
-# Consulta salas activas de amigos o retos directos
+func _parse_firestore_room_unix(doc: Dictionary, fields: Dictionary) -> int:
+	if fields.has("updated_unix") and fields["updated_unix"].has("integerValue"):
+		var u = int(fields["updated_unix"]["integerValue"])
+		if u > 0:
+			return u
+	if fields.has("created_unix") and fields["created_unix"].has("integerValue"):
+		var c = int(fields["created_unix"]["integerValue"])
+		if c > 0:
+			return c
+	var update_time = str(doc.get("updateTime", "")).strip_edges()
+	if not update_time.is_empty():
+		var iso = update_time.split(".")[0].trim_suffix("Z")
+		var parsed_u = Time.get_unix_time_from_datetime_string(iso)
+		if parsed_u > 0:
+			return int(parsed_u)
+	return 0
+
+# Consulta salas activas de amigos o retos directos (filtrando salas obsoletas y ordenando por más reciente)
 func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callable) -> void:
-	var url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/rooms?key=%s&pageSize=50" % [PROJECT_ID, API_KEY]
+	var url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/rooms?key=%s&pageSize=100" % [PROJECT_ID, API_KEY]
 	var headers = _get_nocache_headers()
 	
 	var http = HTTPRequest.new()
@@ -909,14 +926,21 @@ func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callabl
 			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("documents"):
 				var docs = parsed.get("documents", [])
 				var clean_my_email = my_email.strip_edges().to_lower()
+				var clean_my_alias = GameData.profile_name.strip_edges().to_lower() if GameData else ""
+				var now_unix = int(Time.get_unix_time_from_system())
+				const MAX_WAITING_ROOM_AGE_SEC: int = 900 # 15 minutos máximo para evitar salas fantasma
 				
-				# Conjuntos de amigos para búsqueda rápida
+				# Conjuntos de amigos para búsqueda rápida (email y alias)
 				var friend_emails = []
+				var friend_aliases = []
 				for fr in friends_list:
 					if typeof(fr) == TYPE_DICTIONARY:
 						var fe = str(fr.get("email", "")).strip_edges().to_lower()
 						if not fe.is_empty():
 							friend_emails.append(fe)
+						var fa = str(fr.get("alias", "")).strip_edges().to_lower()
+						if not fa.is_empty() and fa != "trainer":
+							friend_aliases.append(fa)
 							
 				for doc in docs:
 					if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
@@ -925,27 +949,48 @@ func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callabl
 					var status = str(f.get("status", {}).get("stringValue", ""))
 					if status != "WAITING":
 						continue
+					var r_code = str(f.get("room_code", {}).get("stringValue", "")).strip_edges().to_upper()
+					if r_code.length() != 4:
+						continue
+					var room_unix = _parse_firestore_room_unix(doc, f)
+					if room_unix <= 0 or (now_unix - room_unix) > MAX_WAITING_ROOM_AGE_SEC:
+						continue
 						
-					var r_code = str(f.get("room_code", {}).get("stringValue", ""))
-					var h_name = str(f.get("host_name", {}).get("stringValue", "Host"))
-					var h_email = str(f.get("host_email", {}).get("stringValue", ""))
+					var h_name = str(f.get("host_name", {}).get("stringValue", "Host")).strip_edges()
+					var h_email = str(f.get("host_email", {}).get("stringValue", "")).strip_edges()
 					var target_email = str(f.get("target_friend_email", {}).get("stringValue", "")).strip_edges().to_lower()
-					var target_alias = str(f.get("target_friend_alias", {}).get("stringValue", ""))
+					var target_alias = str(f.get("target_friend_alias", {}).get("stringValue", "")).strip_edges()
+					var h_email_low = h_email.to_lower()
+					var h_name_low = h_name.to_lower()
+					
+					# Ignorar salas creadas por uno mismo
+					if not clean_my_email.is_empty() and h_email_low == clean_my_email:
+						continue
 					
 					var info = {
 						"room_code": r_code,
 						"host_name": h_name,
 						"host_email": h_email,
 						"target_email": target_email,
-						"target_alias": target_alias
+						"target_alias": target_alias,
+						"room_unix": room_unix
 					}
 					
 					# ¿Es un reto directo dirigido a mí?
-					if not clean_my_email.is_empty() and target_email == clean_my_email:
-						direct_invites.append(info)
+					var is_direct_for_me = (not clean_my_email.is_empty() and target_email == clean_my_email) \
+						or (not clean_my_alias.is_empty() and clean_my_alias != "trainer" and target_alias.to_lower() == clean_my_alias)
 					# ¿Es una sala creada por alguno de mis amigos?
-					elif not h_email.is_empty() and h_email.to_lower() in friend_emails:
+					var is_by_friend = (not h_email_low.is_empty() and h_email_low in friend_emails) \
+						or (not h_name_low.is_empty() and h_name_low != "trainer" and h_name_low in friend_aliases)
+					
+					if is_direct_for_me:
+						direct_invites.append(info)
+					if is_by_friend:
 						friend_rooms.append(info)
+				
+				# Ordenar por fecha de creación/actualización descendente (la sala MÁS RECIENTE primero)
+				direct_invites.sort_custom(func(a, b): return int(a.get("room_unix", 0)) > int(b.get("room_unix", 0)))
+				friend_rooms.sort_custom(func(a, b): return int(a.get("room_unix", 0)) > int(b.get("room_unix", 0)))
 						
 			if callback.is_valid():
 				callback.call(true, {

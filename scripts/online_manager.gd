@@ -12,6 +12,9 @@ signal match_ready_to_start()
 signal opponent_action_received(action: Dictionary)
 signal opponent_left_or_surrendered()
 signal sync_error(message: String)
+signal tourney_state_updated(state: Dictionary)
+signal tourney_error(message: String)
+signal tourney_match_launch_ready(match_info: Dictionary)
 
 const BASE_ROOMS_URL: String = "https://firestore.googleapis.com/v1/projects/" + CloudSync.PROJECT_ID + "/databases/(default)/documents/rooms"
 
@@ -32,6 +35,56 @@ var current_turn_role: String = "HOST"
 var is_polling: bool = false
 var poll_timer: Timer = null
 var current_http_req: HTTPRequest = null
+var _last_host_heartbeat_msec: int = 0
+
+# --- ONLINE TOURNEY (8-PLAYER BRACKET) STATE ---
+var is_in_tourney: bool = false
+var tourney_code: String = ""
+var tourney_is_owner: bool = false
+var tourney_my_uid: String = ""
+var tourney_state: Dictionary = {}
+var tourney_poll_timer: Timer = null
+var _tourney_poll_http: HTTPRequest = null
+var _tourney_poll_start_msec: int = 0
+var _tourney_launched_match_idx: int = -1
+var _tourney_last_hb_msec: int = 0
+
+func _now_unix() -> int:
+	return int(Time.get_unix_time_from_system())
+
+func _cleanup_previous_host_waiting_rooms(host_email: String, keep_code: String) -> void:
+	var clean_email = host_email.strip_edges().to_lower()
+	if clean_email.is_empty():
+		return
+	var list_url = "%s?key=%s&pageSize=100" % [BASE_ROOMS_URL, CloudSync.API_KEY]
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code < 200 or code >= 300:
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("documents"):
+			return
+		for doc in parsed.get("documents", []):
+			if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
+				continue
+			var f = doc["fields"]
+			var status = str(f.get("status", {}).get("stringValue", ""))
+			var h_em = str(f.get("host_email", {}).get("stringValue", "")).strip_edges().to_lower()
+			var r_code = str(f.get("room_code", {}).get("stringValue", "")).strip_edges().to_upper()
+			if status == "WAITING" and h_em == clean_email and not r_code.is_empty() and r_code != keep_code:
+				var del_http = HTTPRequest.new()
+				del_http.timeout = 5.0
+				add_child(del_http)
+				del_http.request_completed.connect(func(_r2, _c2, _h2, _b2): del_http.queue_free())
+				var del_url = "%s/%s?key=%s" % [BASE_ROOMS_URL, r_code, CloudSync.API_KEY]
+				del_http.request(del_url, _get_nocache_headers(), HTTPClient.METHOD_DELETE)
+	)
+	var err = http.request(list_url, _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
 
 func _ready() -> void:
 	poll_timer = Timer.new()
@@ -39,6 +92,12 @@ func _ready() -> void:
 	poll_timer.wait_time = 1.0
 	poll_timer.timeout.connect(_on_poll_tick)
 	add_child(poll_timer)
+
+	tourney_poll_timer = Timer.new()
+	tourney_poll_timer.one_shot = false
+	tourney_poll_timer.wait_time = 1.8
+	tourney_poll_timer.timeout.connect(_on_tourney_poll_tick)
+	add_child(tourney_poll_timer)
 
 # Genera un código de sala aleatorio y legible de 4 letras/dígitos (sin caracteres ambiguos como O, 0, I, 1)
 func generate_room_code() -> String:
@@ -123,10 +182,10 @@ func _build_patch_url(target_code: String, fields_dict: Dictionary) -> String:
 	return "%s/%s?key=%s&%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY, query_mask]
 
 # --- CREAR SALA (HOST) ---
-func create_room(host_name: String, host_team: Array, callback: Callable = Callable(), target_friend: Dictionary = {}) -> void:
+func create_room(host_name: String, host_team: Array, callback: Callable = Callable(), target_friend: Dictionary = {}, fixed_code: String = "") -> void:
 	reset_session()
 	var my_gen = _session_gen
-	var target_code = generate_room_code()
+	var target_code = fixed_code.strip_edges().to_upper() if not fixed_code.strip_edges().is_empty() else generate_room_code()
 	room_code = target_code
 	is_online_match = true
 	is_host = true
@@ -141,6 +200,8 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 	var t_email = str(target_friend.get("email", ""))
 	var t_alias = str(target_friend.get("alias", ""))
 	
+	var now_u = _now_unix()
+	_last_host_heartbeat_msec = Time.get_ticks_msec()
 	var room_data = {
 		"room_code": target_code,
 		"status": "WAITING",
@@ -155,8 +216,11 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 		"current_turn": "HOST",
 		"action_seq": 0,
 		"last_action_json": "{}",
-		"updated_at": Time.get_datetime_string_from_system()
+		"created_unix": now_u,
+		"updated_unix": now_u,
+		"updated_at": Time.get_datetime_string_from_system(true)
 	}
+	_cleanup_previous_host_waiting_rooms(h_email, target_code)
 	
 	var payload = { "fields": _dict_to_firestore_fields(room_data) }
 	var body = JSON.stringify(payload)
@@ -538,6 +602,20 @@ func _process_room_state(fields: Dictionary) -> void:
 				guest_ready_changed.emit(true)
 		elif status == "WAITING":
 			is_guest_connected_emitted = false
+			if (Time.get_ticks_msec() - _last_host_heartbeat_msec) >= 25000:
+				_last_host_heartbeat_msec = Time.get_ticks_msec()
+				var hb_data = {
+					"updated_unix": _now_unix(),
+					"updated_at": Time.get_datetime_string_from_system(true)
+				}
+				var hb_url = _build_patch_url(room_code, hb_data)
+				var hb_http = HTTPRequest.new()
+				hb_http.timeout = 5.0
+				add_child(hb_http)
+				hb_http.request_completed.connect(func(_r, _c, _h, _b): hb_http.queue_free())
+				var hb_err = hb_http.request(hb_url, _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(hb_data) }))
+				if hb_err != OK:
+					hb_http.queue_free()
 		elif status == "IN_BATTLE":
 			if not is_starting_match:
 				is_starting_match = true
@@ -715,3 +793,901 @@ func reset_session() -> void:
 	is_guest_connected_emitted = false
 	last_processed_seq = 0
 	current_turn_role = "HOST"
+
+# ==============================================================================
+# --- ONLINE TOURNEY (8-PLAYER BRACKET) FIRESTORE SYNC ENGINE ---
+# ==============================================================================
+
+func _get_tourney_doc_id(code: String) -> String:
+	return "TRN_" + code.strip_edges().to_upper()
+
+func _get_tourney_url(code: String) -> String:
+	return "%s/%s?key=%s" % [BASE_ROOMS_URL, _get_tourney_doc_id(code), CloudSync.API_KEY]
+
+func _build_tourney_patch_url(code: String, fields_dict: Dictionary) -> String:
+	var mask_parts = PackedStringArray()
+	for k in fields_dict.keys():
+		mask_parts.append("updateMask.fieldPaths=%s" % str(k))
+	var query_mask = "&".join(mask_parts)
+	if query_mask.is_empty():
+		return _get_tourney_url(code)
+	return "%s/%s?key=%s&%s" % [BASE_ROOMS_URL, _get_tourney_doc_id(code), CloudSync.API_KEY, query_mask]
+
+func start_tourney_polling() -> void:
+	if tourney_poll_timer and is_in_tourney and not tourney_code.is_empty():
+		tourney_poll_timer.start()
+
+func stop_tourney_polling() -> void:
+	if tourney_poll_timer:
+		tourney_poll_timer.stop()
+	if _tourney_poll_http and is_instance_valid(_tourney_poll_http):
+		_tourney_poll_http.cancel_request()
+		_tourney_poll_http.queue_free()
+		_tourney_poll_http = null
+
+func reset_tourney_session() -> void:
+	stop_tourney_polling()
+	is_in_tourney = false
+	tourney_code = ""
+	tourney_is_owner = false
+	tourney_my_uid = ""
+	tourney_state.clear()
+	_tourney_launched_match_idx = -1
+
+func _parse_tourney_doc(fields: Dictionary) -> Dictionary:
+	var d = _firestore_fields_to_dict(fields)
+	var players: Array = []
+	var matches: Array = []
+	var raw_p = JSON.parse_string(str(d.get("players_json", "[]")))
+	if typeof(raw_p) == TYPE_ARRAY:
+		players = raw_p
+	var raw_m = JSON.parse_string(str(d.get("matches_json", "[]")))
+	if typeof(raw_m) == TYPE_ARRAY:
+		matches = raw_m
+	var t_code = str(d.get("tourney_code", ""))
+	var st = str(d.get("status", "TOURNEY_LOBBY"))
+
+	# Merge atomic per-player evolved teams (immune to concurrent PATCH overwrites)
+	for p in players:
+		var p_uid = str(p.get("uid", ""))
+		if p_uid.is_empty():
+			continue
+		var tk = "pteam_" + CloudSync.sanitize_account_key(p_uid)
+		if d.has(tk):
+			var pt = JSON.parse_string(str(d[tk]))
+			if typeof(pt) == TYPE_ARRAY and not pt.is_empty():
+				p["team"] = pt
+
+	# Merge atomic per-match ready flags & results (immune to simultaneous match finish overwrites!)
+	for m_i in range(matches.size()):
+		var m: Dictionary = matches[m_i]
+		var rk1 = "mready_%d_p1" % m_i
+		var rk2 = "mready_%d_p2" % m_i
+		if d.has(rk1):
+			m["p1_ready"] = bool(d[rk1])
+		if d.has(rk2):
+			m["p2_ready"] = bool(d[rk2])
+		var res_k = "mres_%d" % m_i
+		if d.has(res_k):
+			var parsed_res = JSON.parse_string(str(d[res_k]))
+			if typeof(parsed_res) == TYPE_DICTIONARY and not str(parsed_res.get("winner_uid", "")).is_empty():
+				m["winner_uid"] = str(parsed_res.get("winner_uid", ""))
+				m["loser_uid"] = str(parsed_res.get("loser_uid", ""))
+				m["status"] = "DONE"
+				m["p1_ready"] = true
+				m["p2_ready"] = true
+
+	if st == "TOURNEY_ACTIVE" and matches.size() >= 8:
+		_advance_tourney_bracket(t_code, players, matches)
+		for m in matches:
+			if str(m.get("status", "")) == "WAITING_READY" and bool(m.get("p1_ready", false)) and bool(m.get("p2_ready", false)):
+				m["status"] = "IN_BATTLE"
+		if str(matches[6].get("status", "")) == "DONE" and str(matches[7].get("status", "")) == "DONE":
+			st = "TOURNEY_FINISHED"
+
+	return {
+		"tourney_code": t_code,
+		"status": st,
+		"owner_uid": str(d.get("owner_uid", "")),
+		"owner_name": str(d.get("owner_name", "Host")),
+		"players": players,
+		"matches": matches,
+		"created_unix": int(d.get("created_unix", 0)),
+		"updated_unix": int(d.get("updated_unix", 0))
+	}
+
+func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Callable()) -> void:
+	reset_tourney_session()
+	var code = generate_room_code()
+	var uid = GameData.get_online_tourney_player_uid()
+	var now_u = _now_unix()
+	var clean_team: Array = []
+	for tid in team_ids:
+		clean_team.append(int(tid))
+
+	var players: Array = [{
+		"uid": uid,
+		"name": owner_name,
+		"is_bot": false,
+		"ready": true,
+		"team": clean_team,
+		"eliminated": false,
+		"placement": 0
+	}]
+
+	var doc_data = {
+		"tourney_code": code,
+		"status": "TOURNEY_LOBBY",
+		"owner_uid": uid,
+		"owner_name": owner_name,
+		"players_json": JSON.stringify(players),
+		"matches_json": "[]",
+		"created_unix": now_u,
+		"updated_unix": now_u,
+		"updated_at": Time.get_datetime_string_from_system(true)
+	}
+
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, resp_code: int, _h: PackedStringArray, _b: PackedByteArray):
+		http.queue_free()
+		if resp_code >= 200 and resp_code < 300:
+			is_in_tourney = true
+			tourney_code = code
+			tourney_is_owner = true
+			tourney_my_uid = uid
+			_tourney_launched_match_idx = -1
+			_tourney_last_hb_msec = Time.get_ticks_msec()
+			tourney_state = {
+				"tourney_code": code,
+				"status": "TOURNEY_LOBBY",
+				"owner_uid": uid,
+				"owner_name": owner_name,
+				"players": players,
+				"matches": [],
+				"created_unix": now_u,
+				"updated_unix": now_u
+			}
+			GameData.online_tourney_code = code
+			start_tourney_polling()
+			tourney_state_updated.emit(tourney_state)
+			if callback.is_valid():
+				callback.call(true, code)
+		else:
+			var msg = "Error creating tourney (HTTP %d)." % resp_code
+			tourney_error.emit(msg)
+			if callback.is_valid():
+				callback.call(false, msg)
+	)
+	var err = http.request(_get_tourney_url(code), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(doc_data) }))
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, "Network error %d" % err)
+
+func join_tourney(raw_code: String, player_name: String, team_ids: Array, callback: Callable = Callable()) -> void:
+	reset_tourney_session()
+	var clean_code = raw_code.strip_edges().to_upper()
+	var regex = RegEx.new()
+	if regex.compile("[^A-Z0-9]") == OK:
+		clean_code = regex.sub(clean_code, "", true)
+	if clean_code.length() != 4:
+		var err_msg = GameData.tr_text("Invalid tourney code (4 chars required).", "Código inválido (debe tener 4 caracteres).")
+		if callback.is_valid():
+			callback.call(false, err_msg)
+		return
+
+	var uid = GameData.get_online_tourney_player_uid()
+	var clean_team: Array = []
+	for tid in team_ids:
+		clean_team.append(int(tid))
+
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			var msg = GameData.tr_text("Tourney '%s' not found.", "No se encontró el torneo '%s'.") % clean_code if code == 404 else "HTTP %d" % code
+			if callback.is_valid():
+				callback.call(false, msg)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid():
+				callback.call(false, "Invalid tourney data.")
+			return
+		var state = _parse_tourney_doc(parsed["fields"])
+		var st = str(state.get("status", ""))
+		var players: Array = state.get("players", [])
+		var existing_idx = -1
+		for i in range(players.size()):
+			if str(players[i].get("uid", "")) == uid:
+				existing_idx = i
+				break
+
+		if st != "TOURNEY_LOBBY":
+			if existing_idx != -1 and st == "TOURNEY_ACTIVE":
+				# Rejoin ongoing tournament
+				is_in_tourney = true
+				tourney_code = clean_code
+				tourney_is_owner = (str(state.get("owner_uid", "")) == uid)
+				tourney_my_uid = uid
+				tourney_state = state
+				GameData.online_tourney_code = clean_code
+				start_tourney_polling()
+				tourney_state_updated.emit(tourney_state)
+				if callback.is_valid():
+					callback.call(true, "Reconnected")
+				return
+			var msg = GameData.tr_text("This tournament already started or ended.", "Este torneo ya comenzó o finalizó.")
+			if callback.is_valid():
+				callback.call(false, msg)
+			return
+
+		if existing_idx == -1:
+			if players.size() >= GameData.ONLINE_TOURNEY_MAX_PLAYERS:
+				var msg = GameData.tr_text("Tournament is full (8/8 players).", "El torneo está lleno (8/8 jugadores).")
+				if callback.is_valid():
+					callback.call(false, msg)
+				return
+			players.append({
+				"uid": uid,
+				"name": player_name,
+				"is_bot": false,
+				"ready": true,
+				"team": clean_team,
+				"eliminated": false,
+				"placement": 0
+			})
+		else:
+			players[existing_idx]["name"] = player_name
+			players[existing_idx]["team"] = clean_team
+			players[existing_idx]["ready"] = true
+
+		var upd = {
+			"players_json": JSON.stringify(players),
+			"updated_unix": _now_unix(),
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		var patch_http = HTTPRequest.new()
+		patch_http.timeout = 8.0
+		add_child(patch_http)
+		patch_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			patch_http.queue_free()
+			if c2 >= 200 and c2 < 300:
+				is_in_tourney = true
+				tourney_code = clean_code
+				tourney_is_owner = (str(state.get("owner_uid", "")) == uid)
+				tourney_my_uid = uid
+				_tourney_launched_match_idx = -1
+				state["players"] = players
+				tourney_state = state
+				GameData.online_tourney_code = clean_code
+				start_tourney_polling()
+				tourney_state_updated.emit(tourney_state)
+				if callback.is_valid():
+					callback.call(true, clean_code)
+			else:
+				if callback.is_valid():
+					callback.call(false, "Join failed (HTTP %d)." % c2)
+		)
+		var perr = patch_http.request(_build_tourney_patch_url(clean_code, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
+		if perr != OK:
+			patch_http.queue_free()
+			if callback.is_valid():
+				callback.call(false, "Network error %d" % perr)
+	)
+	var err = http.request(_get_tourney_url(clean_code), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, "Network error %d" % err)
+
+func fetch_open_tourneys(callback: Callable) -> void:
+	var list_url = "%s?key=%s&pageSize=100" % [BASE_ROOMS_URL, CloudSync.API_KEY]
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		var out: Array = []
+		if code >= 200 and code < 300:
+			var parsed = JSON.parse_string(b.get_string_from_utf8())
+			var now_u = _now_unix()
+			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("documents"):
+				for doc in parsed.get("documents", []):
+					if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
+						continue
+					var f = doc["fields"]
+					var st = str(f.get("status", {}).get("stringValue", ""))
+					if st != "TOURNEY_LOBBY":
+						continue
+					var state = _parse_tourney_doc(f)
+					var u_time = int(state.get("updated_unix", 0))
+					if u_time <= 0 or (now_u - u_time) > 900:
+						continue
+					if state["tourney_code"].length() == 4:
+						out.append(state)
+			out.sort_custom(func(a, b2): return int(a.get("updated_unix", 0)) > int(b2.get("updated_unix", 0)))
+		if callback.is_valid():
+			callback.call(code >= 200 and code < 300, out)
+	)
+	var err = http.request(list_url, _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, [])
+
+func set_tourney_lobby_ready(ready: bool, team_ids: Array, callback: Callable = Callable()) -> void:
+	if not is_in_tourney or tourney_code.is_empty():
+		return
+	var code_snap = tourney_code
+	var uid_snap = tourney_my_uid
+	var clean_team: Array = []
+	for tid in team_ids:
+		clean_team.append(int(tid))
+
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false)
+			return
+		var state = _parse_tourney_doc(parsed["fields"])
+		var players: Array = state.get("players", [])
+		for p in players:
+			if str(p.get("uid", "")) == uid_snap:
+				p["ready"] = ready
+				if not clean_team.is_empty():
+					p["team"] = clean_team
+				break
+		var upd = {
+			"players_json": JSON.stringify(players),
+			"updated_unix": _now_unix(),
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 8.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				state["players"] = players
+				tourney_state = state
+				tourney_state_updated.emit(tourney_state)
+			if callback.is_valid(): callback.call(ok)
+		)
+		var perr = p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
+		if perr != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false)
+	)
+	var err = http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false)
+
+func _find_tourney_player(players: Array, uid: String) -> Dictionary:
+	for p in players:
+		if str(p.get("uid", "")) == uid:
+			return p
+	return {}
+
+func _simulate_bot_vs_bot_winner(code: String, m_idx: int, p1: Dictionary, p2: Dictionary) -> String:
+	var h = abs(hash("%s|%d|%s|%s" % [code, m_idx, str(p1.get("uid", "")), str(p2.get("uid", ""))]))
+	return str(p1.get("uid", "")) if (h % 2 == 0) else str(p2.get("uid", ""))
+
+func _advance_tourney_bracket(code: String, players: Array, matches: Array) -> bool:
+	var changed = false
+	var loop_guard = 0
+	while loop_guard < 12:
+		loop_guard += 1
+		var step_changed = false
+		# 1. Propagate completed matches into next round slots
+		if matches.size() >= 8:
+			var wire_rules = [
+				[0, "winner_uid", 4, "p1_uid"],
+				[1, "winner_uid", 4, "p2_uid"],
+				[2, "winner_uid", 5, "p1_uid"],
+				[3, "winner_uid", 5, "p2_uid"],
+				[4, "loser_uid",  6, "p1_uid"],
+				[5, "loser_uid",  6, "p2_uid"],
+				[4, "winner_uid", 7, "p1_uid"],
+				[5, "winner_uid", 7, "p2_uid"]
+			]
+			for wr in wire_rules:
+				var src_m = matches[wr[0]]
+				var dst_m = matches[wr[2]]
+				if str(src_m.get("status", "")) == "DONE":
+					var uid_val = str(src_m.get(wr[1], ""))
+					if not uid_val.is_empty() and str(dst_m.get(wr[3], "")) != uid_val:
+						dst_m[wr[3]] = uid_val
+						step_changed = true
+
+			# Update placements for completed matches
+			for qf_i in range(4):
+				if str(matches[qf_i].get("status", "")) == "DONE":
+					var l_uid = str(matches[qf_i].get("loser_uid", ""))
+					for p in players:
+						if str(p.get("uid", "")) == l_uid:
+							if int(p.get("placement", 0)) == 0:
+								p["placement"] = 5
+								p["eliminated"] = true
+								step_changed = true
+			if str(matches[6].get("status", "")) == "DONE":
+				var w3 = str(matches[6].get("winner_uid", ""))
+				var l4 = str(matches[6].get("loser_uid", ""))
+				for p in players:
+					if str(p.get("uid", "")) == w3 and int(p.get("placement", 0)) != 3:
+						p["placement"] = 3
+						step_changed = true
+					elif str(p.get("uid", "")) == l4 and int(p.get("placement", 0)) != 4:
+						p["placement"] = 4
+						p["eliminated"] = true
+						step_changed = true
+			if str(matches[7].get("status", "")) == "DONE":
+				var w1 = str(matches[7].get("winner_uid", ""))
+				var l2 = str(matches[7].get("loser_uid", ""))
+				for p in players:
+					if str(p.get("uid", "")) == w1 and int(p.get("placement", 0)) != 1:
+						p["placement"] = 1
+						step_changed = true
+					elif str(p.get("uid", "")) == l2 and int(p.get("placement", 0)) != 2:
+						p["placement"] = 2
+						step_changed = true
+
+		# 2. Activate ready matches & auto-simulate Bot-vs-Bot matches
+		for m in matches:
+			var p1_u = str(m.get("p1_uid", ""))
+			var p2_u = str(m.get("p2_uid", ""))
+			var st = str(m.get("status", "PENDING"))
+			if p1_u.is_empty() or p2_u.is_empty() or st == "DONE":
+				continue
+			var p1 = _find_tourney_player(players, p1_u)
+			var p2 = _find_tourney_player(players, p2_u)
+			var p1_bot = bool(p1.get("is_bot", false))
+			var p2_bot = bool(p2.get("is_bot", false))
+			if st == "PENDING":
+				m["status"] = "WAITING_READY"
+				if p1_bot:
+					m["p1_ready"] = true
+				if p2_bot:
+					m["p2_ready"] = true
+				step_changed = true
+			if p1_bot and p2_bot and str(m.get("status", "")) != "DONE":
+				var win_u = _simulate_bot_vs_bot_winner(code, int(m.get("idx", 0)), p1, p2)
+				var lose_u = p2_u if win_u == p1_u else p1_u
+				m["winner_uid"] = win_u
+				m["loser_uid"] = lose_u
+				m["status"] = "DONE"
+				m["p1_ready"] = true
+				m["p2_ready"] = true
+				step_changed = true
+		if step_changed:
+			changed = true
+		else:
+			break
+	return changed
+
+func start_tourney_as_owner(callback: Callable = Callable()) -> void:
+	if not is_in_tourney or not tourney_is_owner or tourney_code.is_empty():
+		return
+	var code_snap = tourney_code
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false, "HTTP %d" % code)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false, "Invalid data")
+			return
+		var state = _parse_tourney_doc(parsed["fields"])
+		var players: Array = state.get("players", [])
+		for p in players:
+			if not bool(p.get("is_bot", false)) and not bool(p.get("ready", false)):
+				var msg = GameData.tr_text("All players must be READY before starting!", "¡Todos los jugadores deben estar LISTOS para iniciar!")
+				if callback.is_valid(): callback.call(false, msg)
+				return
+
+		# Fill empty slots up to 8 with distinct predefined bot teams
+		var bot_pool: Array = GameData.ONLINE_TOURNEY_BOT_TEAMS.duplicate(true)
+		bot_pool.shuffle()
+		var bot_idx = 0
+		while players.size() < GameData.ONLINE_TOURNEY_MAX_PLAYERS and bot_idx < bot_pool.size():
+			var b_def = bot_pool[bot_idx]
+			bot_idx += 1
+			var b_team: Array = []
+			for tid in b_def["team"]:
+				b_team.append(int(tid))
+			players.append({
+				"uid": "bot_%d_%s" % [bot_idx, code_snap],
+				"name": str(b_def["name"]),
+				"is_bot": true,
+				"ready": true,
+				"team": b_team,
+				"eliminated": false,
+				"placement": 0
+			})
+
+		# Spread human players across bracket seats so humans don't all eliminate each other in R1 if bots exist
+		var humans: Array = []
+		var bots: Array = []
+		for p in players:
+			if bool(p.get("is_bot", false)):
+				bots.append(p)
+			else:
+				humans.append(p)
+		humans.shuffle()
+		bots.shuffle()
+		var seeded: Array = []
+		seeded.resize(8)
+		var seat_order = [0, 4, 2, 6, 1, 5, 3, 7]
+		var s_ptr = 0
+		for h_p in humans:
+			seeded[seat_order[s_ptr]] = h_p
+			s_ptr += 1
+		for b_p in bots:
+			seeded[seat_order[s_ptr]] = b_p
+			s_ptr += 1
+		players = seeded
+
+		# Create 8 bracket matches (4 QF, 2 SF, 1 3rd Place, 1 Grand Final)
+		var matches: Array = []
+		var used_codes: Dictionary = {code_snap: true}
+		for m_i in range(8):
+			var bcode = generate_room_code()
+			while used_codes.has(bcode):
+				bcode = generate_room_code()
+			used_codes[bcode] = true
+			var r_num = 1 if m_i < 4 else (2 if m_i < 6 else 3)
+			var p1_u = str(players[m_i * 2].get("uid", "")) if m_i < 4 else ""
+			var p2_u = str(players[m_i * 2 + 1].get("uid", "")) if m_i < 4 else ""
+			matches.append({
+				"idx": m_i,
+				"round": r_num,
+				"p1_uid": p1_u,
+				"p2_uid": p2_u,
+				"p1_ready": false,
+				"p2_ready": false,
+				"status": "PENDING",
+				"winner_uid": "",
+				"loser_uid": "",
+				"battle_room_code": bcode
+			})
+
+		_advance_tourney_bracket(code_snap, players, matches)
+
+		var upd = {
+			"status": "TOURNEY_ACTIVE",
+			"players_json": JSON.stringify(players),
+			"matches_json": JSON.stringify(matches),
+			"updated_unix": _now_unix(),
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 8.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			if c2 >= 200 and c2 < 300:
+				state["status"] = "TOURNEY_ACTIVE"
+				state["players"] = players
+				state["matches"] = matches
+				tourney_state = state
+				tourney_state_updated.emit(tourney_state)
+				if callback.is_valid(): callback.call(true, "Started")
+			else:
+				if callback.is_valid(): callback.call(false, "HTTP %d" % c2)
+		)
+		var perr = p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
+		if perr != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false, "Network error %d" % perr)
+	)
+	var err = http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false, "Network error %d" % err)
+
+func get_my_active_tourney_match(state: Dictionary = {}) -> Dictionary:
+	var st = state if not state.is_empty() else tourney_state
+	var matches: Array = st.get("matches", [])
+	for m in matches:
+		if str(m.get("status", "")) == "DONE":
+			continue
+		if str(m.get("p1_uid", "")) == tourney_my_uid or str(m.get("p2_uid", "")) == tourney_my_uid:
+			return m
+	return {}
+
+func set_tourney_match_ready(match_idx: int, ready: bool, current_team_ids: Array, callback: Callable = Callable()) -> void:
+	if not is_in_tourney or tourney_code.is_empty():
+		return
+	var code_snap = tourney_code
+	var uid_snap = tourney_my_uid
+	var clean_team: Array = []
+	for tid in current_team_ids:
+		clean_team.append(int(tid))
+
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false)
+			return
+		var state = _parse_tourney_doc(parsed["fields"])
+		var players: Array = state.get("players", [])
+		var matches: Array = state.get("matches", [])
+		if match_idx < 0 or match_idx >= matches.size():
+			if callback.is_valid(): callback.call(false)
+			return
+
+		for p in players:
+			if str(p.get("uid", "")) == uid_snap and not clean_team.is_empty():
+				p["team"] = clean_team
+				break
+
+		var m: Dictionary = matches[match_idx]
+		var p1_u = str(m.get("p1_uid", ""))
+		var p2_u = str(m.get("p2_uid", ""))
+		var p1 = _find_tourney_player(players, p1_u)
+		var p2 = _find_tourney_player(players, p2_u)
+
+		if p1_u == uid_snap:
+			m["p1_ready"] = ready
+			if bool(p2.get("is_bot", false)):
+				m["p2_ready"] = true
+		elif p2_u == uid_snap:
+			m["p2_ready"] = ready
+			if bool(p1.get("is_bot", false)):
+				m["p1_ready"] = true
+
+		if bool(m.get("p1_ready", false)) and bool(m.get("p2_ready", false)) and str(m.get("status", "")) == "WAITING_READY":
+			m["status"] = "IN_BATTLE"
+
+		var upd: Dictionary = {
+			"updated_unix": _now_unix(),
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		if not clean_team.is_empty():
+			upd["pteam_" + CloudSync.sanitize_account_key(uid_snap)] = JSON.stringify(clean_team)
+		if p1_u == uid_snap:
+			upd["mready_%d_p1" % match_idx] = ready
+			if bool(p2.get("is_bot", false)):
+				upd["mready_%d_p2" % match_idx] = true
+		elif p2_u == uid_snap:
+			upd["mready_%d_p2" % match_idx] = ready
+			if bool(p1.get("is_bot", false)):
+				upd["mready_%d_p1" % match_idx] = true
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 8.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				state["players"] = players
+				state["matches"] = matches
+				tourney_state = state
+				tourney_state_updated.emit(tourney_state)
+				_check_if_my_tourney_match_should_launch(state)
+			if callback.is_valid(): callback.call(ok)
+		)
+		var perr = p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
+		if perr != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false)
+	)
+	var err = http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false)
+
+func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: String, current_team_ids: Array, callback: Callable = Callable()) -> void:
+	var code_snap = tourney_code if not tourney_code.is_empty() else GameData.online_tourney_code
+	if code_snap.is_empty():
+		if callback.is_valid(): callback.call(false)
+		return
+	var uid_snap = tourney_my_uid if not tourney_my_uid.is_empty() else GameData.get_online_tourney_player_uid()
+	var clean_team: Array = []
+	for tid in current_team_ids:
+		clean_team.append(int(tid))
+
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false)
+			return
+		var state = _parse_tourney_doc(parsed["fields"])
+		var players: Array = state.get("players", [])
+		var matches: Array = state.get("matches", [])
+
+		for p in players:
+			if str(p.get("uid", "")) == uid_snap and not clean_team.is_empty():
+				p["team"] = clean_team
+				break
+
+		if match_idx >= 0 and match_idx < matches.size():
+			var m = matches[match_idx]
+			if str(m.get("status", "")) != "DONE":
+				m["status"] = "DONE"
+				m["winner_uid"] = winner_uid
+				m["loser_uid"] = loser_uid
+				m["p1_ready"] = true
+				m["p2_ready"] = true
+
+		_advance_tourney_bracket(code_snap, players, matches)
+
+		var new_status = str(state.get("status", "TOURNEY_ACTIVE"))
+		if matches.size() >= 8 and str(matches[6].get("status", "")) == "DONE" and str(matches[7].get("status", "")) == "DONE":
+			new_status = "TOURNEY_FINISHED"
+
+		var upd: Dictionary = {
+			"status": new_status,
+			"updated_unix": _now_unix(),
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		if match_idx >= 0 and match_idx < matches.size():
+			upd["mres_%d" % match_idx] = JSON.stringify({
+				"winner_uid": winner_uid,
+				"loser_uid": loser_uid
+			})
+		if not clean_team.is_empty():
+			upd["pteam_" + CloudSync.sanitize_account_key(uid_snap)] = JSON.stringify(clean_team)
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 8.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				state["status"] = new_status
+				state["players"] = players
+				state["matches"] = matches
+				tourney_state = state
+				tourney_state_updated.emit(tourney_state)
+			if callback.is_valid(): callback.call(ok)
+		)
+		var perr = p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
+		if perr != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false)
+	)
+	var err = http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false)
+
+func _check_if_my_tourney_match_should_launch(state: Dictionary) -> void:
+	if str(state.get("status", "")) != "TOURNEY_ACTIVE":
+		return
+	var my_m = get_my_active_tourney_match(state)
+	if my_m.is_empty():
+		return
+	var m_idx = int(my_m.get("idx", -1))
+	if m_idx < 0 or m_idx == _tourney_launched_match_idx:
+		return
+	if str(my_m.get("status", "")) == "IN_BATTLE" and bool(my_m.get("p1_ready", false)) and bool(my_m.get("p2_ready", false)):
+		_tourney_launched_match_idx = m_idx
+		stop_tourney_polling()
+		tourney_match_launch_ready.emit(my_m)
+
+func _on_tourney_poll_tick() -> void:
+	if not is_in_tourney or tourney_code.is_empty():
+		stop_tourney_polling()
+		return
+	if _tourney_poll_http != null and is_instance_valid(_tourney_poll_http):
+		if (Time.get_ticks_msec() - _tourney_poll_start_msec) > 5000:
+			_tourney_poll_http.cancel_request()
+			_tourney_poll_http.queue_free()
+			_tourney_poll_http = null
+		else:
+			return
+
+	var code_snap = tourney_code
+	_tourney_poll_start_msec = Time.get_ticks_msec()
+	var req = HTTPRequest.new()
+	req.timeout = 4.5
+	add_child(req)
+	_tourney_poll_http = req
+	req.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		if _tourney_poll_http == req:
+			_tourney_poll_http = null
+		if is_instance_valid(req):
+			req.queue_free()
+		if not is_in_tourney or tourney_code != code_snap:
+			return
+		if code == 200:
+			var parsed = JSON.parse_string(b.get_string_from_utf8())
+			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("fields"):
+				var state = _parse_tourney_doc(parsed["fields"])
+				# Heartbeat by owner in lobby so lobby stays fresh
+				if tourney_is_owner and str(state.get("status", "")) == "TOURNEY_LOBBY" and (Time.get_ticks_msec() - _tourney_last_hb_msec) >= 25000:
+					_tourney_last_hb_msec = Time.get_ticks_msec()
+					var hb = {"updated_unix": _now_unix(), "updated_at": Time.get_datetime_string_from_system(true)}
+					var hb_req = HTTPRequest.new()
+					hb_req.timeout = 5.0
+					add_child(hb_req)
+					hb_req.request_completed.connect(func(_r, _c, _hh, _bb): hb_req.queue_free())
+					if hb_req.request(_build_tourney_patch_url(code_snap, hb), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(hb) })) != OK:
+						hb_req.queue_free()
+				tourney_state = state
+				tourney_state_updated.emit(tourney_state)
+				_check_if_my_tourney_match_should_launch(state)
+		elif code == 404:
+			reset_tourney_session()
+			tourney_error.emit(GameData.tr_text("Tournament room was closed by the host.", "La sala del torneo fue cerrada por el anfitrión."))
+	)
+	var err = req.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		if _tourney_poll_http == req:
+			_tourney_poll_http = null
+		req.queue_free()
+
+func leave_tourney() -> void:
+	if not is_in_tourney or tourney_code.is_empty():
+		reset_tourney_session()
+		return
+	var code_snap = tourney_code
+	var was_owner = tourney_is_owner
+	var uid_snap = tourney_my_uid
+	var status_snap = str(tourney_state.get("status", ""))
+	reset_tourney_session()
+
+	if status_snap == "TOURNEY_LOBBY":
+		if was_owner:
+			var del_http = HTTPRequest.new()
+			del_http.timeout = 5.0
+			add_child(del_http)
+			del_http.request_completed.connect(func(_r, _c, _h, _b): del_http.queue_free())
+			if del_http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_DELETE) != OK:
+				del_http.queue_free()
+		else:
+			var get_http = HTTPRequest.new()
+			get_http.timeout = 5.0
+			add_child(get_http)
+			get_http.request_completed.connect(func(_r: int, c: int, _h: PackedStringArray, b: PackedByteArray):
+				get_http.queue_free()
+				if c != 200: return
+				var parsed = JSON.parse_string(b.get_string_from_utf8())
+				if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"): return
+				var st = _parse_tourney_doc(parsed["fields"])
+				var players: Array = []
+				for p in st.get("players", []):
+					if str(p.get("uid", "")) != uid_snap:
+						players.append(p)
+				var upd = {"players_json": JSON.stringify(players), "updated_unix": _now_unix()}
+				var p_http = HTTPRequest.new()
+				p_http.timeout = 5.0
+				add_child(p_http)
+				p_http.request_completed.connect(func(_r2, _c2, _h2, _b2): p_http.queue_free())
+				if p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) })) != OK:
+					p_http.queue_free()
+			)
+			if get_http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+				get_http.queue_free()
