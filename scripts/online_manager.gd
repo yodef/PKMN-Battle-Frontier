@@ -11,6 +11,8 @@ signal opponent_team_updated(new_team: Array)
 signal match_ready_to_start()
 signal opponent_action_received(action: Dictionary)
 signal opponent_left_or_surrendered()
+signal guest_disconnected_from_lobby()
+signal rematch_room_ready()
 signal sync_error(message: String)
 signal tourney_state_updated(state: Dictionary)
 signal tourney_error(message: String)
@@ -28,8 +30,11 @@ var opponent_team_ids: Array = []
 var is_guest_ready: bool = false
 var is_starting_match: bool = false
 var is_guest_connected_emitted: bool = false
+var is_waiting_rematch_reset: bool = false
 
 var _session_gen: int = 0
+var current_match_gen: int = 1
+var last_launched_match_gen: int = 0
 var last_processed_seq: int = 0
 var current_turn_role: String = "HOST"
 var is_polling: bool = false
@@ -191,9 +196,12 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 	is_host = true
 	my_role = "HOST"
 	last_processed_seq = 0
+	current_match_gen = 1
+	last_launched_match_gen = 0
 	current_turn_role = "HOST"
 	is_guest_ready = false
 	is_starting_match = false
+	is_waiting_rematch_reset = false
 	
 	var url = "%s/%s?key=%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY]
 	var h_email = GameData.profile_email if GameData else ""
@@ -205,6 +213,7 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 	var room_data = {
 		"room_code": target_code,
 		"status": "WAITING",
+		"match_gen": 1,
 		"host_name": host_name,
 		"host_email": h_email,
 		"host_team": host_team,
@@ -308,6 +317,9 @@ func join_room(target_code: String, guest_name: String, guest_team: Array, callb
 				my_role = "GUEST"
 				is_guest_ready = false
 				is_starting_match = false
+				is_waiting_rematch_reset = false
+				current_match_gen = max(1, int(dict.get("match_gen", 1)))
+				last_launched_match_gen = current_match_gen - 1
 				opponent_name = str(dict.get("host_name", "Host"))
 				var raw_h_team = str(dict.get("host_team", "[]"))
 				var parsed_h_team = JSON.parse_string(raw_h_team)
@@ -423,9 +435,12 @@ func start_online_match(callback: Callable = Callable()) -> void:
 	if not is_host or room_code.is_empty():
 		return
 	is_starting_match = true
+	var launch_gen = max(1, current_match_gen)
 	var update_data = {
 		"status": "IN_BATTLE",
-		"updated_at": Time.get_datetime_string_from_system()
+		"match_gen": launch_gen,
+		"updated_unix": _now_unix(),
+		"updated_at": Time.get_datetime_string_from_system(true)
 	}
 	var url = _build_patch_url(room_code, update_data)
 	var payload = { "fields": _dict_to_firestore_fields(update_data) }
@@ -439,7 +454,8 @@ func start_online_match(callback: Callable = Callable()) -> void:
 		http.queue_free()
 		var success = (code >= 200 and code < 300)
 		if success:
-			print("[OnlineManager] 🚀 Combate iniciado por el Host!")
+			last_launched_match_gen = launch_gen
+			print("[OnlineManager] 🚀 Combate iniciado por el Host! (match_gen=%d)" % launch_gen)
 			match_ready_to_start.emit()
 		else:
 			is_starting_match = false
@@ -499,7 +515,12 @@ func start_polling(interval: float = 1.0) -> void:
 
 func stop_polling() -> void:
 	is_polling = false
-	poll_timer.stop()
+	if poll_timer:
+		poll_timer.stop()
+	if current_http_req != null and is_instance_valid(current_http_req):
+		current_http_req.cancel_request()
+		current_http_req.queue_free()
+		current_http_req = null
 
 func _on_poll_tick() -> void:
 	if not is_online_match or room_code.is_empty():
@@ -516,7 +537,9 @@ func _on_poll_tick() -> void:
 			print("[OnlineManager] ⏳ Poll in progress, skipping tick...")
 			return # Petición en curso
 		
-	var url = "%s/%s?key=%s" % [BASE_ROOMS_URL, room_code, CloudSync.API_KEY]
+	var poll_gen = _session_gen
+	var poll_code = room_code
+	var url = "%s/%s?key=%s" % [BASE_ROOMS_URL, poll_code, CloudSync.API_KEY]
 	poll_request_start_msec = Time.get_ticks_msec()
 	var req_node = HTTPRequest.new()
 	req_node.timeout = 3.5
@@ -528,6 +551,9 @@ func _on_poll_tick() -> void:
 			current_http_req = null
 		if is_instance_valid(req_node):
 			req_node.queue_free()
+		if poll_gen != _session_gen or not is_online_match or room_code != poll_code:
+			print("[OnlineManager] ⚠️ Stale poll response discarded (session changed).")
+			return
 			
 		print("[OnlineManager] 📡 Poll response code=%d, res=%d" % [code, res])
 		if code == 200:
@@ -584,6 +610,8 @@ func _process_room_state(fields: Dictionary) -> void:
 			print("[OnlineManager] 🎒 Rival host team updated: ", opponent_team_ids)
 			opponent_team_updated.emit(opponent_team_ids)
 
+	var room_match_gen = max(1, int(dict.get("match_gen", 1)))
+
 	# Gestión de estados de sala (Lobby)
 	if is_host:
 		if status == "GUEST_JOINED":
@@ -601,7 +629,12 @@ func _process_room_state(fields: Dictionary) -> void:
 				is_guest_ready = true
 				guest_ready_changed.emit(true)
 		elif status == "WAITING":
-			is_guest_connected_emitted = false
+			if is_guest_connected_emitted:
+				is_guest_connected_emitted = false
+				is_guest_ready = false
+				opponent_name = ""
+				opponent_team_ids = []
+				guest_disconnected_from_lobby.emit()
 			if (Time.get_ticks_msec() - _last_host_heartbeat_msec) >= 25000:
 				_last_host_heartbeat_msec = Time.get_ticks_msec()
 				var hb_data = {
@@ -617,17 +650,37 @@ func _process_room_state(fields: Dictionary) -> void:
 				if hb_err != OK:
 					hb_http.queue_free()
 		elif status == "IN_BATTLE":
-			if not is_starting_match:
+			if not is_starting_match and room_match_gen > last_launched_match_gen:
 				is_starting_match = true
-				print("[OnlineManager] 🚀 [HOST] Sala en IN_BATTLE. Emitiendo match_ready_to_start...")
+				current_match_gen = room_match_gen
+				last_launched_match_gen = room_match_gen
+				print("[OnlineManager] 🚀 [HOST] Sala en IN_BATTLE (gen %d). Emitiendo match_ready_to_start..." % room_match_gen)
 				match_ready_to_start.emit()
 				return
 	else:
 		# Lado del Guest
-		if status == "IN_BATTLE":
+		if status == "GUEST_JOINED" or status == "READY":
+			if is_waiting_rematch_reset and room_match_gen > last_launched_match_gen:
+				is_waiting_rematch_reset = false
+				current_match_gen = room_match_gen
+				last_processed_seq = 0
+				current_turn_role = "HOST"
+				is_starting_match = false
+				is_guest_ready = (status == "READY")
+				print("[OnlineManager] 🔄 [GUEST] Sala lista para revancha (gen %d)!" % room_match_gen)
+				rematch_room_ready.emit()
+		elif status == "WAITING":
+			# Host reset room without us (or we were removed)
 			if not is_starting_match:
+				stop_polling()
+				opponent_left_or_surrendered.emit()
+				return
+		elif status == "IN_BATTLE":
+			if not is_starting_match and not is_waiting_rematch_reset and room_match_gen > last_launched_match_gen:
 				is_starting_match = true
-				print("[OnlineManager] 🚀 [GUEST] Sala en IN_BATTLE detectada! Emitiendo match_ready_to_start...")
+				current_match_gen = room_match_gen
+				last_launched_match_gen = room_match_gen
+				print("[OnlineManager] 🚀 [GUEST] Sala en IN_BATTLE detectada (gen %d)! Emitiendo match_ready_to_start..." % room_match_gen)
 				match_ready_to_start.emit()
 				return
 		
@@ -779,6 +832,134 @@ func leave_or_delete_room() -> void:
 			
 	reset_session()
 
+# --- REVANCHA / REGRESO A SALA DE EDICIÓN DE EQUIPO ---
+func reset_room_for_rematch(host_name: String, host_team: Array, callback: Callable = Callable()) -> void:
+	if not is_host or room_code.is_empty():
+		if callback.is_valid():
+			callback.call(false)
+		return
+	_session_gen += 1
+	var my_gen = _session_gen
+	var target_code = room_code
+	stop_polling()
+	is_online_match = true
+	is_starting_match = false
+	is_guest_ready = false
+	is_waiting_rematch_reset = false
+	last_processed_seq = 0
+	current_turn_role = "HOST"
+	current_match_gen = max(current_match_gen, last_launched_match_gen) + 1
+	var next_gen = current_match_gen
+
+	# Consultar primero el documento actual para conservar cambios recientes del equipo invitado (o detectar si ya salió)
+	var get_url = "%s/%s?key=%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY]
+	var get_http = HTTPRequest.new()
+	get_http.timeout = 8.0
+	add_child(get_http)
+	get_http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		get_http.queue_free()
+		if my_gen != _session_gen or not is_host or room_code != target_code:
+			return
+		var g_name = opponent_name
+		var g_team = opponent_team_ids.duplicate()
+		var guest_present = not g_name.is_empty()
+		if code == 200:
+			var parsed = JSON.parse_string(b.get_string_from_utf8())
+			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("fields"):
+				var dict = _firestore_fields_to_dict(parsed["fields"])
+				var st = str(dict.get("status", ""))
+				var doc_g_name = str(dict.get("guest_name", ""))
+				if st == "WAITING" or doc_g_name.is_empty():
+					guest_present = false
+					g_name = ""
+					g_team = []
+					opponent_name = ""
+					opponent_team_ids = []
+					is_guest_connected_emitted = false
+				else:
+					guest_present = true
+					g_name = doc_g_name
+					opponent_name = doc_g_name
+					var raw_gt = dict.get("guest_team", null)
+					var parsed_gt: Array[int] = []
+					if raw_gt is Array:
+						for id in raw_gt: parsed_gt.append(int(id))
+					elif raw_gt is String:
+						var p_gt = JSON.parse_string(raw_gt)
+						if p_gt is Array:
+							for id in p_gt: parsed_gt.append(int(id))
+					if not parsed_gt.is_empty():
+						g_team = parsed_gt
+						opponent_team_ids = parsed_gt
+					is_guest_connected_emitted = true
+		var now_u = _now_unix()
+		_last_host_heartbeat_msec = Time.get_ticks_msec()
+		var h_email = GameData.profile_email if GameData else ""
+		var room_data = {
+			"room_code": target_code,
+			"status": "GUEST_JOINED" if guest_present else "WAITING",
+			"match_gen": next_gen,
+			"host_name": host_name,
+			"host_email": h_email,
+			"host_team": host_team,
+			"target_friend_email": "",
+			"target_friend_alias": "",
+			"guest_name": g_name if guest_present else "",
+			"guest_team": g_team if guest_present else [],
+			"guest_ready": false,
+			"current_turn": "HOST",
+			"action_seq": 0,
+			"last_action_json": "{}",
+			"created_unix": now_u,
+			"updated_unix": now_u,
+			"updated_at": Time.get_datetime_string_from_system(true)
+		}
+		# Full PATCH sin updateMask para limpiar todos los campos action_1..N del combate anterior
+		var patch_url = "%s/%s?key=%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY]
+		var patch_http = HTTPRequest.new()
+		patch_http.timeout = 8.0
+		add_child(patch_http)
+		patch_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			patch_http.queue_free()
+			if my_gen != _session_gen or not is_host or room_code != target_code:
+				return
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				print("[OnlineManager] 🔄 Sala %s reiniciada para revancha (match_gen=%d, guest=%s)" % [target_code, next_gen, g_name])
+				start_polling(1.0)
+				if not guest_present:
+					guest_disconnected_from_lobby.emit()
+				else:
+					opponent_team_updated.emit(opponent_team_ids)
+			if callback.is_valid():
+				callback.call(ok)
+		)
+		var perr = patch_http.request(patch_url, _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(room_data) }))
+		if perr != OK:
+			patch_http.queue_free()
+			if callback.is_valid():
+				callback.call(false)
+	)
+	var gerr = get_http.request(get_url, _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if gerr != OK:
+		get_http.queue_free()
+		if callback.is_valid():
+			callback.call(false)
+
+func prepare_guest_for_rematch() -> void:
+	if is_host or room_code.is_empty():
+		return
+	_session_gen += 1
+	stop_polling()
+	is_online_match = true
+	is_starting_match = false
+	is_guest_ready = false
+	is_waiting_rematch_reset = true
+	last_processed_seq = 0
+	current_turn_role = "HOST"
+	start_polling(1.0)
+	call_deferred("_on_poll_tick")
+
 func reset_session() -> void:
 	_session_gen += 1
 	stop_polling()
@@ -791,6 +972,9 @@ func reset_session() -> void:
 	is_guest_ready = false
 	is_starting_match = false
 	is_guest_connected_emitted = false
+	is_waiting_rematch_reset = false
+	current_match_gen = 1
+	last_launched_match_gen = 0
 	last_processed_seq = 0
 	current_turn_role = "HOST"
 

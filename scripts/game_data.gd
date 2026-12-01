@@ -6618,6 +6618,7 @@ const ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS: int = 8
 
 var is_online_tourney_mode: bool = false
 var online_tourney_return_to_camp: bool = false
+var online_return_to_rematch_lobby: bool = false
 var online_tourney_code: String = ""
 var online_tourney_match_index: int = -1
 var online_tourney_opponent_uid: String = ""

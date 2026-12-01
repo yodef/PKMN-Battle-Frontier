@@ -1099,6 +1099,12 @@ func _ready() -> void:
 		OnlineManager.opponent_team_updated.connect(_on_online_opponent_team_updated)
 	if not OnlineManager.match_ready_to_start.is_connected(_on_online_match_ready):
 		OnlineManager.match_ready_to_start.connect(_on_online_match_ready)
+	if not OnlineManager.opponent_left_or_surrendered.is_connected(_on_online_lobby_opponent_left):
+		OnlineManager.opponent_left_or_surrendered.connect(_on_online_lobby_opponent_left)
+	if not OnlineManager.guest_disconnected_from_lobby.is_connected(_on_online_lobby_guest_disconnected):
+		OnlineManager.guest_disconnected_from_lobby.connect(_on_online_lobby_guest_disconnected)
+	if not OnlineManager.rematch_room_ready.is_connected(_on_online_rematch_room_ready):
+		OnlineManager.rematch_room_ready.connect(_on_online_rematch_room_ready)
 	if not OnlineManager.tourney_state_updated.is_connected(_on_tourney_state_updated):
 		OnlineManager.tourney_state_updated.connect(_on_tourney_state_updated)
 	if not OnlineManager.tourney_error.is_connected(_on_tourney_error):
@@ -1128,6 +1134,12 @@ func _ready() -> void:
 		j_parent.move_child(b_pjc, join_code_input.get_index() + 1)
 	if not OnlineManager.match_ready_to_start.is_connected(_on_online_match_ready):
 		OnlineManager.match_ready_to_start.connect(_on_online_match_ready)
+	if not OnlineManager.opponent_left_or_surrendered.is_connected(_on_online_lobby_opponent_left):
+		OnlineManager.opponent_left_or_surrendered.connect(_on_online_lobby_opponent_left)
+	if not OnlineManager.guest_disconnected_from_lobby.is_connected(_on_online_lobby_guest_disconnected):
+		OnlineManager.guest_disconnected_from_lobby.connect(_on_online_lobby_guest_disconnected)
+	if not OnlineManager.rematch_room_ready.is_connected(_on_online_rematch_room_ready):
+		OnlineManager.rematch_room_ready.connect(_on_online_rematch_room_ready)
 	if not OnlineManager.tourney_state_updated.is_connected(_on_tourney_state_updated):
 		OnlineManager.tourney_state_updated.connect(_on_tourney_state_updated)
 	if not OnlineManager.tourney_error.is_connected(_on_tourney_error):
@@ -1260,6 +1272,10 @@ func _ready() -> void:
 		GameData.online_tourney_return_to_camp = false
 		GameData.is_online_tourney_mode = false
 		_open_online_tourney_camp_after_battle()
+	# Si regresamos de un combate Online Free Battle, abrir la Sala de Edición de Equipos / Revancha
+	elif GameData.online_return_to_rematch_lobby:
+		GameData.online_return_to_rematch_lobby = false
+		_open_online_rematch_lobby()
 	# Si regresamos de completar el tutorial, un combate de campaña o de conquistar un episodio
 	elif GameData.just_completed_tutorial_combat1 or (not GameData.tutorial_completed and (GameData.tutorial_step == 4 or GameData.tutorial_step == 5)):
 		GameData.just_completed_tutorial_combat1 = false
@@ -10440,10 +10456,12 @@ func _on_start_battle_pressed() -> void:
 		online_lobby_modal.visible = true
 		_update_lobby_teams_ui()
 		OnlineManager.update_my_team(selected_player_ids)
-		if not OnlineManager.is_host and OnlineManager.is_guest_ready:
-			OnlineManager.set_guest_ready(false)
-			if btn_guest_ready_toggle:
-				btn_guest_ready_toggle.text = "✅ READY FOR BATTLE"
+		if not OnlineManager.is_host:
+			if OnlineManager.is_guest_ready:
+				OnlineManager.set_guest_ready(false)
+			if btn_guest_ready_toggle and not OnlineManager.is_waiting_rematch_reset and not OnlineManager.room_code.is_empty():
+				btn_guest_ready_toggle.disabled = false
+				btn_guest_ready_toggle.text = GameData.tr_text("✅ READY FOR BATTLE", "✅ LISTO PARA COMBATIR")
 				_apply_retro_button_style(btn_guest_ready_toggle, Color(0.2, 0.7, 0.3), Color(0.3, 0.9, 0.4))
 		return
 		
@@ -10596,6 +10614,132 @@ func _open_online_lobby() -> void:
 	_ensure_default_online_team()
 	online_lobby_modal.visible = true
 	_show_online_host_tab()
+
+func _open_online_rematch_lobby() -> void:
+	_is_online_match_launching = false
+	if OnlineManager.room_code.is_empty():
+		OnlineManager.reset_session()
+		return
+	if not GameData.player_team_ids.is_empty():
+		selected_player_ids = []
+		for pid in GameData.player_team_ids:
+			selected_player_ids.append(int(pid))
+	_ensure_default_online_team()
+	online_lobby_modal.visible = true
+	if OnlineManager.is_host:
+		btn_tab_create_room.button_pressed = true
+		btn_tab_join_room.button_pressed = false
+		_style_toggle_btn(btn_tab_create_room, true, Color("#4CAF50"))
+		_style_toggle_btn(btn_tab_join_room, false, Color("#2196F3"))
+		host_panel.visible = true
+		join_panel.visible = false
+		room_code_lbl.text = OnlineManager.room_code
+		var rival_n = OnlineManager.opponent_name
+		if host_rival_info_lbl:
+			if not rival_n.is_empty():
+				host_rival_info_lbl.text = GameData.tr_text("👤 Connected Rival: %s", "👤 Rival Conectado: %s") % rival_n
+			else:
+				host_rival_info_lbl.text = GameData.tr_text("👤 Rival: Waiting for opponent...", "👤 Rival: Esperando oponente...")
+		if host_rival_ready_badge:
+			host_rival_ready_badge.text = GameData.tr_text("🟡 Rival: Preparing for rematch...", "🟡 Rival: Preparando revancha...")
+			host_rival_ready_badge.add_theme_color_override("font_color", Color("#FFD54F"))
+		if btn_host_start_battle:
+			btn_host_start_battle.disabled = true
+			btn_host_start_battle.text = GameData.tr_text("⚔️ Waiting for rival to be READY...", "⚔️ Esperando a que el rival esté LISTO...")
+			_apply_retro_button_style(btn_host_start_battle, Color(0.3, 0.4, 0.5), Color(0.3, 0.4, 0.5))
+		host_status_lbl.text = GameData.tr_text("🔄 Preparing room for rematch...", "🔄 Preparando sala para revancha...")
+		host_status_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
+		_update_lobby_teams_ui()
+		OnlineManager.reset_room_for_rematch(GameData.profile_name, selected_player_ids, func(ok: bool):
+			if not is_inside_tree() or not online_lobby_modal.visible:
+				return
+			if ok:
+				if not OnlineManager.opponent_name.is_empty():
+					host_status_lbl.text = GameData.tr_text(
+						"🔄 Match finished! Edit your team for a rematch or close to leave Online mode.",
+						"🔄 ¡Combate terminado! Edita tu equipo para revancha o cierra para salir del modo online."
+					)
+					host_status_lbl.add_theme_color_override("font_color", Color("#69F0AE"))
+			else:
+				host_status_lbl.text = GameData.tr_text("❌ Could not reset room. Close to leave.", "❌ No se pudo reiniciar la sala. Cierra para salir.")
+				host_status_lbl.add_theme_color_override("font_color", Color("#FF5252"))
+		)
+	else:
+		btn_tab_create_room.button_pressed = false
+		btn_tab_join_room.button_pressed = true
+		_style_toggle_btn(btn_tab_create_room, false, Color("#4CAF50"))
+		_style_toggle_btn(btn_tab_join_room, true, Color("#2196F3"))
+		host_panel.visible = false
+		join_panel.visible = true
+		if join_input_section:
+			join_input_section.visible = false
+		if guest_lobby_section:
+			guest_lobby_section.visible = true
+		if guest_room_info_lbl:
+			guest_room_info_lbl.text = "🏠 " + (GameData.tr_text("Room %s (Rematch Lobby)", "Sala %s (Sala de Revancha)") % OnlineManager.room_code)
+		if guest_rival_info_lbl:
+			var h_name = OnlineManager.opponent_name if not OnlineManager.opponent_name.is_empty() else "Host"
+			guest_rival_info_lbl.text = "👤 Host: %s" % h_name
+		if btn_guest_ready_toggle:
+			btn_guest_ready_toggle.disabled = true
+			btn_guest_ready_toggle.text = GameData.tr_text("⏳ Waiting for Host to return...", "⏳ Esperando a que vuelva el Host...")
+			_apply_retro_button_style(btn_guest_ready_toggle, Color(0.3, 0.4, 0.5), Color(0.3, 0.4, 0.5))
+		join_status_lbl.text = GameData.tr_text(
+			"🔄 Match finished! Edit your team while waiting for Host, or close to leave.",
+			"🔄 ¡Combate terminado! Edita tu equipo mientras vuelve el Host, o cierra para salir."
+		)
+		join_status_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
+		_update_lobby_teams_ui()
+		OnlineManager.prepare_guest_for_rematch()
+
+func _on_online_rematch_room_ready() -> void:
+	if not is_inside_tree() or OnlineManager.is_host:
+		return
+	if btn_guest_ready_toggle:
+		btn_guest_ready_toggle.disabled = false
+		btn_guest_ready_toggle.text = GameData.tr_text("✅ READY FOR BATTLE", "✅ LISTO PARA COMBATIR")
+		_apply_retro_button_style(btn_guest_ready_toggle, Color(0.2, 0.7, 0.3), Color(0.3, 0.9, 0.4))
+	join_status_lbl.text = GameData.tr_text(
+		"🟢 Room ready for rematch! Edit your team or press READY FOR BATTLE.",
+		"🟢 ¡Sala lista para revancha! Edita tu equipo o presiona LISTO PARA COMBATIR."
+	)
+	join_status_lbl.add_theme_color_override("font_color", Color("#69F0AE"))
+	_update_lobby_teams_ui()
+
+func _on_online_lobby_guest_disconnected() -> void:
+	if not is_inside_tree() or not OnlineManager.is_host:
+		return
+	if host_rival_info_lbl:
+		host_rival_info_lbl.text = GameData.tr_text("👤 Rival: Waiting for opponent...", "👤 Rival: Esperando oponente...")
+	if host_rival_team_container:
+		_render_pokemon_team_badges(host_rival_team_container, [])
+	if host_rival_ready_badge:
+		host_rival_ready_badge.text = GameData.tr_text("🔴 Rival left the room", "🔴 El rival salió de la sala")
+		host_rival_ready_badge.add_theme_color_override("font_color", Color(1.0, 0.45, 0.45))
+	if btn_host_start_battle:
+		btn_host_start_battle.disabled = true
+		btn_host_start_battle.text = GameData.tr_text("⚔️ Waiting for rival to be READY...", "⚔️ Esperando a que el rival esté LISTO...")
+		_apply_retro_button_style(btn_host_start_battle, Color(0.3, 0.4, 0.5), Color(0.3, 0.4, 0.5))
+	host_status_lbl.text = GameData.tr_text(
+		"👋 Rival left the room. Share code %s for a new rival or close to exit.",
+		"👋 El rival salió de la sala. Comparte el código %s para otro rival o cierra para salir."
+	) % OnlineManager.room_code
+	host_status_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
+
+func _on_online_lobby_opponent_left() -> void:
+	if not is_inside_tree():
+		return
+	if not OnlineManager.is_host and (online_lobby_modal.visible or team_select_mode == "ONLINE_LOBBY"):
+		if btn_guest_ready_toggle:
+			btn_guest_ready_toggle.disabled = true
+			btn_guest_ready_toggle.text = GameData.tr_text("🚪 Room Closed", "🚪 Sala Cerrada")
+			_apply_retro_button_style(btn_guest_ready_toggle, Color(0.45, 0.25, 0.25), Color(0.55, 0.3, 0.3))
+		join_status_lbl.text = GameData.tr_text(
+			"👋 Host closed the room. Close this window to return to the menu.",
+			"👋 El anfitrión cerró la sala. Cierra esta ventana para volver al menú."
+		)
+		join_status_lbl.add_theme_color_override("font_color", Color("#FF8A80"))
+		OnlineManager.reset_session()
 
 func _ensure_default_online_team() -> void:
 	if selected_player_ids.is_empty():
@@ -10773,6 +10917,8 @@ func _on_confirm_join_pressed() -> void:
 	)
 
 func _on_guest_ready_toggle_pressed() -> void:
+	if OnlineManager.is_waiting_rematch_reset or OnlineManager.room_code.is_empty():
+		return
 	var new_ready = not OnlineManager.is_guest_ready
 	btn_guest_ready_toggle.disabled = true
 	OnlineManager.set_guest_ready(new_ready, func(_success: bool):
