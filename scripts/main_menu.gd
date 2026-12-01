@@ -1558,119 +1558,144 @@ func _on_campaign_pressed() -> void:
 	campaign_hub_modal.visible = true
 
 func update_campaign_hub_ui() -> void:
+	var is_sp = GameData.is_spanish()
 	var hub_badge = campaign_hub_modal.get_node_or_null("Box/HubWalletBadge")
 	if hub_badge:
-		hub_badge.text = "💰 Campaign Gold: %d G  |  💎 %d Diamonds" % [
-			GameData.campaign_gold,
-			GameData.player_diamonds
-		]
+		hub_badge.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 	var hub_desc = campaign_hub_modal.get_node_or_null("Box/Desc")
 	if hub_desc:
-		hub_desc.text = "Choose your path: learn battle tactics, explore Adventure episodes, or challenge Pokémon Stadium!"
-		
+		hub_desc.visible = false
+
+	# Previews visuales y estilo de tarjetas del Hub de Campaña
+	var card_tut = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardTutorial")
+	var card_adv = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardAdventure")
+	var card_tourn = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardTournament")
+	var card_chaos = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardChaosOdyssey")
+	var card_loot = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardLootRates")
+	_ensure_campaign_preview_banner(card_tut, _get_campaign_preview_texture("res://assets/ui/campaign/preview_tutorial.jpg"), Color(1.0, 0.85, 0.35), 74.0)
+	_ensure_campaign_preview_banner(card_adv, _get_campaign_preview_texture("res://assets/ui/campaign/preview_adventure.jpg"), Color(0.30, 0.90, 0.60), 78.0)
+	_ensure_campaign_preview_banner(card_tourn, _get_campaign_preview_texture("res://assets/ui/campaign/preview_stadium.jpg"), Color(0.35, 0.80, 1.0), 78.0)
+	_ensure_campaign_preview_banner(card_chaos, _get_campaign_preview_texture("res://assets/ui/campaign/preview_chaos.jpg"), Color(0.80, 0.40, 1.0), 78.0)
+	if card_loot:
+		_style_campaign_card_panel(card_loot, Color(1.0, 0.82, 0.25))
+		var ld = card_loot.get_node_or_null("Margin/LootVBox/LootDesc")
+		if ld: ld.visible = false
+		var lt = card_loot.get_node_or_null("Margin/LootVBox/LootTip")
+		if lt: lt.visible = false
+
+	# Subtítulos cortos (1 línea máx)
+	var tut_desc = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardTutorial/Margin/TutorialVBox/TutorialDesc") as Label
+	if tut_desc: tut_desc.visible = false
+	var adv_desc = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardAdventure/Margin/AdvVBox/AdvDesc") as Label
+	if adv_desc: adv_desc.visible = false
+	var tourn_desc = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardTournament/Margin/TournVBox/TournDesc") as Label
+	if tourn_desc: tourn_desc.visible = false
+	var chaos_desc = campaign_hub_modal.get_node_or_null("Box/ModesScroll/ModesVBox/CardChaosOdyssey/Margin/ChaosVBox/ChaosDesc") as Label
+	if chaos_desc: chaos_desc.visible = false
+
 	# 1. Estado del Tutorial
 	if GameData.is_tutorial_completed():
-		tutorial_status_lbl.text = GameData.tr_text("Status: ✅ Completed (💎 5 Diamonds Claimed) • Replayable", "Estado: ✅ Completado (💎 5 Diamantes Reclamados) • Repetible")
+		tutorial_status_lbl.text = "✅ Completado • 1v1 Práctica" if is_sp else "✅ Completed • 1v1 Practice"
 		tutorial_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-		btn_hub_tutorial.text = GameData.tr_text("🔄 Replay Tutorial (Practice)", "🔄 Repetir Tutorial (Práctica)")
+		btn_hub_tutorial.text = "🔄 Repetir Tutorial" if is_sp else "🔄 Replay Tutorial"
 	else:
-		tutorial_status_lbl.text = GameData.tr_text("Status: ⏳ Not completed • First Clear: 💎 5 Diamonds & Unlocks Adventure", "Estado: ⏳ No completado • Primera Victoria: 💎 5 Diamantes y Desbloquea Aventura")
+		tutorial_status_lbl.text = "⏳ 1v1 Guiado • 💎 +5 Diamantes" if is_sp else "⏳ Guided 1v1 • 💎 +5 Diamonds"
 		tutorial_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
-		btn_hub_tutorial.text = GameData.tr_text("🎓 Start Tutorial", "🎓 Iniciar Tutorial")
+		btn_hub_tutorial.text = "🎓 Iniciar Tutorial" if is_sp else "🎓 Start Tutorial"
 
 	# 2. Estado de Adventure Mode
 	if not GameData.is_tutorial_completed():
-		adv_status_lbl.text = GameData.tr_text("Status: 🔒 Locked (Complete Battle Tutorial to unlock!)", "Estado: 🔒 Bloqueado (¡Completa el Tutorial de Combate para desbloquear!)")
+		adv_status_lbl.text = "🔒 Completa el Tutorial" if is_sp else "🔒 Complete Tutorial"
 		adv_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
-		btn_hub_adventure.text = "🔒 Locked (Complete Tutorial)"
+		btn_hub_adventure.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 	else:
-		var ep1_done = GameData.is_adventure_episode_completed(1)
-		var ep2_done = GameData.is_adventure_episode_completed(2)
+		var total_badges = GameData.get_earned_gym_badges_count() + GameData.get_johto_gym_badges_count() + GameData.get_hoenn_gym_badges_count() + GameData.get_sinnoh_gym_badges_count()
 		if not GameData.adventure_player_team_state.is_empty():
-			var cur_ep_roman = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII"}.get(GameData.adventure_current_episode, str(GameData.adventure_current_episode))
-			adv_status_lbl.text = "Status: In Progress • Episode %s (Stage %d/%d)" % [
-				cur_ep_roman,
+			adv_status_lbl.text = ("⚔️ En curso (%d/%d) • 🏅 %d/32" if is_sp else "⚔️ In Progress (%d/%d) • 🏅 %d/32") % [
 				GameData.adventure_current_stage,
-				GameData.get_adventure_total_stages(GameData.adventure_current_episode)
+				GameData.get_adventure_total_stages(GameData.adventure_current_episode),
+				total_badges
 			]
 			adv_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			btn_hub_adventure.text = "🗺️ Continue Adventure (Episodes) ➜"
-		elif ep2_done:
-			adv_status_lbl.text = "Status: 🔓 Unlocked • Ep. I & II Conquered (Cascade Badge Won!)"
-			adv_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			btn_hub_adventure.text = "🗺️ Enter Adventure Mode (Episodes) ➜"
-		elif ep1_done:
-			adv_status_lbl.text = "Status: 🔓 Unlocked • Episode I Conquered (Boulder Badge Won!)"
-			adv_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			btn_hub_adventure.text = "🗺️ Enter Adventure Mode (Episodes) ➜"
+			btn_hub_adventure.text = "🗺️ Continuar Aventura ➜" if is_sp else "🗺️ Continue Adventure ➜"
 		else:
-			adv_status_lbl.text = "Status: 🔓 Unlocked • Ready to embark!"
-			adv_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			btn_hub_adventure.text = "🗺️ Enter Adventure Mode (Episodes) ➜"
+			adv_status_lbl.text = ("4 Regiones • 🏅 %d/32 Medallas" if is_sp else "4 Regions • 🏅 %d/32 Badges") % total_badges
+			adv_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if total_badges > 0 else Color(0.4, 0.95, 0.65))
+			btn_hub_adventure.text = "🗺️ Entrar a Regiones ➜" if is_sp else "🗺️ Enter Regions ➜"
 
 	# 3. Estado de Pokémon Stadium (Arcade Tournament)
+	if btn_stadium_guide:
+		btn_stadium_guide.text = "📖 Guía (9 Rondas)" if is_sp else "📖 Guide (9 Rounds)"
 	if GameData.campaign_player_team_state.is_empty():
-		tourn_status_lbl.text = "Status: No active run • Ready to challenge"
+		tourn_status_lbl.text = "9 Rondas • 3 Fases" if is_sp else "9 Rounds • 3 Phases"
 		tourn_status_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
-		btn_hub_tournament.text = "⚔️ Enter Pokémon Stadium"
+		btn_hub_tournament.text = "⚔️ Entrar al Stadium" if is_sp else "⚔️ Enter Stadium"
 	else:
 		if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
-			tourn_status_lbl.text = "Status: 🏆 Stadium Champion! Ready for new run"
+			tourn_status_lbl.text = "🏆 ¡Campeón del Stadium!" if is_sp else "🏆 Stadium Champion!"
 			tourn_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			btn_hub_tournament.text = "🏆 Review / Restart Pokémon Stadium"
+			btn_hub_tournament.text = "🏆 Nuevo Torneo" if is_sp else "🏆 New Stadium Run"
 		else:
-			tourn_status_lbl.text = "Status: In Progress (Battle %d/%d)" % [
+			tourn_status_lbl.text = ("⚔️ Ronda %d/%d" if is_sp else "⚔️ Battle %d/%d") % [
 				GameData.campaign_match_number,
 				GameData.TOURNAMENT_TOTAL_MATCHES
 			]
 			tourn_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
-			btn_hub_tournament.text = "⛺ Continue Stadium Run (Camp)"
+			btn_hub_tournament.text = "⛺ Continuar Stadium" if is_sp else "⛺ Continue Stadium"
 
 	# 4. Estado de Chaos Odyssey
+	if btn_chaos_guide:
+		btn_chaos_guide.text = "📖 Guía del Caos" if is_sp else "📖 Chaos Guide"
 	var can_play_chaos = GameData.can_play_chaos_odyssey_today()
 	var boss_rec = GameData.chaos_boss_damage_record
-	var rec_str = "Record damage on Boss: %d HP" % boss_rec
+	var rec_str = ("Récord: %d DMG" if is_sp else "Record: %d DMG") % boss_rec
 	if not GameData.is_tutorial_completed():
 		if chaos_status_lbl:
-			chaos_status_lbl.text = "Status: 🔒 Locked (Complete Battle Tutorial to unlock!)\n%s" % rec_str
+			chaos_status_lbl.text = "🔒 Completa el Tutorial" if is_sp else "🔒 Complete Tutorial"
 			chaos_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
 		if btn_hub_chaos:
-			btn_hub_chaos.text = "🔒 Locked (Complete Tutorial)"
+			btn_hub_chaos.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 			btn_hub_chaos.disabled = false
 	elif not can_play_chaos and GameData.chaos_player_team_state.is_empty():
 		if chaos_status_lbl:
-			chaos_status_lbl.text = "Status: ⏳ Daily Limit Reached (Available tomorrow!)\n%s" % rec_str
+			chaos_status_lbl.text = ("⏳ Límite diario • %s" if is_sp else "⏳ Daily Limit • %s") % rec_str
 			chaos_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.7, 0.3))
 		if btn_hub_chaos:
-			btn_hub_chaos.text = "⏳ Daily Limit Reached"
+			btn_hub_chaos.text = "⏳ Vuelve mañana" if is_sp else "⏳ Come back tomorrow"
 			btn_hub_chaos.disabled = true
 	elif not GameData.chaos_player_team_state.is_empty():
 		if chaos_status_lbl:
-			var match_desc = "Final Boss: Crystal Onix" if GameData.chaos_match_number == GameData.CHAOS_TOTAL_MATCHES else "Trial %d / %d" % [GameData.chaos_match_number, GameData.CHAOS_TOTAL_MATCHES]
-			chaos_status_lbl.text = "Status: In Progress • %s\n%s" % [match_desc, rec_str]
+			var match_desc = "Boss Crystal Onix" if GameData.chaos_match_number == GameData.CHAOS_TOTAL_MATCHES else ("Prueba %d/%d" if is_sp else "Trial %d/%d") % [GameData.chaos_match_number, GameData.CHAOS_TOTAL_MATCHES]
+			chaos_status_lbl.text = "⚔️ %s • %s" % [match_desc, rec_str]
 			chaos_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 		if btn_hub_chaos:
-			btn_hub_chaos.text = "🌌 Continue Chaos Odyssey (Camp) ➜"
+			btn_hub_chaos.text = "🌌 Continuar Caos ➜" if is_sp else "🌌 Continue Chaos ➜"
 			btn_hub_chaos.disabled = false
 	else:
 		if chaos_status_lbl:
-			chaos_status_lbl.text = "Status: 🔓 Available Today (1 attempt/day)\n%s" % rec_str
+			chaos_status_lbl.text = ("🔓 Legendarios • 1/día • %s" if is_sp else "🔓 Legendaries • 1/day • %s") % rec_str
 			chaos_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 		if btn_hub_chaos:
-			btn_hub_chaos.text = "🌌 Enter Chaos Odyssey ➜"
+			btn_hub_chaos.text = "🌌 Entrar al Caos ➜" if is_sp else "🌌 Enter Chaos ➜"
 			btn_hub_chaos.disabled = false
 
 func update_adventure_episodes_ui() -> void:
+	var is_sp = GameData.is_spanish()
+	var ep_desc_top = adventure_episodes_modal.get_node_or_null("Box/Desc")
+	if ep_desc_top:
+		ep_desc_top.visible = false
 	for i in range(1, 9):
 		var card = get_node_or_null("AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp%d" % i)
 		_ensure_episode_card_badge_icon(card, i)
+		var rew_lbl = get_node_or_null("AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp%d/Margin/Ep%dVBox/Ep%dRewards" % [i, i, i]) as Label
+		if rew_lbl:
+			var tot_st = GameData.get_adventure_episode_total_stages_all_routes(i)
+			var tot_dia = GameData.get_adventure_episode_total_diamonds(i)
+			rew_lbl.text = ("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]
 
 	var ep_badge = adventure_episodes_modal.get_node_or_null("Box/EpisodesWalletBadge")
 	if ep_badge:
-		ep_badge.text = "💰 Campaign Gold: %d G  |  💎 %d Diamonds" % [
-			GameData.campaign_gold,
-			GameData.player_diamonds
-		]
+		ep_badge.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 		
 	# Estado del Episodio I
 	var ep1_completed = GameData.is_adventure_episode_completed(1)
@@ -1986,6 +2011,44 @@ func update_adventure_episodes_ui() -> void:
 		btn_hub_adventure_ep8.disabled = false
 		_apply_retro_button_style(btn_hub_adventure_ep8, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 
+	# Compactación unificada de estado/botones en los 8 episodios de Kanto
+	var kanto_ep_refs = [
+		{"id": 1, "status": ep1_status_lbl, "btn": btn_hub_adventure_ep1, "branch": false},
+		{"id": 2, "status": ep2_status_lbl, "btn": btn_hub_adventure_ep2, "branch": false},
+		{"id": 3, "status": ep3_status_lbl, "btn": btn_hub_adventure_ep3, "branch": false},
+		{"id": 4, "status": ep4_status_lbl, "btn": btn_hub_adventure_ep4, "branch": false},
+		{"id": 5, "status": ep5_status_lbl, "btn": btn_hub_adventure_ep5, "branch": true},
+		{"id": 6, "status": ep6_status_lbl, "btn": btn_hub_adventure_ep6, "branch": true},
+		{"id": 7, "status": ep7_status_lbl, "btn": btn_hub_adventure_ep7, "branch": true},
+		{"id": 8, "status": ep8_status_lbl, "btn": btn_hub_adventure_ep8, "branch": false},
+	]
+	for kref in kanto_ep_refs:
+		var kid: int = kref["id"]
+		var k_st: Label = kref["status"]
+		var k_btn: Button = kref["btn"]
+		var k_br: bool = kref["branch"]
+		var k_rew = get_node_or_null("AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp%d/Margin/Ep%dVBox/Ep%dRewards" % [kid, kid, kid]) as Label
+		if k_rew:
+			var tot_s = GameData.get_adventure_episode_total_stages_all_routes(kid)
+			var tot_d = GameData.get_adventure_episode_total_diamonds(kid)
+			k_rew.text = ("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_s, tot_d]
+		var k_unl = GameData.is_tutorial_completed() if kid == 1 else GameData.is_adventure_episode_unlocked(kid)
+		var k_comp = GameData.is_adventure_episode_completed(kid)
+		var k_prog = (GameData.adventure_current_episode == kid and not GameData.adventure_player_team_state.is_empty())
+		if not k_unl:
+			if k_st: k_st.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
+			if k_btn: k_btn.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
+		elif k_prog:
+			var tot_k = GameData.get_adventure_total_stages(kid)
+			if k_st: k_st.text = ("⚔️ En curso (%d/%d)" if is_sp else "⚔️ In Progress (%d/%d)") % [GameData.adventure_current_stage, tot_k]
+			if k_btn: k_btn.text = ("🗺️ Rutas" if k_br else "⛺ Continuar") if is_sp else ("🗺️ Routes" if k_br else "⛺ Continue")
+		elif k_comp:
+			if k_st: k_st.text = "🏅 Completado" if is_sp else "🏅 Completed"
+			if k_btn: k_btn.text = ("🗺️ Rutas" if k_br else "🔄 Rejugar") if is_sp else ("🗺️ Routes" if k_br else "🔄 Replay")
+		else:
+			if k_st: k_st.text = "🔓 Listo" if is_sp else "🔓 Ready"
+			if k_btn: k_btn.text = ("🗺️ Rutas ➜" if k_br else "⚔️ Jugar ➜") if is_sp else ("🗺️ Routes ➜" if k_br else "⚔️ Play ➜")
+
 	# Estado del Evento Especial: Duelo contra los Psíquicos
 	_update_psychic_duel_card_ui()
 
@@ -2017,23 +2080,15 @@ func _setup_psychic_duel_card() -> void:
 	
 	var title = Label.new()
 	title.name = "DuelTitle"
-	title.text = "🔮 EVENTO ESPECIAL: DUELO CONTRA LOS PSÍQUICOS"
+	title.text = "🔮 DUELO PSÍQUICO (3 Rondas)"
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_font_size_override("font_size", 14)
 	title.add_theme_color_override("font_color", Color(0.85, 0.55, 1.0))
 	vbox.add_child(title)
 	
-	var desc = Label.new()
-	desc.name = "DuelDesc"
-	desc.text = "Un desafío colosal en 3 rondas: ¡Vence a los Iniciales Clonados (Charizard, Blastoise, Venusaur), a Mew y al temible Mewtwo Enfurecido (65 HP - Escalada Furiosa)!"
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 11)
-	desc.add_theme_color_override("font_color", Color(0.85, 0.8, 0.9))
-	vbox.add_child(desc)
-	
 	var rew = Label.new()
 	rew.name = "DuelRewards"
-	rew.text = "👑 Recompensa 1ª Victoria: 💎 %d Diamantes + 🥄 Cuchara Torcida (+2 DMG a Moves Psíquicos)" % GameData.PSYCHIC_DUEL_REWARD_DIAMONDS
+	rew.text = "💎 %d  •  🥄 Cuchara Torcida (+4 Psíquico)" % GameData.PSYCHIC_DUEL_REWARD_DIAMONDS
 	rew.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rew.add_theme_font_size_override("font_size", 11)
 	rew.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
@@ -2041,7 +2096,7 @@ func _setup_psychic_duel_card() -> void:
 	
 	var status = Label.new()
 	status.name = "DuelStatus"
-	status.text = "Status: Locked"
+	status.text = "🔒 Bloqueado"
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.add_theme_font_size_override("font_size", 11)
 	status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
@@ -2051,7 +2106,7 @@ func _setup_psychic_duel_card() -> void:
 	btn.name = "BtnPsychicDuel"
 	btn.custom_minimum_size = Vector2(0, 36)
 	btn.add_theme_font_size_override("font_size", 12)
-	btn.text = "🔒 Bloqueado (Completa Kanto)"
+	btn.text = "🔒 Completa Kanto"
 	btn.disabled = true
 	_apply_retro_button_style(btn, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 	btn.pressed.connect(func():
@@ -2060,6 +2115,7 @@ func _setup_psychic_duel_card() -> void:
 		_start_psychic_duel_event()
 	)
 	vbox.add_child(btn)
+	_ensure_special_event_preview(duel_panel, GameData.ENRAGED_MEWTWO_BOSS_ID, Color(0.75, 0.35, 0.95))
 
 func _update_psychic_duel_card_ui() -> void:
 	_setup_psychic_duel_card()
@@ -2074,38 +2130,38 @@ func _update_psychic_duel_card_ui() -> void:
 	if not has_8_kanto:
 		duel_card.modulate = Color(0.7, 0.7, 0.75, 0.8)
 		if d_status:
-			d_status.text = "Status: 🔒 Bloqueado (Requiere completar los 8 episodios de Kanto [%d/8])" % GameData.get_kanto_gym_badges_count()
+			d_status.text = "🔒 Requiere Kanto (%d/8)" % GameData.get_kanto_gym_badges_count()
 			d_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
 		if d_btn:
 			d_btn.disabled = true
-			d_btn.text = "🔒 Bloqueado (Completa Kanto)"
+			d_btn.text = "🔒 Bloqueado"
 			_apply_retro_button_style(d_btn, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 	elif GameData.campaign_submode == "PSYCHIC_DUEL" and not GameData.psychic_duel_player_team_state.is_empty():
 		duel_card.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		if d_status:
-			d_status.text = "Status: ⚔️ En curso (Ronda %d/3)" % GameData.psychic_duel_current_round
+			d_status.text = "⚔️ Ronda %d/3" % GameData.psychic_duel_current_round
 			d_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 		if d_btn:
 			d_btn.disabled = false
-			d_btn.text = "⛺ Continuar Duelo Psíquico (Ronda %d/3)" % GameData.psychic_duel_current_round
+			d_btn.text = "⛺ Continuar (%d/3)" % GameData.psychic_duel_current_round
 			_apply_retro_button_style(d_btn, Color(0.55, 0.20, 0.75), Color(0.75, 0.35, 0.95), true)
 	elif is_duel_done:
 		duel_card.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		if d_status:
-			d_status.text = "Status: 🏆 COMPLETADO • Desafío Rejugable"
+			d_status.text = "🏆 Completado • 3 Rondas"
 			d_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 		if d_btn:
 			d_btn.disabled = false
-			d_btn.text = "🔮 Rejugar Duelo contra los Psíquicos"
+			d_btn.text = "🔮 Rejugar"
 			_apply_retro_button_style(d_btn, Color(0.55, 0.20, 0.75), Color(0.75, 0.35, 0.95), true)
 	else:
 		duel_card.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		if d_status:
-			d_status.text = "Status: 🔓 DISPONIBLE • ¡Desafía a los Psíquicos!"
+			d_status.text = "🔓 Disponible • 3 Rondas"
 			d_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 		if d_btn:
 			d_btn.disabled = false
-			d_btn.text = "🔮 Iniciar Duelo contra los Psíquicos"
+			d_btn.text = "🔮 Iniciar Duelo ➜"
 			_apply_retro_button_style(d_btn, Color(0.55, 0.20, 0.75), Color(0.75, 0.35, 0.95), true)
 
 func _start_psychic_duel_event() -> void:
@@ -2123,101 +2179,122 @@ func _start_psychic_duel_event() -> void:
 func update_adventure_regions_ui() -> void:
 	if not is_inside_tree():
 		return
+	var is_sp = GameData.is_spanish()
 	if regions_wallet_badge:
-		regions_wallet_badge.text = "💰 Campaign Gold: %d G  |  💎 %d Diamonds" % [GameData.campaign_gold, GameData.player_diamonds]
-	
+		regions_wallet_badge.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
+	var reg_desc = adventure_regions_modal.get_node_or_null("Box/Desc")
+	if reg_desc:
+		reg_desc.visible = false
+
+	var card_kanto = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionKanto")
+	var card_johto = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionJohto")
+	var card_hoenn = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionHoenn")
+	var card_sinnoh = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionSinnoh")
+	var card_league = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionLeague")
+
+	_ensure_campaign_preview_banner(card_kanto, _get_campaign_preview_texture("res://assets/Kanto Booster Pack.PNG"), Color(0.30, 0.90, 0.55), 74.0)
+	_ensure_campaign_preview_banner(card_johto, _get_campaign_preview_texture("res://assets/Johto Booster Pack.jpg"), Color(0.95, 0.72, 0.30), 74.0)
+	_ensure_campaign_preview_banner(card_hoenn, _get_campaign_preview_texture("res://assets/Hoenn Booster Pack.jpg"), Color(0.30, 0.75, 1.0), 74.0)
+	_ensure_campaign_preview_banner(card_sinnoh, _get_campaign_preview_texture("res://assets/Sinnoh Booster Pack.jpg"), Color(0.60, 0.82, 1.0), 74.0)
+	_ensure_campaign_preview_banner(card_league, _get_campaign_preview_texture("res://assets/ui/campaign/preview_league.jpg"), Color(1.0, 0.82, 0.25), 78.0)
+
+	# Ocultar descripciones largas y redundantes de cada región
+	for p_path in [
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionKanto/Margin/KantoVBox/KantoDesc",
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionKanto/Margin/KantoVBox/KantoBadges",
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionJohto/Margin/JohtoVBox/JohtoDesc",
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionHoenn/Margin/HoennVBox/HoennDesc",
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionSinnoh/Margin/SinnohVBox/SinnohDesc",
+		"AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionLeague/Margin/LeagueVBox/LeagueDesc"
+	]:
+		var n = get_node_or_null(p_path)
+		if n: n.visible = false
+
 	var badges_count = GameData.get_earned_gym_badges_count()
 	if kanto_status_lbl:
-		kanto_status_lbl.text = "Status: 🔓 Unlocked • 🏅 Gym Badges: %d/8 Conquered" % badges_count
-		kanto_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
+		kanto_status_lbl.text = ("🏅 %d/8 Medallas • 8 Episodios" if is_sp else "🏅 %d/8 Badges • 8 Episodes") % badges_count
+		kanto_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if badges_count >= 8 else Color(0.4, 0.95, 0.65))
+	if btn_enter_kanto:
+		btn_enter_kanto.text = "🌲 Explorar Kanto ➜" if is_sp else "🌲 Explore Kanto ➜"
 
-	var card_johto = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionJohto")
 	if card_johto:
 		card_johto.modulate = Color(1, 1, 1, 1)
 	var johto_badges = GameData.get_johto_gym_badges_count()
 	if johto_status_lbl:
-		johto_status_lbl.text = "Status: 🔓 Unlocked • 🏅 Gym Badges: %d/8 Conquered" % johto_badges
-		johto_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
+		johto_status_lbl.text = ("🏅 %d/8 Medallas • 8 Episodios" if is_sp else "🏅 %d/8 Badges • 8 Episodes") % johto_badges
+		johto_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if johto_badges >= 8 else Color(0.4, 0.95, 0.65))
 	if btn_enter_johto:
 		btn_enter_johto.disabled = false
-		btn_enter_johto.text = "🍂 Enter Johto ➜"
+		btn_enter_johto.text = "🍂 Explorar Johto ➜" if is_sp else "🍂 Explore Johto ➜"
 		_apply_retro_button_style(btn_enter_johto, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 
-	var card_hoenn = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionHoenn")
 	if card_hoenn:
 		card_hoenn.modulate = Color(1, 1, 1, 1)
 	var hoenn_status_lbl = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionHoenn/Margin/HoennVBox/HoennStatus") as Label
 	var hoenn_badges = GameData.get_hoenn_gym_badges_count()
 	if hoenn_status_lbl:
-		hoenn_status_lbl.text = "Status: 🔓 Unlocked • 🏅 Gym Badges: %d/8 Conquered" % hoenn_badges
-		hoenn_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
+		hoenn_status_lbl.text = ("🏅 %d/8 Medallas • 8 Episodios" if is_sp else "🏅 %d/8 Badges • 8 Episodes") % hoenn_badges
+		hoenn_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if hoenn_badges >= 8 else Color(0.4, 0.95, 0.65))
 	if btn_enter_hoenn:
 		btn_enter_hoenn.disabled = false
-		btn_enter_hoenn.text = "🌊 Enter Hoenn ➜"
+		btn_enter_hoenn.text = "🌊 Explorar Hoenn ➜" if is_sp else "🌊 Explore Hoenn ➜"
 		_apply_retro_button_style(btn_enter_hoenn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 
-	var card_sinnoh = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionSinnoh")
 	if card_sinnoh:
 		card_sinnoh.modulate = Color(1, 1, 1, 1)
 	var sinnoh_status_lbl = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionSinnoh/Margin/SinnohVBox/SinnohStatus") as Label
 	var sinnoh_badges = GameData.get_sinnoh_gym_badges_count()
 	if sinnoh_status_lbl:
-		sinnoh_status_lbl.text = "Status: 🔓 Unlocked • 🏅 Gym Badges: %d/8 Conquered" % sinnoh_badges
-		sinnoh_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
+		sinnoh_status_lbl.text = ("🏅 %d/8 Medallas • 8 Episodios" if is_sp else "🏅 %d/8 Badges • 8 Episodes") % sinnoh_badges
+		sinnoh_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if sinnoh_badges >= 8 else Color(0.4, 0.95, 0.65))
 	if btn_enter_sinnoh:
 		btn_enter_sinnoh.disabled = false
-		btn_enter_sinnoh.text = "❄️ Enter Sinnoh ➜"
+		btn_enter_sinnoh.text = "❄️ Explorar Sinnoh ➜" if is_sp else "❄️ Explore Sinnoh ➜"
 		_apply_retro_button_style(btn_enter_sinnoh, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		
 	if btn_league_history:
 		_apply_retro_button_style(btn_league_history, Color(0.25, 0.52, 0.60), Color(0.40, 0.85, 0.95), true)
 	if league_status_lbl:
 		var kanto_badges = GameData.get_earned_gym_badges_count()
-		var card_league = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionLeague")
-		var is_sp = GameData.is_spanish()
 		var league_title_lbl = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionLeague/Margin/LeagueVBox/LeagueTitle") as Label
 		if league_title_lbl:
 			league_title_lbl.text = "🏆 " + ("Liga de Campeonato" if is_sp else "Championship League")
-		var league_desc_lbl = get_node_or_null("AdventureRegionsModal/Box/RegionsScroll/RegionsVBox/CardRegionLeague/Margin/LeagueVBox/LeagueDesc") as Label
-		if league_desc_lbl:
-			league_desc_lbl.text = "Enfrenta a 4 miembros del Alto Mando al azar y al Campeón Rival. 1 victoria al día." if is_sp else "Face 4 random Elite Four members and the Champion Rival. 1 clear per day."
 		var hof_count = GameData.championship_hall_of_fame.size()
-		var champ_sub_str = ("Victorias en Historial: %d" if is_sp else "Hall of Fame Clears: %d") % hof_count
 		if GameData.has_all_regions_gym_badges():
 			if card_league:
 				card_league.modulate = Color(1, 1, 1, 1)
 			var can_play_champ = GameData.can_play_championship_today()
 			var has_in_progress = not GameData.championship_player_team_state.is_empty()
 			if has_in_progress:
-				var phase_str = ("Combate Final contra el Campeón" if is_sp else "Final Battle vs Champion") if GameData.championship_match_number == GameData.CHAMPIONSHIP_TOTAL_MATCHES else ("Fase %d / %d" if is_sp else "Round %d / %d") % [GameData.championship_match_number, GameData.CHAMPIONSHIP_TOTAL_MATCHES]
-				league_status_lbl.text = ("Estado: ⚔️ En Progreso • %s\n%s" if is_sp else "Status: ⚔️ In Progress • %s\n%s") % [phase_str, champ_sub_str]
+				var phase_str = ("vs Campeón" if is_sp else "vs Champion") if GameData.championship_match_number == GameData.CHAMPIONSHIP_TOTAL_MATCHES else ("Fase %d/%d" if is_sp else "Round %d/%d") % [GameData.championship_match_number, GameData.CHAMPIONSHIP_TOTAL_MATCHES]
+				league_status_lbl.text = "⚔️ %s • 🏆 %d" % [phase_str, hof_count]
 				league_status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 				if btn_enter_league:
 					btn_enter_league.disabled = false
-					btn_enter_league.text = "🏆 " + ("Continuar Liga de Campeonato ➜" if is_sp else "Continue Championship League ➜")
+					btn_enter_league.text = "🏆 " + ("Continuar Liga ➜" if is_sp else "Continue League ➜")
 					_apply_retro_button_style(btn_enter_league, Color(0.85, 0.65, 0.15), Color(1.0, 0.85, 0.3), true)
 			elif not can_play_champ:
-				league_status_lbl.text = ("Estado: ⏳ Completado hoy (¡Vuelve mañana para otro intento!)\n%s" if is_sp else "Status: ⏳ Completed today (Come back tomorrow for another run!)\n%s") % champ_sub_str
+				league_status_lbl.text = ("⏳ Completado hoy • 🏆 %d" if is_sp else "⏳ Done today • 🏆 %d") % hof_count
 				league_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.7, 0.3))
 				if btn_enter_league:
 					btn_enter_league.disabled = false
-					btn_enter_league.text = "🏆 " + ("Ver Campamento / Historial (Completado hoy)" if is_sp else "View Camp / History (Completed today)")
+					btn_enter_league.text = "🏆 " + ("Historial (Hecho hoy)" if is_sp else "History (Done today)")
 					_apply_retro_button_style(btn_enter_league, Color(0.35, 0.65, 0.45), Color(0.5, 0.85, 0.6), true)
 			else:
-				league_status_lbl.text = ("Estado: 🔓 Desbloqueada • ¡Desafía la Liga de Campeonato! (1 victoria al día)\n%s" if is_sp else "Status: 🔓 Unlocked • Ready to challenge Championship League! (1 clear per day)\n%s") % champ_sub_str
+				league_status_lbl.text = ("🔓 5 Combates • 1/día • 🏆 %d" if is_sp else "🔓 5 Battles • 1/day • 🏆 %d") % hof_count
 				league_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 				if btn_enter_league:
 					btn_enter_league.disabled = false
-					btn_enter_league.text = "🏆 " + ("Entrar a la Liga de Campeonato ➜" if is_sp else "Enter Championship League ➜")
+					btn_enter_league.text = "🏆 " + ("Entrar a la Liga ➜" if is_sp else "Enter League ➜")
 					_apply_retro_button_style(btn_enter_league, Color(0.85, 0.65, 0.15), Color(1.0, 0.85, 0.3), true)
 		else:
 			if card_league:
 				card_league.modulate = Color(0.85, 0.85, 0.9, 0.8)
-			league_status_lbl.text = ("Estado: 🔒 Bloqueada (Requiere las medallas de todas las regiones: Kanto [%d/8], Johto [%d/8], Hoenn [%d/8], Sinnoh [%d/8])" if is_sp else "Status: 🔒 Locked (Requires all gym badges: Kanto [%d/8], Johto [%d/8], Hoenn [%d/8], Sinnoh [%d/8])") % [kanto_badges, johto_badges, hoenn_badges, sinnoh_badges]
+			league_status_lbl.text = "🔒 K %d/8 • J %d/8 • H %d/8 • S %d/8" % [kanto_badges, johto_badges, hoenn_badges, sinnoh_badges]
 			league_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
 			if btn_enter_league:
 				btn_enter_league.disabled = true
-				btn_enter_league.text = "🔒 " + ("Bloqueada (Requiere todas las medallas)" if is_sp else "Locked (Requires all badges)")
+				btn_enter_league.text = "🔒 " + ("Requiere 32 Medallas" if is_sp else "Requires 32 Badges")
 				_apply_retro_button_style(btn_enter_league, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 
 func _on_hub_adventure_pressed() -> void:
@@ -3095,10 +3172,12 @@ func _setup_johto_episodes_modal() -> void:
 	subtitle_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
 	vbox.add_child(subtitle_lbl)
 	
+	if subtitle_lbl:
+		subtitle_lbl.visible = false
 	var wallet_lbl = Label.new()
 	wallet_lbl.name = "JohtoWalletBadge"
 	wallet_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	wallet_lbl.text = "💰 Campaign Gold: %d G  |  💎 %d Diamonds" % [GameData.campaign_gold, GameData.player_diamonds]
+	wallet_lbl.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 	wallet_lbl.add_theme_font_size_override("font_size", 12)
 	wallet_lbl.add_theme_color_override("font_color", Color("#FFD700"))
 	vbox.add_child(wallet_lbl)
@@ -3406,9 +3485,10 @@ func _setup_johto_episodes_modal() -> void:
 func _refresh_johto_episodes_ui() -> void:
 	if johto_episodes_modal == null:
 		return
+	var is_sp = GameData.is_spanish()
 	var wallet_lbl = johto_episodes_modal.find_child("JohtoWalletBadge", true, false) as Label
 	if wallet_lbl:
-		wallet_lbl.text = "💰 Campaign Gold: %d G  |  💎 %d Diamonds" % [GameData.campaign_gold, GameData.player_diamonds]
+		wallet_lbl.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 		
 	for ep_id in johto_episode_cards.keys():
 		var card = johto_episode_cards[ep_id]
@@ -3422,54 +3502,44 @@ func _refresh_johto_episodes_ui() -> void:
 		var btn = card["btn"] as Button
 		var panel = card["panel"] as PanelContainer
 		_ensure_episode_card_badge_icon(panel, ep_id)
+		var card_desc = card.get("desc", null) as Label
+		if card_desc: card_desc.visible = false
+		var card_rew = card.get("rewards", null) as Label
+		if card_rew:
+			var tot_st = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
+			var tot_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
+			card_rew.text = ("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]
 		
 		if not is_unlocked:
 			panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
 			lbl_title.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
-			var prev_ep_num = {101: "el Tutorial", 102: "el Episodio I", 103: "el Episodio II", 104: "el Episodio III", 105: "el Episodio IV", 106: "el Episodio V", 107: "el Episodio VI", 108: "el Episodio VII"}.get(ep_id, "el episodio anterior")
-			lbl_status.text = "Status: 🔒 Locked (Completa %s)" % prev_ep_num
+			lbl_status.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 			lbl_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
-			btn.text = "🔒 Locked"
+			btn.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 			btn.disabled = true
 			_apply_retro_button_style(btn, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 		elif is_in_progress:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			if is_branching:
-				var cur_r = GameData.get_adventure_selected_route(ep_id)
-				var r_info = GameData.get_adventure_route_info(ep_id, cur_r)
-				var total = GameData.get_adventure_total_stages(ep_id)
-				lbl_status.text = "Status: En Progreso (%s • Combate %d/%d)" % [str(r_info.get("name_es", "Ruta")), GameData.adventure_current_stage, total]
-			else:
-				var total = GameData.get_adventure_total_stages(ep_id)
-				lbl_status.text = "Status: En Progreso (Combate %d/%d)" % [GameData.adventure_current_stage, total]
+			var total = GameData.get_adventure_total_stages(ep_id)
+			lbl_status.text = ("⚔️ En curso (%d/%d)" if is_sp else "⚔️ In Progress (%d/%d)") % [GameData.adventure_current_stage, total]
 			lbl_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			btn.text = "⛺ Continuar Episodio (Campamento)"
+			btn.text = "⛺ Continuar" if is_sp else "⛺ Continue"
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		elif is_completed:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			if is_branching:
-				var cleared_cnt = GameData.adventure_ep106_cleared_routes.size() if ep_id == 106 else (GameData.adventure_ep107_cleared_routes.size() if ep_id == 107 else GameData.adventure_ep108_cleared_routes.size())
-				lbl_status.text = "Status: 🏅 COMPLETADO (¡Medalla Ganada!) • %d rutas despejadas" % cleared_cnt
-				btn.text = "🗺️ Entrar a las Rutas"
-			else:
-				lbl_status.text = "Status: 🏅 COMPLETADO (¡Medalla Ganada!) • Rejugable"
-				btn.text = "🗺️ Rejugar Episodio"
+			lbl_status.text = "🏅 Completado" if is_sp else "🏅 Completed"
+			btn.text = ("🗺️ Rutas" if is_branching else "🔄 Rejugar") if is_sp else ("🗺️ Routes" if is_branching else "🔄 Replay")
 			lbl_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		else:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1, 1, 1))
-			if is_branching:
-				var cleared_cnt = GameData.adventure_ep106_cleared_routes.size() if ep_id == 106 else (GameData.adventure_ep107_cleared_routes.size() if ep_id == 107 else GameData.adventure_ep108_cleared_routes.size())
-				lbl_status.text = "Status: Listo para desplegar (%d rutas despejadas)" % cleared_cnt
-				btn.text = "🗺️ Ver Rutas"
-			else:
-				lbl_status.text = "Status: Listo para emprender"
-				btn.text = "🗺️ Emprender Episodio"
+			lbl_status.text = "🔓 Listo" if is_sp else "🔓 Ready"
+			btn.text = ("🗺️ Ver Rutas" if is_branching else "⚔️ Jugar") if is_sp else ("🗺️ Routes" if is_branching else "⚔️ Play")
 			lbl_status.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
@@ -3479,28 +3549,31 @@ func _refresh_johto_episodes_ui() -> void:
 		var l_status = johto_lake_of_rage_card["status"] as Label
 		var l_btn = johto_lake_of_rage_card["btn"] as Button
 		var l_panel = johto_lake_of_rage_card["panel"] as PanelContainer
+		_ensure_special_event_preview(l_panel, GameData.RED_GYARADOS_BOSS_ID, Color(0.90, 0.25, 0.25))
+		for c in l_panel.find_children("*", "Label", true, false):
+			if c != l_status and c.text.length() > 75:
+				c.visible = false
 		var has_8_badges = GameData.has_all_johto_gym_badges()
 		var is_lake_done = GameData.is_lake_of_rage_completed()
-		
 		if not has_8_badges:
 			l_panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
-			l_status.text = "Status: 🔒 Bloqueado (Requiere completar los 8 episodios de Johto [%d/8])" % GameData.get_johto_gym_badges_count()
+			l_status.text = ("🔒 Requiere Johto (%d/8)" if is_sp else "🔒 Requires Johto (%d/8)") % GameData.get_johto_gym_badges_count()
 			l_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
-			l_btn.text = "🔒 Bloqueado (Completa Johto)"
+			l_btn.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 			l_btn.disabled = true
 			_apply_retro_button_style(l_btn, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 		elif is_lake_done:
 			l_panel.modulate = Color(0.85, 0.85, 0.9, 0.9)
-			l_status.text = "Status: 🏅 COMPLETADO (¡Gyarados Rojo Reclutado!) • Evento Finalizado"
+			l_status.text = "🏅 Completado • Gyarados Rojo" if is_sp else "🏅 Completed • Red Gyarados"
 			l_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			l_btn.text = "🏅 Gyarados Rojo Derrotado"
+			l_btn.text = "🏅 Completado" if is_sp else "🏅 Cleared"
 			l_btn.disabled = true
 			_apply_retro_button_style(l_btn, Color(0.25, 0.35, 0.30), Color(0.35, 0.45, 0.40), false)
 		else:
 			l_panel.modulate = Color(1, 1, 1, 1)
-			l_status.text = "Status: ⚡ DISPONIBLE: ¡El Gyarados Rojo acecha en el lago (600 HP)!"
+			l_status.text = "⚡ Boss 600 HP • 💎 50 + Carta"
 			l_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			l_btn.text = "🌊 Desafiar al Lago de la Furia ➜"
+			l_btn.text = "🌊 Desafiar Boss ➜" if is_sp else "🌊 Challenge Boss ➜"
 			l_btn.disabled = false
 			_apply_retro_button_style(l_btn, Color(0.75, 0.20, 0.20), Color(0.95, 0.4, 0.35), true)
 
@@ -3509,35 +3582,38 @@ func _refresh_johto_episodes_ui() -> void:
 		var c_status = johto_celestial_flight_card["status"] as Label
 		var c_btn = johto_celestial_flight_card["btn"] as Button
 		var c_panel = johto_celestial_flight_card["panel"] as PanelContainer
+		_ensure_special_event_preview(c_panel, GameData.CELESTIAL_LUGIA_BOSS_ID, Color(0.30, 0.72, 0.95))
+		for c in c_panel.find_children("*", "Label", true, false):
+			if c != c_status and c.text.length() > 75:
+				c.visible = false
 		var has_8_badges = GameData.has_all_johto_gym_badges()
 		var is_celestial_done = GameData.is_celestial_flight_completed()
-		
 		if not has_8_badges:
 			c_panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
-			c_status.text = "Status: 🔒 Bloqueado (Requiere completar los 8 episodios de Johto [%d/8])" % GameData.get_johto_gym_badges_count()
+			c_status.text = ("🔒 Requiere Johto (%d/8)" if is_sp else "🔒 Requires Johto (%d/8)") % GameData.get_johto_gym_badges_count()
 			c_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
-			c_btn.text = "🔒 Bloqueado (Completa Johto)"
+			c_btn.text = "🔒 Bloqueado" if is_sp else "🔒 Locked"
 			c_btn.disabled = true
 			_apply_retro_button_style(c_btn, Color(0.25, 0.35, 0.45), Color(0.35, 0.45, 0.55), false)
 		elif GameData.campaign_submode == "CELESTIAL_FLIGHT" and not GameData.celestial_flight_player_team_state.is_empty():
 			c_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			c_status.text = "Status: ⚔️ En curso (Ronda %d/3)" % GameData.celestial_flight_current_round
+			c_status.text = ("⚔️ Ronda %d/3" if is_sp else "⚔️ Round %d/3") % GameData.celestial_flight_current_round
 			c_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			c_btn.text = "⛺ Continuar Vuelo Celestial (Ronda %d/3)" % GameData.celestial_flight_current_round
+			c_btn.text = ("⛺ Continuar (%d/3)" if is_sp else "⛺ Continue (%d/3)") % GameData.celestial_flight_current_round
 			c_btn.disabled = false
 			_apply_retro_button_style(c_btn, Color(0.20, 0.55, 0.75), Color(0.35, 0.75, 0.95), true)
 		elif is_celestial_done:
 			c_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			c_status.text = "Status: 🏆 COMPLETADO • Desafío Rejugable"
+			c_status.text = "🏆 Completado • 3 Rondas" if is_sp else "🏆 Completed • 3 Rounds"
 			c_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			c_btn.text = "🪽 Rejugar El Vuelo Celestial"
+			c_btn.text = "🪽 Rejugar" if is_sp else "🪽 Replay"
 			c_btn.disabled = false
 			_apply_retro_button_style(c_btn, Color(0.20, 0.55, 0.75), Color(0.35, 0.75, 0.95), true)
 		else:
 			c_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			c_status.text = "Status: 🔓 DISPONIBLE • ¡Desafía las Alturas Celestiales!"
+			c_status.text = "🔓 3 Rondas • 💎 50 + Garra Rápida"
 			c_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			c_btn.text = "🪽 Iniciar El Vuelo Celestial"
+			c_btn.text = "🪽 Iniciar Vuelo ➜" if is_sp else "🪽 Start Flight ➜"
 			c_btn.disabled = false
 			_apply_retro_button_style(c_btn, Color(0.20, 0.55, 0.75), Color(0.35, 0.75, 0.95), true)
 
@@ -4092,15 +4168,15 @@ func _refresh_hoenn_episodes_ui() -> void:
 	var is_es = GameData.is_spanish()
 	
 	if hoenn_episodes_title_lbl:
-		hoenn_episodes_title_lbl.text = "🌊 CAMPAÑA HOENN: EPISODIOS Y GIMNASIOS" if is_es else "🌊 HOENN CAMPAIGN: EPISODES & GYMS"
+		hoenn_episodes_title_lbl.text = "🌊 HOENN • EPISODIOS" if is_es else "🌊 HOENN • EPISODES"
 	if hoenn_episodes_subtitle_lbl:
-		hoenn_episodes_subtitle_lbl.text = "¡Embárcate en los 8 Desafíos de Gimnasio de Hoenn y detén al Team Aqua y Magma!" if is_es else "Embark on the 8 Gym Challenges of Hoenn & thwart the villainous plans of Team Aqua & Magma!"
+		hoenn_episodes_subtitle_lbl.visible = false
 	if hoenn_episodes_btn_close:
-		hoenn_episodes_btn_close.text = "⬅ Volver a Regiones" if is_es else "⬅ Return to Regions"
+		hoenn_episodes_btn_close.text = "⬅ Regiones" if is_es else "⬅ Regions"
 	
 	var wallet_lbl = hoenn_episodes_modal.find_child("HoennWalletBadge", true, false) as Label
 	if wallet_lbl:
-		wallet_lbl.text = ("💰 Oro de Campaña: %d G  |  💎 %d Diamantes" if is_es else "💰 Campaign Gold: %d G  |  💎 %d Diamonds") % [GameData.campaign_gold, GameData.player_diamonds]
+		wallet_lbl.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 		
 	var episode_meta = {
 		201: {
@@ -4202,27 +4278,15 @@ func _refresh_hoenn_episodes_ui() -> void:
 		var meta = episode_meta.get(ep_id, {})
 		
 		lbl_title.text = meta.get("title_es" if is_es else "title_en", "Episode %d" % ep_id)
-		lbl_desc.text = meta.get("desc_es" if is_es else "desc_en", "")
-		var badge_name = meta.get("badge_es" if is_es else "badge_en", "Badge")
+		lbl_desc.visible = false
 		var total_st = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
 		var total_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
-		if is_branching:
-			var route_count = 3 if ep_id == 208 else 2
-			if is_es:
-				lbl_rewards.text = "%d Rutas (%d Combates)  |  Recompensas: 💎 %d Diamantes & 🏅 %s" % [route_count, total_st, total_dia, badge_name]
-			else:
-				lbl_rewards.text = "%d Routes (%d Battles)  |  Rewards: 💎 %d Diamonds & 🏅 %s" % [route_count, total_st, total_dia, badge_name]
-		else:
-			if is_es:
-				lbl_rewards.text = "%d Combates  |  Recompensas: 💎 %d Diamantes & 🏅 %s" % [total_st, total_dia, badge_name]
-			else:
-				lbl_rewards.text = "%d Battles  |  Rewards: 💎 %d Diamonds & 🏅 %s" % [total_st, total_dia, badge_name]
+		lbl_rewards.text = ("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [total_st, total_dia]
 		
 		if not is_unlocked:
 			panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
 			lbl_title.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
-			var prev_txt = meta.get("prev_es" if is_es else "prev_en", "previous episode")
-			lbl_status.text = ("Status: 🔒 Bloqueado (Completa %s)" if is_es else "Status: 🔒 Locked (Complete %s)") % prev_txt
+			lbl_status.text = "🔒 Bloqueado" if is_es else "🔒 Locked"
 			lbl_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
 			btn.text = "🔒 Bloqueado" if is_es else "🔒 Locked"
 			btn.disabled = true
@@ -4231,34 +4295,25 @@ func _refresh_hoenn_episodes_ui() -> void:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 			var total = GameData.get_adventure_total_stages(ep_id)
-			lbl_status.text = ("Status: En Progreso (Combate %d/%d)" if is_es else "Status: In Progress (Battle %d/%d)") % [GameData.adventure_current_stage, total]
+			lbl_status.text = ("⚔️ En curso (%d/%d)" if is_es else "⚔️ In Progress (%d/%d)") % [GameData.adventure_current_stage, total]
 			lbl_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			if is_branching:
-				btn.text = "🗺️ Ver Rutas (En Progreso)" if is_es else "🗺️ View Routes (In Progress)"
-			else:
-				btn.text = "⛺ Continuar Desafío (Campamento)" if is_es else "⛺ Continue Episode (Camp)"
+			btn.text = ("🗺️ Rutas" if is_branching else "⛺ Continuar") if is_es else ("🗺️ Routes" if is_branching else "⛺ Continue")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		elif is_completed:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			lbl_status.text = "Status: 🏅 Conquistado • Rejugable" if is_es else "Status: 🏅 Conquered • Replayable"
+			lbl_status.text = "🏅 Completado" if is_es else "🏅 Completed"
 			lbl_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			if is_branching:
-				btn.text = "🗺️ Ver Rutas (Completadas)" if is_es else "🗺️ View Routes (Cleared)"
-			else:
-				btn.text = "🗺️ Rejugar Episodio" if is_es else "🗺️ Replay Episode"
+			btn.text = ("🗺️ Rutas" if is_branching else "🔄 Rejugar") if is_es else ("🗺️ Routes" if is_branching else "🔄 Replay")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		else:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1, 1, 1))
-			lbl_status.text = "Status: ⚡ Disponible • ¡Listo para desafiar!" if is_es else "Status: ⚡ Available • Ready to challenge!"
+			lbl_status.text = "🔓 Listo" if is_es else "🔓 Ready"
 			lbl_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			if is_branching:
-				btn.text = "🗺️ Explorar Rutas ➜" if is_es else "🗺️ Explore Routes ➜"
-			else:
-				btn.text = "⚔️ Iniciar Episodio ➜" if is_es else "⚔️ Launch Episode ➜"
+			btn.text = ("🗺️ Rutas ➜" if is_branching else "⚔️ Jugar ➜") if is_es else ("🗺️ Routes ➜" if is_branching else "⚔️ Play ➜")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 
@@ -4267,35 +4322,38 @@ func _refresh_hoenn_episodes_ui() -> void:
 		var p_status = hoenn_primal_call_card["status"] as Label
 		var p_btn = hoenn_primal_call_card["btn"] as Button
 		var p_panel = hoenn_primal_call_card["panel"] as PanelContainer
+		_ensure_special_event_preview(p_panel, GameData.PRIMAL_RAYQUAZA_BOSS_ID, Color(0.95, 0.45, 0.20))
+		for c in p_panel.find_children("*", "Label", true, false):
+			if c != p_status and c.text.length() > 75:
+				c.visible = false
 		var has_8_badges = GameData.has_all_hoenn_gym_badges()
 		var is_primal_done = GameData.is_primal_call_completed()
-		
 		if not has_8_badges:
 			p_panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
-			p_status.text = "Status: 🔒 Bloqueado (Requiere completar los 8 episodios de Hoenn [%d/8])" % GameData.get_hoenn_gym_badges_count()
+			p_status.text = ("🔒 Requiere Hoenn (%d/8)" if is_es else "🔒 Requires Hoenn (%d/8)") % GameData.get_hoenn_gym_badges_count()
 			p_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
-			p_btn.text = "🔒 Bloqueado (Completa Hoenn)"
+			p_btn.text = "🔒 Bloqueado" if is_es else "🔒 Locked"
 			p_btn.disabled = true
 			_apply_retro_button_style(p_btn, Color(0.35, 0.25, 0.20), Color(0.45, 0.35, 0.30), false)
 		elif GameData.campaign_submode == "PRIMAL_CALL" and not GameData.primal_call_player_team_state.is_empty():
 			p_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			p_status.text = "Status: ⚔️ En curso (Ronda %d/4)" % GameData.primal_call_current_round
+			p_status.text = ("⚔️ Ronda %d/4" if is_es else "⚔️ Round %d/4") % GameData.primal_call_current_round
 			p_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			p_btn.text = "⛺ Continuar Llamado Primigenio (Ronda %d/4)" % GameData.primal_call_current_round
+			p_btn.text = ("⛺ Continuar (%d/4)" if is_es else "⛺ Continue (%d/4)") % GameData.primal_call_current_round
 			p_btn.disabled = false
 			_apply_retro_button_style(p_btn, Color(0.75, 0.35, 0.15), Color(0.95, 0.50, 0.25), true)
 		elif is_primal_done:
 			p_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			p_status.text = "Status: 🏆 COMPLETADO • Desafío Rejugable"
+			p_status.text = "🏆 Completado • 4 Rondas" if is_es else "🏆 Completed • 4 Rounds"
 			p_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			p_btn.text = "🌋 Rejugar El Llamado Primigenio"
+			p_btn.text = "🌋 Rejugar" if is_es else "🌋 Replay"
 			p_btn.disabled = false
 			_apply_retro_button_style(p_btn, Color(0.75, 0.35, 0.15), Color(0.95, 0.50, 0.25), true)
 		else:
 			p_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			p_status.text = "Status: 🔓 DISPONIBLE • ¡Despierta a los Titanes!"
+			p_status.text = "🔓 4 Rondas • 💎 60 + Lentes"
 			p_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			p_btn.text = "🌋 Iniciar El Llamado Primigenio"
+			p_btn.text = "🌋 Iniciar Evento ➜" if is_es else "🌋 Start Event ➜"
 			p_btn.disabled = false
 			_apply_retro_button_style(p_btn, Color(0.75, 0.35, 0.15), Color(0.95, 0.50, 0.25), true)
 
@@ -4775,15 +4833,15 @@ func _refresh_sinnoh_episodes_ui() -> void:
 	var is_es = GameData.is_spanish()
 	
 	if sinnoh_episodes_title_lbl:
-		sinnoh_episodes_title_lbl.text = "❄️ CAMPAÑA SINNOH: EPISODIOS Y GIMNASIOS" if is_es else "❄️ SINNOH CAMPAIGN: EPISODES & GYMS"
+		sinnoh_episodes_title_lbl.text = "❄️ SINNOH • EPISODIOS" if is_es else "❄️ SINNOH • EPISODES"
 	if sinnoh_episodes_subtitle_lbl:
-		sinnoh_episodes_subtitle_lbl.text = "¡Conquista los 8 Gimnasios de Sinnoh, detén al Equipo Galaxia y desafía el espacio-tiempo!" if is_es else "Conquer the 8 Sinnoh Gyms, thwart Team Galactic & uncover space-time legends!"
+		sinnoh_episodes_subtitle_lbl.visible = false
 	if sinnoh_episodes_btn_close:
-		sinnoh_episodes_btn_close.text = "⬅ Volver a Regiones" if is_es else "⬅ Return to Regions"
+		sinnoh_episodes_btn_close.text = "⬅ Regiones" if is_es else "⬅ Regions"
 	
 	var wallet_lbl = sinnoh_episodes_modal.find_child("SinnohWalletBadge", true, false) as Label
 	if wallet_lbl:
-		wallet_lbl.text = ("💰 Oro de Campaña: %d G  |  💎 %d Diamantes" if is_es else "💰 Campaign Gold: %d G  |  💎 %d Diamonds") % [GameData.campaign_gold, GameData.player_diamonds]
+		wallet_lbl.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
 		
 	var episode_meta = {
 		301: {
@@ -4886,16 +4944,11 @@ func _refresh_sinnoh_episodes_ui() -> void:
 		var is_branching: bool = card["is_branching"]
 		
 		lbl_title.text = meta.get("title_es" if is_es else "title_en", "Episode %d" % ep_id)
-		lbl_desc.text = meta.get("desc_es" if is_es else "desc_en", "")
+		lbl_desc.visible = false
 		
-		var b_name = meta.get("badge_es" if is_es else "badge_en", "Badge")
 		var tot_combates = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
 		var tot_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
-		lbl_rewards.text = ("%s  |  Recompensas: 💎 %d Diamantes & 🏅 %s" if is_es else "%s  |  Rewards: 💎 %d Diamonds & 🏅 %s") % [
-			_fmt_combates.call(tot_combates),
-			tot_dia,
-			b_name
-		]
+		lbl_rewards.text = ("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [tot_combates, tot_dia]
 		
 		var is_unlocked = GameData.is_adventure_episode_unlocked(ep_id)
 		var is_completed = GameData.is_adventure_episode_completed(ep_id)
@@ -4904,8 +4957,7 @@ func _refresh_sinnoh_episodes_ui() -> void:
 		if not is_unlocked:
 			panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
 			lbl_title.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
-			var prev_ep_str = meta.get("prev_es" if is_es else "prev_en", "the previous episode")
-			lbl_status.text = ("Status: 🔒 Bloqueado (Completa %s)" if is_es else "Status: 🔒 Locked (Clear %s first)") % prev_ep_str
+			lbl_status.text = "🔒 Bloqueado" if is_es else "🔒 Locked"
 			lbl_status.add_theme_color_override("font_color", Color(0.9, 0.5, 0.4))
 			btn.text = "🔒 Bloqueado" if is_es else "🔒 Locked"
 			btn.disabled = true
@@ -4913,45 +4965,26 @@ func _refresh_sinnoh_episodes_ui() -> void:
 		elif is_in_progress:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			if is_branching:
-				var cur_r = GameData.get_adventure_selected_route(ep_id)
-				var r_info = GameData.get_adventure_route_info(ep_id, cur_r)
-				var total = GameData.get_adventure_total_stages(ep_id)
-				lbl_status.text = ("Status: En Progreso (%s • Combate %d/%d)" if is_es else "Status: In Progress (%s • Battle %d/%d)") % [
-					str(r_info.get("name_es" if is_es else "name", "Route")),
-					GameData.adventure_current_stage,
-					total
-				]
-			else:
-				var total = GameData.get_adventure_total_stages(ep_id)
-				lbl_status.text = ("Status: En Progreso (Combate %d/%d)" if is_es else "Status: In Progress (Battle %d/%d)") % [
-					GameData.adventure_current_stage,
-					total
-				]
+			var total = GameData.get_adventure_total_stages(ep_id)
+			lbl_status.text = ("⚔️ En curso (%d/%d)" if is_es else "⚔️ In Progress (%d/%d)") % [GameData.adventure_current_stage, total]
 			lbl_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			btn.text = "⚔️ Continuar Aventura ➜" if is_es else "⚔️ Resume Journey ➜"
+			btn.text = ("🗺️ Rutas" if is_branching else "⛺ Continuar") if is_es else ("🗺️ Routes" if is_branching else "⛺ Continue")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		elif is_completed:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			lbl_status.text = ("Status: 🏅 ¡Conquistado! • Medalla %s Obtenida" if is_es else "Status: 🏅 Conquered! • %s Earned") % b_name
+			lbl_status.text = "🏅 Completado" if is_es else "🏅 Completed"
 			lbl_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-			if is_branching:
-				btn.text = "🗺️ Ver / Rejugar Rutas" if is_es else "🗺️ View / Replay Routes"
-			else:
-				btn.text = "🏆 Rejugar Episodio" if is_es else "🏆 Replay Episode"
+			btn.text = ("🗺️ Rutas" if is_branching else "🔄 Rejugar") if is_es else ("🗺️ Routes" if is_branching else "🔄 Replay")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 		else:
 			panel.modulate = Color(1, 1, 1, 1)
 			lbl_title.add_theme_color_override("font_color", Color(1, 1, 1))
-			lbl_status.text = "Status: ⚡ Disponible • ¡Listo para desafiar!" if is_es else "Status: ⚡ Available • Ready to challenge!"
+			lbl_status.text = "🔓 Listo" if is_es else "🔓 Ready"
 			lbl_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
-			if is_branching:
-				btn.text = "🗺️ Elegir Ruta ➜" if is_es else "🗺️ Select Route ➜"
-			else:
-				btn.text = "⚔️ Comenzar Desafío ➜" if is_es else "⚔️ Start Challenge ➜"
+			btn.text = ("🗺️ Rutas ➜" if is_branching else "⚔️ Jugar ➜") if is_es else ("🗺️ Routes ➜" if is_branching else "⚔️ Play ➜")
 			btn.disabled = false
 			_apply_retro_button_style(btn, Color(0.19, 0.59, 0.58), Color(0.30, 0.85, 0.80), true)
 
@@ -8515,7 +8548,7 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 		p_box.add_child(p_title)
 		
 		var p_desc = Label.new()
-		p_desc.text = full_inst.passive_description
+		p_desc.text = GameData.get_localized_passive_desc(full_inst.passive_name, full_inst.passive_desc)
 		p_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		p_desc.add_theme_font_size_override("font_size", 10)
 		p_desc.add_theme_color_override("font_color", Color("#E1BEE7"))
@@ -14451,7 +14484,7 @@ func show_collection_card(index: int) -> void:
 			
 		# Pasiva
 		var pas_name = str(card.get("passive_name", "")).strip_edges()
-		var pas_desc = str(card.get("passive_desc", "")).strip_edges()
+		var pas_desc = GameData.get_localized_passive_desc(pas_name, str(card.get("passive_desc", "")).strip_edges())
 		if pas_name != "":
 			passive_panel.visible = true
 			passive_title.text = "✨ Passive: %s" % pas_name
@@ -16563,9 +16596,143 @@ func _update_profile_badges_ui() -> void:
 					icon_rect.tooltip_text = str(b.get("name_es" if is_es else "name", "Badge"))
 					icons_row.add_child(icon_rect)
 
+const CAMPAIGN_EPISODE_ACE_IDS: Dictionary = {
+	1: 99, 2: 129, 3: 26, 4: 48, 5: 115, 6: 68, 7: 62, 8: 117,
+	101: 18, 102: 132, 103: 246, 104: 98, 105: 65, 106: 100, 107: 230, 108: 125,
+	201: 304, 202: 301, 203: 315, 204: 329, 205: 294, 206: 339, 207: 343, 208: 355,
+	301: 413, 302: 412, 303: 452, 304: 424, 305: 434, 306: 416, 307: 464, 308: 138
+}
+
+var _campaign_preview_tex_cache: Dictionary = {}
+
+func _get_campaign_preview_texture(res_path: String) -> Texture2D:
+	if res_path.is_empty():
+		return null
+	if _campaign_preview_tex_cache.has(res_path):
+		return _campaign_preview_tex_cache[res_path]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		tex = load(res_path) as Texture2D
+	_campaign_preview_tex_cache[res_path] = tex
+	return tex
+
+func _style_campaign_card_panel(card_panel: Control, accent_color: Color) -> void:
+	if not (card_panel is PanelContainer):
+		return
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.11, 0.17, 0.94)
+	sb.border_color = Color(accent_color.r, accent_color.g, accent_color.b, 0.72)
+	sb.set_border_width_all(1)
+	sb.border_width_left = 3
+	sb.set_corner_radius_all(10)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	sb.shadow_size = 6
+	card_panel.add_theme_stylebox_override("panel", sb)
+
+func _ensure_campaign_preview_banner(card_panel: Control, tex: Texture2D, accent_color: Color, height: float = 76.0, cover: bool = true) -> void:
+	if not card_panel:
+		return
+	_style_campaign_card_panel(card_panel, accent_color)
+	var vbox: VBoxContainer = null
+	for child in card_panel.find_children("*", "VBoxContainer", true, false):
+		if child is VBoxContainer and not (child.name in ["ModesVBox", "RegionsVBox", "EpisodesVBox"]):
+			vbox = child
+			break
+	if not vbox:
+		return
+	vbox.add_theme_constant_override("separation", 5)
+	var banner = vbox.get_node_or_null("CampaignPreviewBanner") as PanelContainer
+	if not banner:
+		banner = PanelContainer.new()
+		banner.name = "CampaignPreviewBanner"
+		banner.custom_minimum_size = Vector2(0, height)
+		banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		banner.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+		var b_sb = StyleBoxFlat.new()
+		b_sb.bg_color = Color(0.04, 0.07, 0.12, 1.0)
+		b_sb.border_color = Color(accent_color.r, accent_color.g, accent_color.b, 0.55)
+		b_sb.set_border_width_all(1)
+		b_sb.set_corner_radius_all(8)
+		banner.add_theme_stylebox_override("panel", b_sb)
+		
+		var img = TextureRect.new()
+		img.name = "PreviewImg"
+		img.set_anchors_preset(Control.PRESET_FULL_RECT)
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if cover else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		banner.add_child(img)
+		
+		var shade = ColorRect.new()
+		shade.name = "PreviewShade"
+		shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		shade.color = Color(0.03, 0.05, 0.10, 0.22)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		banner.add_child(shade)
+		
+		vbox.add_child(banner)
+		vbox.move_child(banner, 0)
+	var img_node = banner.get_node_or_null("PreviewImg") as TextureRect
+	if img_node and tex:
+		img_node.texture = tex
+
+func _ensure_special_event_preview(card_panel: Control, boss_pkmn_id: int, accent_color: Color) -> void:
+	if not card_panel:
+		return
+	_style_campaign_card_panel(card_panel, accent_color)
+	var vbox: VBoxContainer = null
+	for child in card_panel.find_children("*", "VBoxContainer", true, false):
+		if child is VBoxContainer and not (child.name in ["ModesVBox", "RegionsVBox", "EpisodesVBox"]):
+			vbox = child
+			break
+	if not vbox:
+		return
+	vbox.add_theme_constant_override("separation", 4)
+	var row = vbox.get_node_or_null("EventPreviewRow") as HBoxContainer
+	if not row:
+		row = HBoxContainer.new()
+		row.name = "EventPreviewRow"
+		row.add_theme_constant_override("separation", 8)
+		row.alignment = BoxContainer.ALIGNMENT_BEGIN
+		var frame = PanelContainer.new()
+		frame.name = "BossFrame"
+		frame.custom_minimum_size = Vector2(54, 54)
+		var f_sb = StyleBoxFlat.new()
+		f_sb.bg_color = Color(0.05, 0.08, 0.14, 0.95)
+		f_sb.border_color = Color(accent_color.r, accent_color.g, accent_color.b, 0.85)
+		f_sb.set_border_width_all(1)
+		f_sb.set_corner_radius_all(8)
+		frame.add_theme_stylebox_override("panel", f_sb)
+		var boss_img = TextureRect.new()
+		boss_img.name = "BossThumb"
+		boss_img.custom_minimum_size = Vector2(48, 48)
+		boss_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		boss_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		frame.add_child(boss_img)
+		row.add_child(frame)
+		var tag_lbl = Label.new()
+		tag_lbl.name = "BossTag"
+		tag_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tag_lbl.add_theme_font_size_override("font_size", 11)
+		tag_lbl.add_theme_color_override("font_color", Color(0.95, 0.88, 0.65))
+		row.add_child(tag_lbl)
+		vbox.add_child(row)
+		if vbox.get_child_count() > 1:
+			vbox.move_child(row, 1)
+	var cat = GameData.pokemon_catalog.get(boss_pkmn_id, {})
+	var tex = GameData.get_pokemon_texture(str(cat.get("texture_path", "")))
+	var thumb = row.find_child("BossThumb", true, false) as TextureRect
+	if thumb and tex:
+		thumb.texture = tex
+	var tag = row.get_node_or_null("BossTag") as Label
+	if tag:
+		tag.text = "👑 Boss: %s" % str(cat.get("name", "Boss"))
+
 func _ensure_episode_card_badge_icon(card_panel: Control, ep_id: int) -> void:
 	if not card_panel:
 		return
+	var accent = Color(0.30, 0.85, 0.60) if ep_id < 100 else (Color(0.95, 0.72, 0.30) if ep_id < 200 else (Color(0.30, 0.75, 1.0) if ep_id < 300 else Color(0.60, 0.82, 1.0)))
+	_style_campaign_card_panel(card_panel, accent)
 	var badge_info = GameData.get_badge_info_for_episode(ep_id)
 	if badge_info.is_empty() or not badge_info.get("texture"):
 		return
@@ -16577,6 +16744,11 @@ func _ensure_episode_card_badge_icon(card_panel: Control, ep_id: int) -> void:
 			break
 	if not vbox:
 		return
+	vbox.add_theme_constant_override("separation", 4)
+	# Ocultar descripciones largas para desaturar las tarjetas de episodio
+	for child in vbox.get_children():
+		if child is Label and child.name.ends_with("Desc"):
+			child.visible = false
 		
 	var is_es = GameData.is_spanish()
 	var b_name = str(badge_info.get("name_es" if is_es else "name", "Badge"))
@@ -16592,9 +16764,27 @@ func _ensure_episode_card_badge_icon(card_panel: Control, ep_id: int) -> void:
 		if vbox.get_child_count() > 1:
 			vbox.move_child(badge_row, 1)
 			
+		# Mini preview del Pokémon insignia del Líder de Gimnasio
+		var ace_frame = PanelContainer.new()
+		ace_frame.name = "AcePreviewFrame"
+		ace_frame.custom_minimum_size = Vector2(46, 46)
+		var af_sb = StyleBoxFlat.new()
+		af_sb.bg_color = Color(0.05, 0.08, 0.14, 0.95)
+		af_sb.border_color = Color(accent.r, accent.g, accent.b, 0.70)
+		af_sb.set_border_width_all(1)
+		af_sb.set_corner_radius_all(8)
+		ace_frame.add_theme_stylebox_override("panel", af_sb)
+		var ace_rect = TextureRect.new()
+		ace_rect.name = "AceIcon"
+		ace_rect.custom_minimum_size = Vector2(42, 42)
+		ace_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ace_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ace_frame.add_child(ace_rect)
+		badge_row.add_child(ace_frame)
+			
 		var icon_rect = TextureRect.new()
 		icon_rect.name = "BadgeIcon"
-		icon_rect.custom_minimum_size = Vector2(30, 30)
+		icon_rect.custom_minimum_size = Vector2(26, 26)
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon_rect.texture = badge_info["texture"]
@@ -16607,23 +16797,31 @@ func _ensure_episode_card_badge_icon(card_panel: Control, ep_id: int) -> void:
 		badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		badge_row.add_child(badge_lbl)
 		
+	var ace_node = badge_row.find_child("AceIcon", true, false) as TextureRect
+	if ace_node:
+		var ace_id = int(CAMPAIGN_EPISODE_ACE_IDS.get(ep_id, -1))
+		if ace_id != -1 and GameData.pokemon_catalog.has(ace_id):
+			var ace_tex = GameData.get_pokemon_texture(str(GameData.pokemon_catalog[ace_id].get("texture_path", "")))
+			if ace_tex:
+				ace_node.texture = ace_tex
+		
 	var icon_node = badge_row.get_node_or_null("BadgeIcon") as TextureRect
 	var lbl_node = badge_row.get_node_or_null("BadgeLbl") as Label
 	if icon_node:
 		icon_node.texture = badge_info["texture"]
 		if is_cleared:
 			icon_node.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			icon_node.tooltip_text = ("🏆 %s (¡Conseguida!)" if is_es else "🏆 %s (Earned!)") % b_name
+			icon_node.tooltip_text = ("🏆 %s" if is_es else "🏆 %s") % b_name
 		else:
 			icon_node.modulate = Color(1.0, 1.0, 1.0, 0.75)
-			icon_node.tooltip_text = ("🎖️ %s (Recompensa de Líder)" if is_es else "🎖️ %s (Gym Leader Reward)") % b_name
+			icon_node.tooltip_text = ("🎖️ %s" if is_es else "🎖️ %s") % b_name
 			
 	if lbl_node:
 		if is_cleared:
-			lbl_node.text = ("🏆 Medalla de Gimnasio: %s (¡Conseguida!)" if is_es else "🏆 Gym Badge: %s (Earned!)") % b_name
+			lbl_node.text = "🏆 %s" % b_name
 			lbl_node.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 		else:
-			lbl_node.text = ("🎖️ Medalla de Gimnasio: %s" if is_es else "🎖️ Gym Badge: %s") % b_name
+			lbl_node.text = "🎖️ %s" % b_name
 			lbl_node.add_theme_color_override("font_color", Color(0.4, 0.85, 1.0))
 
 func _open_showcase_picker_modal() -> void:

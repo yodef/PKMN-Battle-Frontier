@@ -32,6 +32,7 @@ var global_combat_history: Array[String] = []
 var is_battle_over: bool = false
 var is_victory: bool = false
 var sandstorm_turns: int = 0
+var hail_turns: int = 0
 var grassy_terrain_turns: int = 0
 var trick_room_turns: int = 0
 var pending_opponent_actions: Array[Dictionary] = []
@@ -66,7 +67,10 @@ func register_boss_damage(dmg: int) -> void:
 	if diff > 0:
 		GameData.player_diamonds += diff
 		GameData.save_profile()
-		log_action("💎 [b]Crystal Onix[/b] dropped [color=yellow]+%d Diamonds[/color]! (Total Mined: %d DMG | 💎 %d/50)" % [diff, boss_damage_taken_total, new_d])
+		log_action(GameData.tr_text(
+			"💎 [color=yellow]+%d Diamonds[/color] (%d DMG | %d/50)",
+			"💎 [color=yellow]+%d Diamantes[/color] (%d DMG | %d/50)"
+		) % [diff, boss_damage_taken_total, new_d], "PLAYER")
 
 func is_crystal_onix_boss_battle() -> bool:
 	var act_e = get_active_enemy()
@@ -965,7 +969,7 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 		p_desc.bbcode_enabled = true
 		p_desc.fit_content = true
 		p_desc.add_theme_font_size_override("normal_font_size", 11)
-		p_desc.text = "[color=#E1BEE7]%s[/color]" % pkmn.passive_desc
+		p_desc.text = "[color=#E1BEE7]%s[/color]" % GameData.get_localized_passive_desc(pkmn.passive_name, pkmn.passive_desc)
 		pas_vbox.add_child(p_desc)
 
 	# Evolution Chain Display (Cadena Evolutiva)
@@ -1359,23 +1363,49 @@ func get_active_enemy():
 		return enemy_team[0]
 	return enemy_team[active_enemy_idx]
 
-# Calcula la velocidad efectiva considerando pasivas de campo (como String Shot de Weedle y Clorofila / Nado Rápido)
+func _is_air_lock_active() -> bool:
+	var ap = get_active_player()
+	var ae = get_active_enemy()
+	if ap and ap.current_hp > 0 and ap.has_passive and ap.passive_name == "Air Lock":
+		return true
+	if ae and ae.current_hp > 0 and ae.has_passive and ae.passive_name == "Air Lock":
+		return true
+	return false
+
+# Calcula la velocidad efectiva considerando pasivas de campo y velocidad
 func get_pokemon_effective_speed(pkmn, opponent) -> int:
 	if pkmn == null:
 		return 1
 	var spd = pkmn.get_effective_speed()
-	if opponent and opponent.has_passive and opponent.passive_name == "String Shot":
-		spd = max(1, spd - 1)
-	if pkmn and pkmn.has_passive and pkmn.passive_name in ["Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush"]:
-		if sandstorm_turns > 0 or grassy_terrain_turns > 0:
-			spd += 3
-	if pkmn and bool(pkmn.get("celestial_enraged")) :
-		spd += 3
-	return spd
+	var is_clear_body = (pkmn.has_passive and pkmn.passive_name == "Clear Body")
+	if is_clear_body and pkmn.temp_speed_mod < 0:
+		spd -= pkmn.temp_speed_mod
+	if opponent and opponent.has_passive and opponent.passive_name == "String Shot" and not is_clear_body:
+		spd = max(1, spd - 8)
+	if pkmn.has_passive:
+		var pn = pkmn.passive_name
+		var weather_active = (sandstorm_turns > 0 or hail_turns > 0 or grassy_terrain_turns > 0) and not _is_air_lock_active()
+		if pn in ["Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush"] and weather_active:
+			spd += 12
+		elif pn == "Speed Boost":
+			spd += int(pkmn.get("speed_boost_stacks")) * 5
+		elif pn == "Prankster":
+			spd += 10
+		elif pn == "Run Away":
+			spd += 6
+		elif pn == "Slow Start" and round_number <= 2:
+			spd = max(1, spd - 10)
+	if bool(pkmn.get("celestial_enraged")):
+		spd += 10
+	return max(1, spd)
 
 func _cleanse_pokemon_status(pkmn) -> void:
 	if not pkmn:
 		return
+	pkmn.set("speed_boost_stacks", 0)
+	pkmn.set("color_change_guard", false)
+	pkmn.set("intimidate_pct_debuff", 0.0)
+	var pk_side = "PLAYER" if (pkmn == get_active_player() or player_team.has(pkmn)) else "ENEMY"
 	if pkmn.has_passive and pkmn.passive_name == "Natural Cure":
 		var had_status = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0 or pkmn.is_confused or pkmn.is_seeded_turns > 0)
 		pkmn.burn_turns = 0
@@ -1394,19 +1424,51 @@ func _cleanse_pokemon_status(pkmn) -> void:
 		pkmn.foe_damage_debuff = 0
 		pkmn.foe_damage_debuff_turns = 0
 		if had_status:
-			var pk_side = "PLAYER" if (pkmn == get_active_player() or player_team.has(pkmn)) else "ENEMY"
-			log_action("✨ [b]%s[/b]'s [color=green]Natural Cure[/color] cleansed all status ailments upon switching!" % pkmn.name, pk_side)
+			log_action("✨ [b]%s[/b]: [color=green]Natural Cure[/color]" % pkmn.name, pk_side)
+	if pkmn.has_passive and pkmn.passive_name == "Regenerator" and pkmn.current_hp > 0 and pkmn.current_hp < pkmn.max_hp:
+		var reg_heal = max(6, int(round(float(pkmn.max_hp) * 0.25)))
+		var act_reg = min(reg_heal, pkmn.max_hp - pkmn.current_hp)
+		pkmn.current_hp += act_reg
+		if act_reg > 0:
+			log_action("💚 [b]%s[/b]: [color=green]Regenerator +%d HP[/color]" % [pkmn.name, act_reg], pk_side)
 
 func _trigger_entry_passives(entrant, opponent, is_player: bool) -> void:
 	if not entrant or not opponent:
 		return
+	var my_side = "PLAYER" if is_player else "ENEMY"
+	var my_visual = player_card_img if is_player else enemy_card_img
 	var opp_visual = enemy_card_img if is_player else player_card_img
-	if entrant.has_passive and entrant.passive_name == "Intimidate":
-		opponent.foe_damage_debuff = max(opponent.foe_damage_debuff, 2)
-		opponent.foe_damage_debuff_turns = 1
-		log_action("✨ [b]%s[/b]'s [color=orange]Intimidate[/color] cut %s's attack (-2 DMG on next attack)!" % [entrant.name, opponent.name], "PLAYER" if is_player else "ENEMY")
-		if opp_visual:
-			spawn_floating_combat_text(opp_visual, "Intimidated (-2 DMG)", Color("#f97316"))
+	if not entrant.has_passive:
+		return
+	var pn = entrant.passive_name
+	if pn == "Intimidate":
+		if opponent.has_passive and opponent.passive_name in ["Clear Body", "Hyper Cutter", "Oblivious"]:
+			log_action("🛡️ [b]%s[/b]: %s (%s)" % [opponent.name, GameData.tr_text("Immune", "Inmune"), opponent.passive_name], "ENEMY" if is_player else "PLAYER")
+		else:
+			opponent.set("intimidate_pct_debuff", 0.25)
+			opponent.foe_damage_debuff_turns = max(opponent.foe_damage_debuff_turns, 2)
+			log_action("✨ [b]%s[/b]: [color=orange]Intimidate[/color] (%s -25%% DMG)" % [entrant.name, opponent.name], my_side)
+			if opp_visual:
+				spawn_floating_combat_text(opp_visual, "-25% DMG", Color("#f97316"))
+	elif pn == "Sand Stream":
+		if not _is_air_lock_active():
+			sandstorm_turns = 4
+			log_action("🌪️ [b]%s[/b]: [color=yellow]Sand Stream (4 rd)[/color]" % entrant.name, "GLOBAL")
+	elif pn == "Snow Warning":
+		if not _is_air_lock_active():
+			hail_turns = 4
+			log_action("❄️ [b]%s[/b]: [color=cyan]Snow Warning (4 rd)[/color]" % entrant.name, "GLOBAL")
+	elif pn == "Air Lock":
+		sandstorm_turns = 0
+		hail_turns = 0
+		grassy_terrain_turns = 0
+		log_action("🌬️ [b]%s[/b]: [color=cyan]Air Lock[/color]" % entrant.name, "GLOBAL")
+	elif pn == "Run Away":
+		if entrant.current_energy < entrant.max_energy:
+			entrant.current_energy = min(entrant.max_energy, entrant.current_energy + 1)
+			log_action("💨 [b]%s[/b]: [color=cyan]Run Away (+1⚡)[/color]" % entrant.name, my_side)
+			if my_visual:
+				spawn_floating_combat_number(my_visual, 1, false, false, true)
 
 func get_benched_player_indices() -> Array[int]:
 	var indices: Array[int] = []
@@ -1461,6 +1523,7 @@ func start_new_game() -> void:
 	last_enemy_switch_round = -1
 	defeated_rewards_summary.clear()
 	sandstorm_turns = 0
+	hail_turns = 0
 	grassy_terrain_turns = 0
 	trick_room_turns = 0
 	pending_opponent_actions.clear()
@@ -1803,9 +1866,9 @@ func start_new_game() -> void:
 	var p_tname = get_player_trainer_name()
 	var e_tname = get_enemy_trainer_name()
 	if GameData.is_spanish():
-		log_action("[b]%s![/b]\n[b]%s[/b] envía a [b]%s[/b] al combate.\n[b]%s[/b] envía a [b]%s[/b]." % [mode_str, p_tname, active_p.name, e_tname, active_e.name], "GLOBAL")
+		log_action("[b]%s[/b] • %s vs %s" % [mode_str, active_p.name, active_e.name], "GLOBAL")
 	else:
-		log_action("[b]%s![/b]\n[b]%s[/b] sends out [b]%s[/b] into battle.\n[b]%s[/b] sends out [b]%s[/b]." % [mode_str, p_tname, active_p.name, e_tname, active_e.name], "GLOBAL")
+		log_action("[b]%s[/b] • %s vs %s" % [mode_str, active_p.name, active_e.name], "GLOBAL")
 	if GameData.is_campaign_mode and GameData.campaign_submode == "ADVENTURE":
 		var stage_info = GameData.get_adventure_stage_info(GameData.adventure_current_episode, GameData.adventure_current_stage)
 		var is_es = (GameData.settings_language == "es")
@@ -1820,22 +1883,24 @@ func start_new_game() -> void:
 		var trainer_name = str(match_info.get("trainer_name_es" if is_es else "trainer_name", match_info.get("trainer_name", "Alto Mando")))
 		if intro_dialogue != "":
 			log_action("💬 [b]%s[/b]: \"%s\"" % [trainer_name, intro_dialogue], "GLOBAL")
+	if active_p.has_passive and active_p.passive_name == "String Shot":
+		log_action("✨ [b]%s[/b]: [color=cyan]String Shot[/color] (-8 SPD)" % active_p.name, "PLAYER")
 	if active_e.has_passive and active_e.passive_name == "String Shot":
-		log_action("✨ Weedle's [color=cyan]String Shot[/color] passively reduces foe's Speed by 1.", "ENEMY")
+		log_action("✨ [b]%s[/b]: [color=cyan]String Shot[/color] (-8 SPD)" % active_e.name, "ENEMY")
 	_trigger_entry_passives(active_p, active_e, true)
 	_trigger_entry_passives(active_e, active_p, false)
 	
 	if GameData.is_campaign_mode and GameData.campaign_submode == "ADVENTURE":
 		var cur_ep = GameData.adventure_current_episode
 		if cur_ep == 305:
-			log_action("🌫️ [color=purple]EERIE MIST: A spooky spectral fog engulfs Hearthome Gym! Ghost & Dark moves deal +2 DMG![/color]", "GLOBAL")
+			log_action("🌫️ [color=purple]" + GameData.tr_text("Eerie Mist: Ghost & Dark +2 DMG", "Niebla Espectral: Fantasma y Siniestro +2 DMG") + "[/color]", "GLOBAL")
 		elif cur_ep == 307:
-			log_action("❄️ [color=cyan]HAIL BLIZZARD: A fierce polar blizzard sweeps Snowpoint Gym! Ice & Water moves deal +2 DMG![/color]", "GLOBAL")
+			log_action("❄️ [color=cyan]" + GameData.tr_text("Hail Blizzard: Ice & Water +2 DMG", "Ventisca Polar: Hielo y Agua +2 DMG") + "[/color]", "GLOBAL")
 		elif cur_ep == 308:
 			var cur_r = GameData.get_adventure_selected_route(308)
 			if cur_r == "spear_pillar":
 				trick_room_turns = 99
-				log_action("🌀 [color=purple]SPACE-TIME DISTORTION! Dialga's presence warps time and space into a permanent Trick Room! Slower Pokémon act first![/color]", "GLOBAL")
+				log_action("🌀 [color=purple]" + GameData.tr_text("Space-Time Distortion: Permanent Trick Room!", "¡Distorsión Espaciotemporal: Espacio Raro!") + "[/color]", "GLOBAL")
 	
 	if GameData.is_campaign_mode and not GameData.is_tutorial_mode:
 		GameData.record_campaign_battle_participation()
@@ -1850,10 +1915,16 @@ func start_new_game() -> void:
 func get_effective_move_cost(move, attacker = null, defender = null) -> int:
 	if not move:
 		return 1
+	var cost = move.cost
 	if move.name == "Quick Attack" and attacker and defender:
 		if get_pokemon_effective_speed(attacker, defender) > get_pokemon_effective_speed(defender, attacker):
-			return max(1, move.cost - 1)
-	return move.cost
+			cost = max(1, cost - 1)
+	if defender and defender.current_hp > 0 and defender.has_passive and defender.passive_name == "Pressure" and cost > 0:
+		if attacker:
+			cost = min(attacker.max_energy, cost + 1)
+		else:
+			cost += 1
+	return cost
 
 func _get_boost_dmg_type_bonus(move, defender) -> int:
 	if not move or not defender or move.effect_type != "BOOST_DMG_TYPE":
@@ -1934,24 +2005,23 @@ func start_new_round() -> void:
 	var e_quick_claw = (e != null and e.held_item == "quick_claw" and randf() < 0.25)
 	
 	var initiative_msg = ""
+	var is_sp = GameData.is_spanish()
 	var p_is_faster = (p_spd < e_spd) if (trick_room_turns > 0) else (p_spd > e_spd)
 	var e_is_faster = (e_spd < p_spd) if (trick_room_turns > 0) else (e_spd > p_spd)
-	var tr_tag = " [color=purple]🌀 TRICK ROOM ACTIVE (%d rds left)![/color]" % trick_room_turns if trick_room_turns > 0 else ""
+	var tr_tag = (" [color=purple]🌀 TR(%d)[/color]" % trick_room_turns) if trick_room_turns > 0 else ""
 	
 	if p_quick_claw and not e_quick_claw:
 		round_order = ["PLAYER", "ENEMY"]
-		initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\n⚡ [b]%s[/b]'s [color=gold]Quick Claw[/color] activated! It strikes first! 🐾" % [round_number, tr_tag, p.name]
+		initiative_msg = ("⚡ [b]%s[/b] " + ("¡Garra Rápida! Ataca primero" if is_sp else "Quick Claw! Acts first") + "%s") % [p.name, tr_tag]
 	elif e_quick_claw and not p_quick_claw:
 		round_order = ["ENEMY", "PLAYER"]
-		initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\n⚡ Rival [b]%s[/b]'s [color=gold]Quick Claw[/color] activated! It strikes first! 🐾" % [round_number, tr_tag, e.name]
+		initiative_msg = ("⚡ Rival [b]%s[/b] " + ("¡Garra Rápida! Ataca primero" if is_sp else "Quick Claw! Acts first") + "%s") % [e.name, tr_tag]
 	elif p_is_faster:
 		round_order = ["PLAYER", "ENEMY"]
-		var reason = "is slower and acts first via Trick Room" if trick_room_turns > 0 else "is faster and takes the first turn"
-		initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\n[b]%s[/b] (SPD %d vs %d) %s." % [round_number, tr_tag, p.name, p_spd, e_spd, reason]
+		initiative_msg = ("[b]%s[/b] (VEL %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [p.name, p_spd, e_spd, tr_tag]
 	elif e_is_faster:
 		round_order = ["ENEMY", "PLAYER"]
-		var reason = "is slower and acts first via Trick Room" if trick_room_turns > 0 else "is faster and takes the first turn"
-		initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\nRival [b]%s[/b] (SPD %d vs %d) %s." % [round_number, tr_tag, e.name, e_spd, p_spd, reason]
+		initiative_msg = ("Rival [b]%s[/b] (VEL %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [e.name, e_spd, p_spd, tr_tag]
 	else:
 		var coin = randf() < 0.5
 		if GameData.is_online_pvp:
@@ -1961,10 +2031,10 @@ func start_new_round() -> void:
 			coin = true
 		if coin:
 			round_order = ["PLAYER", "ENEMY"]
-			initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\nSpeed Tie (SPD %d vs %d)! 🪙 [color=yellow]Coin Toss:[/color] [b]%s[/b] wins the tiebreaker and takes the first turn." % [round_number, tr_tag, p_spd, e_spd, p.name]
+			initiative_msg = ("🪙 " + ("Empate (%d): [b]%s[/b] va primero" if is_sp else "Tie (%d): [b]%s[/b] goes first") + "%s") % [p_spd, p.name, tr_tag]
 		else:
 			round_order = ["ENEMY", "PLAYER"]
-			initiative_msg = "[b]━━━ ROUND %d ━━━[/b]%s\nSpeed Tie (SPD %d vs %d)! 🪙 [color=yellow]Coin Toss:[/color] [b]%s's %s[/b] wins the tiebreaker and takes the first turn." % [round_number, tr_tag, p_spd, e_spd, get_enemy_trainer_name(), e.name]
+			initiative_msg = ("🪙 " + ("Empate (%d): Rival [b]%s[/b] va primero" if is_sp else "Tie (%d): Rival [b]%s[/b] goes first") + "%s") % [p_spd, e.name, tr_tag]
 			
 	log_action(initiative_msg, "GLOBAL")
 	update_ui()
@@ -2067,7 +2137,7 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 		var rec_hp = max(1, int(float(actor.max_hp) / 8.0))
 		var actual_rec = min(rec_hp, actor.max_hp - actor.current_hp)
 		actor.current_hp += actual_rec
-		log_action("🍎 [color=green]%s restored +%d HP with Leftovers! (%d/%d HP)[/color]" % [actor.name, actual_rec, actor.current_hp, actor.max_hp], st_side)
+		log_action("🍎 [color=green]%s +%d HP (%s)[/color]" % [actor.name, actual_rec, GameData.tr_text("Leftovers", "Restos")], st_side)
 		spawn_floating_combat_number(actor_img, actual_rec, true)
 		GameData.play_combat_sfx("potion.wav")
 		update_ui()
@@ -2081,7 +2151,7 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 			register_boss_damage(s_dmg)
 			actor.current_hp = actor.max_hp
 		opponent.current_hp = min(opponent.max_hp, opponent.current_hp + s_dmg)
-		log_action("🌱 [color=green]Leech Seed saps %d HP from %s to %s![/color]" % [s_dmg, actor.name, opponent.name], st_side)
+		log_action("🌱 [color=green]%s -%d HP → %s +%d HP[/color]" % [actor.name, s_dmg, opponent.name, s_dmg], st_side)
 		play_damage_hit(actor_img, "GRASS", s_dmg)
 		spawn_floating_combat_number(actor_img, -s_dmg, false)
 		spawn_floating_combat_number(opponent_img, s_dmg, true)
@@ -2102,7 +2172,7 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 		if actor.name == "Crystal Onix":
 			register_boss_damage(bdmg)
 			actor.current_hp = actor.max_hp
-		log_action("🔥 [color=orange]" + (GameData.tr_text("%s takes %d Burn damage!", "¡%s recibe %d de daño por Quemadura!") % [actor.name, bdmg]) + "[/color]", st_side)
+		log_action("🔥 [color=orange]%s -%d HP (%s)[/color]" % [actor.name, bdmg, GameData.tr_text("Burn", "Quemadura")], st_side)
 		var target_overlay = player_status_overlay if actor == get_active_player() else enemy_status_overlay
 		if target_overlay:
 			target_overlay.trigger_burn_effect()
@@ -2118,13 +2188,13 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 			)
 			return true
 				
-	# 3. Must Rest (Hyper Beam / Giga Impact / Mind Bending)
+	# 3. Must Rest (Hyper Beam / Giga Impact / Mind Bending / Truant)
 	if actor.rest_next_turn:
 		actor.rest_next_turn = false
-		# Fatigue recharge: only +1 Energy during forced rest to prevent infinite 25 DMG cycling
-		var rec = min(1, actor.max_energy - actor.current_energy)
+		var rest_gain = 2 if (actor.has_passive and actor.passive_name == "Truant") else 1
+		var rec = min(rest_gain, actor.max_energy - actor.current_energy)
 		actor.current_energy += rec
-		var rest_msg = GameData.tr_text("must rest this round and recharged +%d Energy (⚡ %d/%d).", "debe descansar esta ronda y recuperó +%d de Energía (⚡ %d/%d).")
+		var rest_msg = GameData.tr_text("rests (+%d⚡, %d/%d)", "descansa (+%d⚡, %d/%d)")
 		log_action("😴 [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, rest_msg % [rec, actor.current_energy, actor.max_energy]], st_side)
 		if rec > 0:
 			GameData.play_combat_sfx("power up.wav")
@@ -2177,7 +2247,7 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 		actor.is_flinched = false
 		var rec = min(actor.recover_amount, actor.max_energy - actor.current_energy)
 		actor.current_energy += rec
-		var flinch_msg = GameData.tr_text("flinched and was forced to Recharge! +%d Energy (⚡ %d/%d).", "¡retrocedió y fue forzado a Recargar! +%d de Energía (⚡ %d/%d).")
+		var flinch_msg = GameData.tr_text("flinched! (+%d⚡, %d/%d)", "¡retrocedió! (+%d⚡, %d/%d)")
 		log_action("💫 [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, flinch_msg % [rec, actor.current_energy, actor.max_energy]], st_side)
 		if rec > 0:
 			GameData.play_combat_sfx("power up.wav")
@@ -2202,14 +2272,14 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 	if actor.is_asleep_turns > 0:
 		actor.is_asleep_turns -= 1
 		if actor.is_asleep_turns > 0:
-			var sleep_msg = GameData.tr_text("is fast asleep and cannot move! (%d rounds remaining)", "¡está profundamente dormido y no puede atacar! (%d rondas restantes)")
+			var sleep_msg = GameData.tr_text("asleep (%d rd)", "dormido (%d rd)")
 			log_action("💤 [b]%s[/b] [color=lightblue]%s[/color]" % [actor.name, sleep_msg % actor.is_asleep_turns], st_side)
 			update_ui()
 			_end_failed_action_turn(is_player)
 			return false
 		else:
 			actor.immune_sleep_rounds = 1
-			var wake_msg = GameData.tr_text("woke up from sleep and gained 1 round Sleep immunity!", "¡se despertó del sueño y obtuvo 1 ronda de inmunidad al sueño!")
+			var wake_msg = GameData.tr_text("woke up!", "¡despertó!")
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, wake_msg], st_side)
 			update_ui()
 
@@ -2219,11 +2289,11 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 		if randf() < 0.20:
 			actor.is_frozen = false
 			actor.frozen_turns = 0
-			var thaw_msg = GameData.tr_text("thawed out and can move!", "¡se descongeló y puede atacar!")
+			var thaw_msg = GameData.tr_text("thawed out!", "¡se descongeló!")
 			log_action("🔥 [b]%s[/b] [color=orange]%s[/color]" % [actor.name, thaw_msg], st_side)
 			update_ui()
 		else:
-			var frozen_msg = GameData.tr_text("is frozen solid and cannot move!", "¡está completamente congelado y no puede atacar!")
+			var frozen_msg = GameData.tr_text("frozen solid!", "¡congelado!")
 			log_action("❄️ [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, frozen_msg], st_side)
 			update_ui()
 			_end_failed_action_turn(is_player)
@@ -2232,7 +2302,7 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 	# 3. Paralysis: 25% chance unable to act & -50% Speed
 	if actor.is_paralyzed:
 		if randf() < 0.25:
-			var par_msg = GameData.tr_text("is fully paralyzed! It cannot move!", "¡está totalmente paralizado y no puede atacar!")
+			var par_msg = GameData.tr_text("paralyzed! Can't move.", "¡paralizado! No ataca.")
 			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_msg], st_side)
 			var target_overlay = player_status_overlay if (actor == get_active_player()) else enemy_status_overlay
 			if target_overlay:
@@ -2241,7 +2311,7 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 			_end_failed_action_turn(is_player)
 			return false
 		else:
-			var par_push_msg = GameData.tr_text("is paralyzed but pushed through the paralysis!", "¡está paralizado pero logró sobreponerse a la parálisis!")
+			var par_push_msg = GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")
 			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_push_msg], st_side)
 			update_ui()
 
@@ -2251,13 +2321,13 @@ func _check_action_impeding_status(actor, is_player: bool) -> bool:
 		if actor.confused_turns >= 3 or randf() < 0.35:
 			actor.is_confused = false
 			actor.confused_turns = 0
-			var snap_msg = GameData.tr_text("snapped out of confusion!", "¡se libró de la confusión!")
+			var snap_msg = GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, snap_msg], st_side)
 			update_ui()
 		else:
-			var self_dmg = 2
+			var self_dmg = max(2, int(round(float(actor.max_hp) * 0.08)))
 			actor.current_hp = max(0, actor.current_hp - self_dmg)
-			var conf_msg = GameData.tr_text("is confused! It hurt itself in its confusion for %d DMG! (%d/3)", "¡está confuso y se hirió a sí mismo en su confusión por %d DMG! (%d/3)")
+			var conf_msg = GameData.tr_text("confused! -%d HP (%d/3)", "¡confuso! -%d HP (%d/3)")
 			log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, conf_msg % [self_dmg, actor.confused_turns]], st_side)
 			var actor_img = player_card_img if (actor == get_active_player()) else enemy_card_img
 			play_damage_hit(actor_img, "NORMAL", self_dmg)
@@ -2521,37 +2591,56 @@ func _finish_round() -> void:
 	var active_p = get_active_player()
 	var active_e = get_active_enemy()
 	
-	# Sandstorm check: 2 DMG to non-GROUND active Pokemon
+	# Sandstorm check: 6% max HP (min 4) to non-GROUND / non-immune active Pokemon (skipped if Air Lock active)
+	var air_lock_active = _is_air_lock_active()
 	if sandstorm_turns > 0:
 		sandstorm_turns -= 1
-		log_action("🌪️ [color=yellow]Sandstorm rages! (%d rounds remaining)[/color]" % sandstorm_turns, "GLOBAL")
-		if active_p and active_p.type != "GROUND" and not (active_p.has_passive and active_p.passive_name == "Levitate"):
-			active_p.current_hp = max(0, active_p.current_hp - 2)
-			spawn_floating_combat_number(player_card_img, -2, false)
-			play_damage_hit(player_card_img, "GROUND", 2)
-		if active_e and active_e.type != "GROUND" and not (active_e.has_passive and active_e.passive_name == "Levitate"):
-			active_e.current_hp = max(0, active_e.current_hp - 2)
-			if active_e.name == "Crystal Onix":
-				register_boss_damage(2)
-				active_e.current_hp = active_e.max_hp
-			spawn_floating_combat_number(enemy_card_img, -2, false)
-			play_damage_hit(enemy_card_img, "GROUND", 2)
-		if check_active_faint() and check_team_defeat():
-			return
+		if not air_lock_active:
+			log_action("🌪️ [color=yellow]" + (GameData.tr_text("Sandstorm (%d rd)", "Tormenta Arena (%d rd)") % sandstorm_turns) + "[/color]", "GLOBAL")
+			for pkmn in [active_p, active_e]:
+				if pkmn and pkmn.type != "GROUND" and not (pkmn.has_passive and pkmn.passive_name in ["Levitate", "Overcoat", "Sand Stream"]):
+					var ss_dmg = max(4, int(round(float(pkmn.max_hp) * 0.06)))
+					pkmn.current_hp = max(0, pkmn.current_hp - ss_dmg)
+					if pkmn.name == "Crystal Onix":
+						register_boss_damage(ss_dmg)
+						pkmn.current_hp = pkmn.max_hp
+					var node_vis = player_card_img if pkmn == active_p else enemy_card_img
+					spawn_floating_combat_number(node_vis, -ss_dmg, false)
+					play_damage_hit(node_vis, "GROUND", ss_dmg)
+			if check_active_faint() and check_team_defeat():
+				return
+
+	# Hail check (Snow Warning): 6% max HP (min 4) to non-WATER / non-Overcoat active Pokemon
+	if hail_turns > 0:
+		hail_turns -= 1
+		if not air_lock_active:
+			log_action("❄️ [color=cyan]" + (GameData.tr_text("Hail (%d rd)", "Granizo (%d rd)") % hail_turns) + "[/color]", "GLOBAL")
+			for pkmn in [active_p, active_e]:
+				if pkmn and pkmn.type != "WATER" and not (pkmn.has_passive and pkmn.passive_name in ["Overcoat", "Snow Warning"]):
+					var h_dmg = max(4, int(round(float(pkmn.max_hp) * 0.06)))
+					pkmn.current_hp = max(0, pkmn.current_hp - h_dmg)
+					if pkmn.name == "Crystal Onix":
+						register_boss_damage(h_dmg)
+						pkmn.current_hp = pkmn.max_hp
+					var node_vis = player_card_img if pkmn == active_p else enemy_card_img
+					spawn_floating_combat_number(node_vis, -h_dmg, false)
+					play_damage_hit(node_vis, "WATER", h_dmg)
+			if check_active_faint() and check_team_defeat():
+				return
 
 	# Grassy Terrain countdown
 	if grassy_terrain_turns > 0:
 		grassy_terrain_turns -= 1
 		if grassy_terrain_turns == 0:
-			log_action("🌿 [color=green]The Grassy Terrain faded away.[/color]", "GLOBAL")
+			log_action("🌿 [color=green]" + GameData.tr_text("Grassy Terrain ended.", "Fin Terreno Hierba.") + "[/color]", "GLOBAL")
 
 	# Trick Room countdown
 	if trick_room_turns > 0 and trick_room_turns < 90:
 		trick_room_turns -= 1
 		if trick_room_turns == 0:
-			log_action("🌀 [color=purple]The twisted dimensions returned to normal! Trick Room ended.[/color]", "GLOBAL")
+			log_action("🌀 [color=purple]" + GameData.tr_text("Trick Room ended.", "Fin Espacio Raro.") + "[/color]", "GLOBAL")
 
-	# Constrict (Sand Tomb 2 DMG, Wrap 1 DMG - capped at constricted_turns)
+	# Constrict (Sand Tomb / Wrap)
 	for pkmn in [active_p, active_e]:
 		if pkmn and pkmn.is_constricted_dmg > 0:
 			var c_dmg = pkmn.is_constricted_dmg
@@ -2562,37 +2651,97 @@ func _finish_round() -> void:
 			var node_vis = player_card_img if pkmn == active_p else enemy_card_img
 			var p_side = "PLAYER" if pkmn == active_p else "ENEMY"
 			pkmn.constricted_turns -= 1
-			log_action("🪢 [color=orange]%s is constricted and takes %d DMG! (%d rounds left)[/color]" % [pkmn.name, c_dmg, max(0, pkmn.constricted_turns)], p_side)
+			log_action("🪢 [color=orange]%s -%d HP (%d rd)[/color]" % [pkmn.name, c_dmg, max(0, pkmn.constricted_turns)], p_side)
 			spawn_floating_combat_number(node_vis, -c_dmg, false)
 			play_damage_hit(node_vis, "NORMAL", c_dmg)
 			if pkmn.constricted_turns <= 0:
 				pkmn.is_constricted_dmg = 0
 				pkmn.constricted_turns = 0
-				log_action("✨ [b]%s[/b] [color=green]broke free from constriction![/color]" % pkmn.name, p_side)
+				log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [pkmn.name, GameData.tr_text("freed!", "¡liberado!")], p_side)
 	if check_active_faint() and check_team_defeat():
 		return
 
-	# Toxic extra round-end damage (1 DMG if poisoned & toxic envenomed)
+	# Poison Heal (Gliscor) & Toxic extra round-end damage
 	for pkmn in [active_p, active_e]:
-		if pkmn and pkmn.is_poisoned and pkmn.toxic_envenomed:
-			pkmn.current_hp = max(0, pkmn.current_hp - 1)
-			if pkmn.name == "Crystal Onix":
-				register_boss_damage(1)
-				pkmn.current_hp = pkmn.max_hp
-			var node_vis = player_card_img if pkmn == active_p else enemy_card_img
+		if pkmn and pkmn.is_poisoned:
 			var p_side = "PLAYER" if pkmn == active_p else "ENEMY"
-			log_action("☠️ [color=purple]%s takes 1 extra DMG from Toxic![/color]" % pkmn.name, p_side)
-			var overlay = player_status_overlay if pkmn == active_p else enemy_status_overlay
-			if overlay:
-				overlay.trigger_poison_effect()
-			spawn_floating_combat_number(node_vis, -1, false)
-			play_damage_hit(node_vis, "POISON", 1)
+			var node_vis = player_card_img if pkmn == active_p else enemy_card_img
+			if pkmn.has_passive and pkmn.passive_name == "Poison Heal":
+				var ph_heal = max(4, int(round(float(pkmn.max_hp) * 0.12)))
+				var actual_ph = min(ph_heal, pkmn.max_hp - pkmn.current_hp)
+				if actual_ph > 0:
+					pkmn.current_hp += actual_ph
+					log_action("💚 [color=green]%s +%d HP (Poison Heal)[/color]" % [pkmn.name, actual_ph], p_side)
+					spawn_floating_combat_number(node_vis, actual_ph, true)
+					GameData.play_combat_sfx("heal")
+			elif pkmn.toxic_envenomed:
+				var tox_dmg = max(3, int(round(float(pkmn.max_hp) * 0.06)))
+				pkmn.current_hp = max(0, pkmn.current_hp - tox_dmg)
+				if pkmn.name == "Crystal Onix":
+					register_boss_damage(tox_dmg)
+					pkmn.current_hp = pkmn.max_hp
+				log_action("☠️ [color=purple]%s -%d HP (%s)[/color]" % [pkmn.name, tox_dmg, GameData.tr_text("Toxic", "Tóxico")], p_side)
+				var overlay = player_status_overlay if pkmn == active_p else enemy_status_overlay
+				if overlay:
+					overlay.trigger_poison_effect()
+				spawn_floating_combat_number(node_vis, -tox_dmg, false)
+				play_damage_hit(node_vis, "POISON", tox_dmg)
 	if check_active_faint() and check_team_defeat():
 		return
 
-	# Expirar modificadores temporales de velocidad (+2 Turtle Shell, -1 Bubble) y bufos
+	# Bad Dreams (Darkrai), Speed Boost, Shed Skin, Hydration end-of-round passives
+	for pair in [[active_p, active_e, "PLAYER", "ENEMY"], [active_e, active_p, "ENEMY", "PLAYER"]]:
+		var pkmn = pair[0]
+		var foe = pair[1]
+		var my_side = pair[2]
+		var foe_side = pair[3]
+		if not pkmn or pkmn.current_hp <= 0:
+			continue
+		var my_vis = player_card_img if my_side == "PLAYER" else enemy_card_img
+		var foe_vis = enemy_card_img if my_side == "PLAYER" else player_card_img
+		if pkmn.has_passive and pkmn.passive_name == "Bad Dreams" and foe and foe.current_hp > 0 and foe.is_asleep_turns > 0:
+			var bd_dmg = max(6, int(round(float(foe.max_hp) * 0.15)))
+			foe.current_hp = max(0, foe.current_hp - bd_dmg)
+			if foe.name == "Crystal Onix":
+				register_boss_damage(bd_dmg)
+				foe.current_hp = foe.max_hp
+			log_action("🌑 [color=purple]%s -%d HP (Bad Dreams)[/color]" % [foe.name, bd_dmg], foe_side)
+			spawn_floating_combat_number(foe_vis, -bd_dmg, false)
+			play_damage_hit(foe_vis, "DARK", bd_dmg)
+		if pkmn.has_passive and pkmn.passive_name == "Speed Boost":
+			pkmn.speed_boost_stacks = int(pkmn.get("speed_boost_stacks")) + 1
+			log_action("⚡ [color=cyan]%s +5 VEL (Speed Boost)[/color]" % pkmn.name, my_side)
+			spawn_floating_combat_text(my_vis, "+5 SPD!", Color("#38bdf8"))
+		if pkmn.has_passive and pkmn.passive_name in ["Shed Skin", "Hydration"]:
+			var has_any_st = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0 or pkmn.is_confused)
+			var chance = 0.40 if pkmn.passive_name == "Hydration" else 0.35
+			if has_any_st and randf() < chance:
+				pkmn.burn_turns = 0
+				pkmn.is_poisoned = false
+				pkmn.toxic_envenomed = false
+				pkmn.is_paralyzed = false
+				pkmn.paralyze_turns = 0
+				pkmn.is_asleep_turns = 0
+				pkmn.is_frozen = false
+				pkmn.frozen_turns = 0
+				pkmn.is_confused = false
+				pkmn.confused_turns = 0
+				var heal_note = ""
+				if pkmn.passive_name == "Hydration":
+					var h_amt = max(4, int(round(float(pkmn.max_hp) * 0.10)))
+					var act_h = min(h_amt, pkmn.max_hp - pkmn.current_hp)
+					pkmn.current_hp += act_h
+					if act_h > 0:
+						spawn_floating_combat_number(my_vis, act_h, true)
+						heal_note = " +%d HP" % act_h
+				log_action("✨ [color=green]%s (%s): %s%s[/color]" % [pkmn.name, pkmn.passive_name, GameData.tr_text("cured!", "¡curado!"), heal_note], my_side)
+	if check_active_faint() and check_team_defeat():
+		return
+
+	# Expirar modificadores temporales de velocidad y bufos
 	for pkmn in [active_p, active_e]:
 		if pkmn:
+			var p_side = "PLAYER" if pkmn == active_p else "ENEMY"
 			if pkmn.speed_mod_expires_round > 0 and round_number >= pkmn.speed_mod_expires_round:
 				pkmn.temp_speed_mod = 0
 				pkmn.speed_mod_expires_round = 0
@@ -2606,11 +2755,12 @@ func _finish_round() -> void:
 				pkmn.foe_damage_debuff_turns -= 1
 				if pkmn.foe_damage_debuff_turns == 0:
 					pkmn.foe_damage_debuff = 0
+					pkmn.set("intimidate_pct_debuff", 0.0)
 			if "stat_mod_turns" in pkmn and pkmn.stat_mod_turns > 0:
 				pkmn.stat_mod_turns -= 1
 				if pkmn.stat_mod_turns == 0:
 					pkmn.reset_stat_modifiers()
-					log_action("🔄 [b]%s[/b]'s temporary stat modifications returned to normal." % pkmn.name)
+					log_action("🔄 [b]%s[/b]: %s" % [pkmn.name, GameData.tr_text("stats reset", "stats normales")], p_side)
 			if pkmn.immune_paralyze_rounds > 0 and not pkmn.is_paralyzed:
 				pkmn.immune_paralyze_rounds -= 1
 			if pkmn.immune_sleep_rounds > 0:
@@ -2623,20 +2773,24 @@ func _finish_round() -> void:
 			pkmn.was_flinched_last_round = pkmn.flinched_this_round
 			pkmn.flinched_this_round = false
 
-	# Regeneración pasiva de banca (+1⚡ al final de cada ronda para Pokémon vivos en la banca)
+	# Regeneración pasiva de banca (+1⚡ al final de cada ronda) — SEPARADO POR LADO
 	active_p = get_active_player()
 	active_e = get_active_enemy()
-	var bench_recharged_names: Array[String] = []
+	var player_bench_recharged: Array[String] = []
 	for pkmn in player_team:
 		if pkmn != active_p and pkmn.current_hp > 0 and pkmn.current_energy < pkmn.max_energy:
 			pkmn.current_energy = min(pkmn.max_energy, pkmn.current_energy + 1)
-			bench_recharged_names.append("%s (⚡%d/%d)" % [pkmn.name, pkmn.current_energy, pkmn.max_energy])
+			player_bench_recharged.append("%s (%d/%d⚡)" % [pkmn.name, pkmn.current_energy, pkmn.max_energy])
+	if not player_bench_recharged.is_empty():
+		log_action("🔋 [color=#FFD54F]" + GameData.tr_text("Bench +1⚡:", "Banca +1⚡:") + "[/color] %s" % ", ".join(player_bench_recharged), "PLAYER")
+		
+	var enemy_bench_recharged: Array[String] = []
 	for pkmn in enemy_team:
 		if pkmn != active_e and pkmn.current_hp > 0 and pkmn.current_energy < pkmn.max_energy:
 			pkmn.current_energy = min(pkmn.max_energy, pkmn.current_energy + 1)
-			bench_recharged_names.append("Rival %s (⚡%d/%d)" % [pkmn.name, pkmn.current_energy, pkmn.max_energy])
-	if not bench_recharged_names.is_empty():
-		log_action("🔋 [color=#FFD54F]" + (GameData.tr_text("Bench Recharge (+1⚡):", "Recarga en Banca (+1⚡):") + "[/color] %s") % ", ".join(bench_recharged_names))
+			enemy_bench_recharged.append("%s (%d/%d⚡)" % [pkmn.name, pkmn.current_energy, pkmn.max_energy])
+	if not enemy_bench_recharged.is_empty():
+		log_action("🔋 [color=#FFD54F]" + GameData.tr_text("Bench +1⚡:", "Banca +1⚡:") + "[/color] %s" % ", ".join(enemy_bench_recharged), "ENEMY")
 
 	update_ui()
 	
@@ -2724,7 +2878,7 @@ func enemy_do_switch(target_idx: int) -> void:
 	_trigger_entry_passives(target_pkmn, get_active_player(), false)
 	
 	var rival_title = get_enemy_trainer_name()
-	log_action("🔄 [b]%s[/b] withdrew [b]%s[/b] due to elemental disadvantage and sent out [b]%s[/b]!" % [rival_title, current.name, target_pkmn.name])
+	log_action("🔄 [b]%s[/b]: %s → [b]%s[/b]" % [rival_title, current.name, target_pkmn.name], "ENEMY")
 	GameData.play_combat_sfx("switch")
 	
 	var orig_e_pos = enemy_card_img.position
@@ -2770,7 +2924,7 @@ func execute_enemy_ai() -> void:
 		if GameData.is_attack_resisted(p.type, p.resistant, "NORMAL"):
 			dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 		p.current_hp = max(0, p.current_hp - dmg)
-		log_action("Rival [b]%s[/b] triggered passive [color=cyan]Turtle Shell[/color] dealing [b]%d[/b] damage and gaining [b]+2 Speed[/b] for next round!" % [e.name, dmg])
+		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [e.name, dmg], "ENEMY")
 		lunge_card(enemy_card_img, false)
 		play_damage_hit(player_card_img, "NORMAL", dmg)
 		spawn_floating_combat_number(player_card_img, -dmg, false)
@@ -2790,7 +2944,7 @@ func execute_enemy_ai() -> void:
 		var healed = min(60, e.max_hp - e.current_hp)
 		e.current_hp += healed
 		var user_title = get_enemy_trainer_name()
-		log_action("[b]%s[/b] used [color=#29B6F6]Super Potion[/color] on [b]%s[/b], restoring [color=green]+%d HP[/color]! 🧪 (%d/%d)" % [user_title, e.name, healed, e.current_hp, e.max_hp])
+		log_action("🧪 [b]%s[/b]: [color=#29B6F6]Super Potion[/color] → %s ([color=green]+%d HP[/color])" % [user_title, e.name, healed], "ENEMY")
 		GameData.play_combat_sfx("use")
 		var tw = create_tween()
 		tw.tween_property(enemy_card_img, "modulate", Color(0.4, 1.8, 0.6), 0.15)
@@ -2969,10 +3123,10 @@ func enemy_do_recover() -> void:
 	var rec = min(e.recover_amount, e.max_energy - e.current_energy)
 	e.current_energy += rec
 	var rec_msg = GameData.tr_text(
-		"[b]%s[/b] used [color=cyan]Recharge[/color] and restored [b]+%d[/b] Energy (⚡ %d/%d).",
-		"[b]%s[/b] usó [color=cyan]Recargar[/color] y recuperó [b]+%d[/b] de Energía (⚡ %d/%d)."
+		"⚡ [b]%s[/b] +%d⚡ (%d/%d)",
+		"⚡ [b]%s[/b] +%d⚡ (%d/%d)"
 	)
-	log_action(rec_msg % [e.name, rec, e.current_energy, e.max_energy])
+	log_action(rec_msg % [e.name, rec, e.current_energy, e.max_energy], "ENEMY")
 	GameData.play_combat_sfx("power up.wav")
 	spawn_floating_combat_number(enemy_card_img, rec, false, false, true)
 	update_ui()
@@ -2998,9 +3152,156 @@ func _get_status_proc_chance(move, _boosted: bool = false, _requires_boost: bool
 		return chance_pct
 	return 1.0
 
-func _roll_status_proc(move, _boosted: bool = false, _requires_boost: bool = false) -> bool:
+func _roll_status_proc(move, attacker = null, _requires_boost: bool = false) -> bool:
 	var rate = _get_status_proc_chance(move)
+	if attacker and attacker.has_passive and attacker.passive_name == "Serene Grace" and rate < 1.0:
+		rate = min(1.0, rate * 2.0)
 	return rate >= 1.0 or (rate > 0.0 and randf() < rate)
+
+func _apply_offensive_passives(base_dmg: int, attacker, defender, move, att_spd: int, def_spd: int) -> Dictionary:
+	var dmg: int = base_dmg
+	var note: String = ""
+	if dmg <= 0 or not attacker or not attacker.has_passive:
+		return {"dmg": dmg, "note": note}
+	var pn = attacker.passive_name
+	var weather_active = (sandstorm_turns > 0 or hail_turns > 0 or grassy_terrain_turns > 0) and not _is_air_lock_active()
+	var pct: float = 0.0
+	var tag: String = ""
+	match pn:
+		"Huge Power":
+			pct = 0.35; tag = "Huge Power"
+		"Hustle":
+			pct = 0.30; tag = "Hustle"
+		"Truant":
+			pct = 0.40; tag = "Truant"
+		"Technician":
+			if move and move.base_damage > 0 and move.base_damage <= 20:
+				pct = 0.35; tag = "Technician"
+		"Guts":
+			if attacker.burn_turns > 0 or attacker.is_poisoned or attacker.is_paralyzed or attacker.is_asleep_turns > 0 or attacker.is_frozen:
+				pct = 0.30; tag = "Guts"
+		"Focus Energy":
+			if att_spd > def_spd:
+				pct = 0.25; tag = "Focus Energy"
+		"Swarm":
+			if attacker.current_hp <= int(ceil(float(attacker.max_hp) * 0.50)):
+				pct = 0.35; tag = "Swarm"
+		"Solar Power":
+			if weather_active:
+				pct = 0.30; tag = "Solar Power"
+		"Drought":
+			if move and move.type in ["FIRE", "GROUND"]:
+				pct = 0.25; tag = "Drought"
+		"Drizzle":
+			if move and move.type == "WATER":
+				pct = 0.25; tag = "Drizzle"
+		"Chlorophyll":
+			if move and move.type == "GRASS":
+				pct = 0.15; tag = "Chlorophyll"
+		"Swift Swim":
+			if move and move.type == "WATER":
+				pct = 0.15; tag = "Swift Swim"
+		"Snow Warning":
+			if move and move.type == "WATER":
+				pct = 0.15; tag = "Snow Warning"
+		"Flash Fire":
+			if move and move.type == "FIRE" and bool(attacker.get("flash_fire_boosted")):
+				pct = 0.30; tag = "Flash Fire"
+		"Download":
+			if defender and defender.current_hp > int(float(defender.max_hp) * 0.50):
+				pct = 0.20; tag = "Download"
+		"Furia", "Rage":
+			if attacker.current_hp <= int(ceil(float(attacker.max_hp) * 0.50)) or attacker.took_damage_last_turn:
+				pct = 0.25; tag = "Furia"
+		"Furia Desatada", "Unbridled Rage":
+			pct = 0.25; tag = "Furia Desatada"
+		"Ira Celestial", "Celestial Wrath", "Vínculo Celestial":
+			if bool(attacker.get("celestial_enraged")):
+				pct = 0.30; tag = "Ira Celestial"
+		"Hyper Cutter":
+			pct = 0.15; tag = "Hyper Cutter"
+		"Air Lock":
+			pct = 0.15; tag = "Air Lock"
+		"Multitype":
+			pct = 0.20; tag = "Multitype"
+		"Forecast":
+			pct = 0.25 if weather_active else 0.10
+			tag = "Forecast"
+		"Serene Grace":
+			if move and move.effect_type in ["BURN", "POISON", "POISON_IF_FASTER", "FREEZE", "SLEEP", "PARALYZE", "CONFUSION", "FLINCH", "THUNDER", "BOUNCE"]:
+				pct = 0.15; tag = "Serene Grace"
+		"Slow Start":
+			if round_number <= 2:
+				pct = -0.25; tag = "Slow Start"
+			else:
+				pct = 0.25; tag = "Slow Start+"
+		"Escalada Furiosa", "Enraged Escalation":
+			var rage_bonus = max(0, round_number - 1) * 4
+			if rage_bonus > 0:
+				dmg += rage_bonus
+				note = " [color=#CE93D8](+%d %s)[/color]" % [rage_bonus, "Escalada"]
+	if pct != 0.0:
+		var delta = int(round(float(dmg) * pct))
+		if pct > 0.0:
+			delta = max(1, delta)
+		dmg = max(1, dmg + delta)
+		var col = "crimson" if pct > 0.0 else "gray"
+		note += " [color=%s](%s %+d%%)[/color]" % [col, tag, int(round(pct * 100.0))]
+	return {"dmg": dmg, "note": note}
+
+func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_type: String, is_super_eff: bool) -> Dictionary:
+	var dmg: int = base_dmg
+	var note: String = ""
+	if dmg <= 0 or not defender:
+		return {"dmg": dmg, "note": note}
+	var def_unaware = (defender.has_passive and defender.passive_name == "Unaware")
+	# Envenenamiento del atacante
+	if attacker and attacker.is_poisoned:
+		if not (attacker.has_passive and attacker.passive_name == "Guts"):
+			var p_cut = max(2, int(round(float(dmg) * 0.10)))
+			dmg = max(1, dmg - p_cut)
+			note += " [color=purple](☠️-%d)[/color]" % p_cut
+	# Intimidate & foe damage debuffs (skipped if attacker has Clear Body / Hyper Cutter / Oblivious or defender Unaware)
+	var att_debuff_immune = (attacker and attacker.has_passive and attacker.passive_name in ["Clear Body", "Hyper Cutter", "Oblivious"])
+	if attacker and not att_debuff_immune and not def_unaware:
+		var int_pct = float(attacker.get("intimidate_pct_debuff"))
+		if int_pct > 0.0 and attacker.foe_damage_debuff_turns > 0:
+			dmg = max(1, int(round(float(dmg) * (1.0 - int_pct))))
+			note += " [color=orange](Intimidate -25%%)[/color]"
+		if attacker.foe_damage_debuff > 0:
+			dmg = max(1, dmg - attacker.foe_damage_debuff)
+			note += " [color=gray](-%d)[/color]" % attacker.foe_damage_debuff
+	if not defender.has_passive:
+		return {"dmg": dmg, "note": note}
+	var dpn = defender.passive_name
+	match dpn:
+		"Charm":
+			if move and move.type == "NORMAL":
+				dmg = max(1, int(round(float(dmg) * 0.70)))
+				note += " [color=pink](Charm -30%%)[/color]"
+		"Thick Fat":
+			if attack_type in ["FIRE", "WATER"] or (move and move.type in ["FIRE", "WATER"]):
+				dmg = max(1, int(round(float(dmg) * 0.65)))
+				note += " [color=cyan](Thick Fat -35%%)[/color]"
+		"Multiscale":
+			if defender.current_hp == defender.max_hp:
+				dmg = max(1, int(round(float(dmg) * 0.65)))
+				note += " [color=cyan](Multiscale -35%%)[/color]"
+		"Overcoat":
+			dmg = max(1, int(round(float(dmg) * 0.85)))
+			note += " [color=cyan](Overcoat -15%%)[/color]"
+		"Slimy":
+			dmg = max(1, int(ceil(float(dmg) * 0.50)))
+			note += " [color=pink](Slimy -50%%)[/color]"
+		"Multitype":
+			if is_super_eff:
+				dmg = max(1, int(round(float(dmg) * 0.75)))
+				note += " [color=gold](Multitype -25%%)[/color]"
+		"Color Change":
+			if bool(defender.get("color_change_guard")):
+				dmg = max(1, int(round(float(dmg) * 0.85)))
+				note += " [color=cyan](Color Change -15%%)[/color]"
+	return {"dmg": dmg, "note": note}
 
 func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: int, attacker_visual: Node, defender_visual: Node, is_charged_release: bool = false) -> void:
 	if not is_charged_release:
@@ -3024,102 +3325,134 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		attacker.last_move_used = move.name
 		if move.effect_type == "DIG" or move.name == "Dig":
 			attacker.is_digging = true
-			log_action("⛏️ [b]%s[/b] dug underground! (Protected from non-Ground moves, Earthquake deals x2 DMG)" % attacker.name, move_side)
+			log_action("⛏️ [b]%s[/b] %s" % [attacker.name, GameData.tr_text("dug underground!", "¡cavó bajo tierra!")], move_side)
 			spawn_floating_combat_text(attacker_visual, "Underground! ⛏️", Color("#fb923c"))
 		elif move.effect_type == "BOUNCE" or move.name == "Bounce":
 			attacker.is_evasive = true
-			log_action("💨 [b]%s[/b] sprang high into the air! (Evades incoming attacks)" % attacker.name, move_side)
+			log_action("💨 [b]%s[/b] %s" % [attacker.name, GameData.tr_text("sprang into the air!", "¡saltó al aire!")], move_side)
 			spawn_floating_combat_text(attacker_visual, "Airborne! 💨", Color("#38bdf8"))
 		else:
-			log_action("☀️ [b]%s[/b] absorbed sunlight and began charging [color=lightgreen]%s[/color]!" % [attacker.name, move.name], move_side)
-			spawn_floating_combat_text(attacker_visual, "Charging Sunlight! ☀️", Color("#facc15"))
+			log_action("☀️ [b]%s[/b] %s [color=lightgreen]%s[/color]!" % [attacker.name, GameData.tr_text("charges", "carga"), move.name], move_side)
+			spawn_floating_combat_text(attacker_visual, "Charging! ☀️", Color("#facc15"))
 		GameData.play_move_sfx(move.name)
 		update_ui()
 		return
 
 	if eff_cost < move.cost and not is_charged_release:
-		note_text += " [color=cyan](Quick Attack: -1⚡ cost for higher SPD!)[/color]"
+		note_text += " [color=cyan](-1⚡)[/color]"
 
 	# 1. Chequeo de Amnesia del rival
 	if defender.amnesia_active:
 		defender.amnesia_active = false
 		effect_annulled = true
-		note_text += " [color=pink](Amnesia annulled move effect!)[/color]"
+		note_text += " [color=pink](Amnesia)[/color]"
 
 	# 2. Chansey Pasiva: Pacifist (no puede atacar)
 	if attacker.has_passive and attacker.passive_name == "Pacifist":
-		log_action("[b]%s[/b] is a [color=pink]Pacifist[/color] and cannot attack!" % attacker.name)
+		log_action("[b]%s[/b] ([color=pink]Pacifist[/color]) %s" % [attacker.name, GameData.tr_text("cannot attack!", "¡no puede atacar!")], move_side)
 		update_ui()
 		return
 
 	# 3. Evasión / Mirage / Reflect
 	if defender.is_evasive:
-		if move.effect_type == "CANNOT_MISS" or move.name in ["Shock Wave", "Magnet Bomb", "Vital Throw"]:
-			note_text += " [color=cyan]Cannot Miss (pierced evasion)![/color]"
+		var has_keen_eye = (attacker.has_passive and attacker.passive_name == "Keen Eye")
+		if has_keen_eye or move.effect_type == "CANNOT_MISS" or move.name in ["Shock Wave", "Magnet Bomb", "Vital Throw"]:
+			note_text += " [color=cyan](%s)[/color]" % ("Keen Eye" if has_keen_eye else GameData.tr_text("Sure Hit", "Infalible"))
 		else:
 			defender.is_evasive = false
 			var ref = defender.evasive_reflects_dmg
 			defender.evasive_reflects_dmg = 0
 			if ref > 0:
 				attacker.current_hp = max(0, attacker.current_hp - ref)
-				note_text += " [color=cyan]Reflect evaded attack and dealt %d counter DMG![/color]" % ref
+				note_text += " [color=cyan]Reflect (-%d)[/color]" % ref
 				spawn_floating_combat_number(attacker_visual, -ref, false)
 				play_damage_hit(attacker_visual, "NORMAL", ref)
 			else:
-				note_text += " [color=cyan]The attack was completely evaded![/color]"
-			log_action("[b]%s[/b] used [color=cyan]%s[/color], but %s%s" % [attacker.name, move.name, defender.name, note_text])
+				note_text += " [color=cyan]%s[/color]" % GameData.tr_text("Evaded!", "¡Evadido!")
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]: %s" % [attacker.name, move.name, note_text.strip_edges()], move_side)
 			shake_node(defender_visual)
 			update_ui()
 			check_active_faint()
 			return
 
-	# Tipo dinámico (Weather Ball) e Inmunidad por Levitación (Levitate)
+	# Tipo dinámico (Weather Ball) e Inmunidades Pasivas (Levitate, Water Absorb, Volt Absorb, Flash Fire, Wonder Guard)
 	var attack_type = move.type
 	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy:
 		if sandstorm_turns > 0: attack_type = "GROUND"
 		elif grassy_terrain_turns > 0: attack_type = "GRASS"
 	if defender.has_passive and defender.passive_name == "Levitate" and (attack_type == "GROUND" or move.type == "GROUND"):
-		log_action("[b]%s[/b] used [color=cyan]%s[/color], but [b]%s[/b]'s [color=cyan]Levitate[/color] makes it completely immune to Ground moves!" % [attacker.name, move.name, defender.name])
+		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=cyan]%s[/color]" % [attacker.name, move.name, GameData.tr_text("Immune (Levitate)!", "¡Inmune (Levitación)!")], move_side)
+		spawn_floating_combat_text(defender_visual, "Levitate!", Color("#38bdf8"))
 		shake_node(defender_visual)
 		update_ui()
 		return
+	if defender.has_passive and defender.passive_name == "Water Absorb" and (attack_type == "WATER" or move.type == "WATER"):
+		var wa_heal = max(6, int(round(float(defender.max_hp) * 0.20)))
+		var act_wa = min(wa_heal, defender.max_hp - defender.current_hp)
+		defender.current_hp += act_wa
+		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=green]Water Absorb (+%d HP)[/color]" % [attacker.name, move.name, act_wa], move_side)
+		spawn_floating_combat_number(defender_visual, act_wa, true)
+		GameData.play_combat_sfx("heal")
+		update_ui()
+		return
+	if defender.has_passive and defender.passive_name == "Volt Absorb" and (attack_type == "ELECTRIC" or move.type == "ELECTRIC"):
+		var va_heal = max(6, int(round(float(defender.max_hp) * 0.20)))
+		var act_va = min(va_heal, defender.max_hp - defender.current_hp)
+		defender.current_hp += act_va
+		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=yellow]Volt Absorb (+%d HP)[/color]" % [attacker.name, move.name, act_va], move_side)
+		spawn_floating_combat_number(defender_visual, act_va, true)
+		GameData.play_combat_sfx("heal")
+		update_ui()
+		return
+	if defender.has_passive and defender.passive_name == "Flash Fire" and (attack_type == "FIRE" or move.type == "FIRE"):
+		defender.set("flash_fire_boosted", true)
+		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=orange]Flash Fire (+30%% Fire!)[/color]" % [attacker.name, move.name], move_side)
+		spawn_floating_combat_text(defender_visual, "Flash Fire!", Color("#fb923c"))
+		shake_node(defender_visual)
+		update_ui()
+		return
+	if defender.has_passive and defender.passive_name == "Wonder Guard" and move.base_damage > 0:
+		if not GameData.types_match(defender.weakness, attack_type):
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=gold]%s[/color]" % [attacker.name, move.name, GameData.tr_text("Blocked (Wonder Guard)!", "¡Bloqueado (Superguarda)!")], move_side)
+			spawn_floating_combat_text(defender_visual, "Wonder Guard!", Color("#facc15"))
+			shake_node(defender_visual)
+			update_ui()
+			return
 
 	# 4. Dig (subterráneo: inmune a ataques no tipo GROUND, pero Earthquake impacta por x2)
 	if defender.is_digging:
 		if move.name == "Earthquake":
-			note_text += " [color=orange]Earthquake hit underground foe for DOUBLE DMG! (x2)[/color]"
+			note_text += " [color=orange](Dig x2!)[/color]"
 		elif move.type != "GROUND":
-			log_action("[b]%s[/b] used [color=cyan]%s[/color], but [b]%s[/b] is underground via Dig and avoided the hit!" % [attacker.name, move.name, defender.name])
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]: %s" % [attacker.name, move.name, GameData.tr_text("Missed (Dig)!", "¡Falló (Excavar)!")], move_side)
 			shake_node(defender_visual)
 			update_ui()
 			return
 
 	# 5. Spite (bloqueo de movimiento)
 	if defender.lock_foe_move != "" and move.name == defender.lock_foe_move:
-		log_action("[color=purple]Spite prevents %s from using %s again this round![/color]" % [attacker.name, move.name])
+		log_action("[color=purple]%s: %s (%s)[/color]" % [attacker.name, move.name, GameData.tr_text("blocked by Spite", "bloqueado (Rencor)")], move_side)
 		update_ui()
 		return
 
 	# 6. Chequeo de Precisión y Evasión (Accuracy & Evasiveness)
-	if move.effect_type == "CANNOT_MISS" or move.name in ["Swift", "Aerial Ace", "Shock Wave", "Magnet Bomb", "Faint Attack", "Vital Throw"]:
-		# Movimiento infalible: ignora modificadores de precisión y evasión
+	var attacker_keen_eye = (attacker.has_passive and attacker.passive_name == "Keen Eye")
+	if attacker_keen_eye or move.effect_type == "CANNOT_MISS" or move.name in ["Swift", "Aerial Ace", "Shock Wave", "Magnet Bomb", "Faint Attack", "Vital Throw"]:
+		# Movimiento infalible / Keen Eye: ignora modificadores de precisión y evasión
 		pass
 	else:
 		var base_acc = int(move.accuracy) if ("accuracy" in move) else 100
 		var att_acc_mod = attacker.temp_accuracy_mod if ("temp_accuracy_mod" in attacker) else 0
+		if attacker.has_passive and attacker.passive_name == "Clear Body" and att_acc_mod < 0:
+			att_acc_mod = 0
+		if attacker.has_passive and attacker.passive_name == "Hustle":
+			att_acc_mod -= 15
 		var def_eva_mod = defender.temp_evasion_mod if ("temp_evasion_mod" in defender) else 0
 		var eff_acc = clamp(base_acc + att_acc_mod - def_eva_mod, 25, 100)
 		if eff_acc < 100:
 			var roll = randi_range(1, 100)
 			if roll > eff_acc:
-				var reason = ""
-				if def_eva_mod > 0:
-					reason = " (Evaded! 💨 +%d%%)" % def_eva_mod
-				elif att_acc_mod < 0:
-					reason = " (Obscured! 🎯 %d%%)" % eff_acc
-				else:
-					reason = " (🎯 ACC: %d%%)" % eff_acc
-				log_action("[b]%s[/b] used [color=cyan]%s[/color], but it [color=red]missed![/color]%s" % [attacker.name, move.name, reason])
+				log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=red]%s[/color] (%d%%)" % [attacker.name, move.name, GameData.tr_text("Missed!", "¡Falló!"), eff_acc], move_side)
 				shake_node(defender_visual)
 				update_ui()
 				return
@@ -3179,83 +3512,52 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			note_text += " [color=yellow](Close Combat: -%d DMG for partial energy)[/color]" % (missing * 6)
 
 	# 8. Modificadores de daño del atacante
-	# Wise Glasses (Lentes Especiales: +1 DMG en cualquier Move que utilice)
 	if attacker.held_item in ["wise_glasses", "lentes_especiales", "gafas_especiales"] and raw_damage > 0:
-		raw_damage += 1
-		note_text += " [color=#80DEEA]Wise Glasses (+1 DMG)![/color]"
-
-	# Twisted Spoon (Cuchara Torcida: +2 DMG a movimientos de tipo Psíquico)
-	if attacker.held_item in ["twisted_spoon", "cuchara_torcida"] and move.type == "PSYCHIC" and raw_damage > 0:
 		raw_damage += 2
-		note_text += " [color=#CE93D8]Twisted Spoon (+2 Psychic DMG)![/color]"
+		note_text += " [color=#80DEEA](+2 Glasses)[/color]"
+
+	if attacker.held_item in ["twisted_spoon", "cuchara_torcida"] and move.type == "PSYCHIC" and raw_damage > 0:
+		raw_damage += 4
+		note_text += " [color=#CE93D8](+4 Spoon)[/color]"
 
 	# Sinnoh Environmental bonuses (Ep 305 Eerie Mist & Ep 307 Hail Blizzard)
 	if GameData.is_campaign_mode and GameData.campaign_submode == "ADVENTURE":
 		var cur_ep = GameData.adventure_current_episode
 		if cur_ep == 305 and move.type in ["DARK", "PSYCHIC", "GHOST"]:
-			raw_damage += 2
-			note_text += " [color=purple]Eerie Mist (+2 Spectral DMG)![/color]"
+			raw_damage += 3
+			note_text += " [color=purple](+3 Mist)[/color]"
 		elif cur_ep == 307 and move.type in ["WATER", "ICE"]:
-			raw_damage += 2
-			note_text += " [color=cyan]Hail Blizzard (+2 Ice DMG)![/color]"
-
-	# Focus Energy (Rattata)
-	if attacker.has_passive and attacker.passive_name == "Focus Energy" and att_spd > def_spd:
-		raw_damage += 1
-		note_text += " [color=cyan]Focus Energy (+1 DMG for higher SPD)![/color]"
-		
-	# Furia / Rage (Red Gyarados)
-	if attacker.has_passive and (attacker.passive_name in ["Furia", "Rage"]):
-		if attacker.current_hp <= int(ceil(float(attacker.max_hp) * 0.5)) or attacker.took_damage_last_turn:
-			raw_damage += 2
-			note_text += " [color=crimson]Furia (+2 DMG)![/color]"
-			
-	# Furia Desatada / Unbridled Rage (Red Gyarados Boss)
-	if attacker.has_passive and (attacker.passive_name in ["Furia Desatada", "Unbridled Rage"]):
-		raw_damage += 3
-		note_text += " [color=crimson]Furia Desatada (+3 DMG)![/color]"
-
-	# Escalada Furiosa (Enraged Mewtwo Boss: +1 DMG entre más rondas dure la pelea)
-	if attacker.has_passive and (attacker.passive_name in ["Escalada Furiosa", "Enraged Escalation"]):
-		var rage_bonus = max(0, round_number - 1)
-		if rage_bonus > 0 and raw_damage > 0:
-			raw_damage += rage_bonus
-			note_text += " [color=#CE93D8]Escalada Furiosa (+%d DMG)![/color]" % rage_bonus
-		
-	# Ira Celestial (Celestial Lugia & Celestial Ho-Oh: +3 DMG al caer su compañero)
-	if attacker.has_passive and (attacker.passive_name in ["Ira Celestial", "Celestial Wrath", "Vínculo Celestial"]) and bool(attacker.get("celestial_enraged")):
-		if raw_damage > 0:
 			raw_damage += 3
-			note_text += " [color=#FFD700]Ira Celestial (+3 DMG)![/color]"
-		
-	# Guts / Agallas (+3 DMG si sufre un estado alterado)
-	if attacker.has_passive and attacker.passive_name == "Guts":
-		if attacker.burn_turns > 0 or attacker.is_poisoned or attacker.is_paralyzed or attacker.is_asleep_turns > 0 or attacker.is_frozen:
-			raw_damage += 3
-			note_text += " [color=crimson]Guts (+3 DMG from status condition)![/color]"
+			note_text += " [color=cyan](+3 Blizzard)[/color]"
+
+	# Pasivas ofensivas unificadas (Huge Power, Hustle, Technician, Guts, Focus Energy, Drought, Drizzle, etc.)
+	var off_res = _apply_offensive_passives(raw_damage, attacker, defender, move, att_spd, def_spd)
+	raw_damage = int(off_res["dmg"])
+	note_text += str(off_res["note"])
 		
 	# Flash Cannon bono cargado
 	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER":
 		raw_damage += attacker.shield_breaker_bonus
-		note_text += " [color=yellow]Flash Cannon (+%d DMG)![/color]" % attacker.shield_breaker_bonus
+		note_text += " [color=yellow](+%d)[/color]" % attacker.shield_breaker_bonus
 		attacker.shield_breaker_bonus = 0
 
-	# Bufos de daño acumulados (Growth, Calm Mind, Belly Drum, Tail Whip, Mist)
-	if attacker.damage_buff != 0 and raw_damage > 0:
+	# Bufos de daño acumulados (ignorados si el defensor tiene Unaware)
+	var def_is_unaware = (defender.has_passive and defender.passive_name == "Unaware")
+	if attacker.damage_buff != 0 and raw_damage > 0 and not def_is_unaware:
 		raw_damage = max(1, raw_damage + attacker.damage_buff)
-		note_text += " [color=cyan]Stat Buff (%+d DMG)![/color]" % attacker.damage_buff
+		note_text += " [color=cyan](%+d Buff)[/color]" % attacker.damage_buff
 		if move.effect_type not in ["DMG_BOOST", "RELAXED", "GROWING", "COVER", "METAMORPHOSIS"] and attacker.damage_buff_turns > 0 and attacker.damage_buff_turns < 50:
 			attacker.damage_buff_turns -= 1
 			if attacker.damage_buff_turns <= 0:
 				attacker.damage_buff = 0
 
-	# Terreno y efectos de campo
-	if grassy_terrain_turns > 0 and move.type == "GRASS":
+	# Terreno y efectos de campo (omitidos si Air Lock está activo)
+	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS":
 		raw_damage += 4
-		note_text += " [color=green]Grassy Terrain (+4 DMG)![/color]"
+		note_text += " [color=green](+4 Grass)[/color]"
 	if attacker.ground_boost_turns > 0 and move.type == "GROUND":
 		raw_damage += 4
-		note_text += " [color=orange]Rock Polish (+4 Ground DMG)![/color]"
+		note_text += " [color=orange](+4 Ground)[/color]"
 
 	# Snowball / Rolling (uso consecutivo del mismo movimiento)
 	if attacker.last_move_used == move.name:
@@ -3370,14 +3672,20 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		defender.is_digging = false
 		defender.charging_move = ""
 
-	# Golpe Crítico (CRITICAL)
+	# Golpe Crítico (CRITICAL + Super Luck + Sniper)
+	var crit_chance: float = 0.0
 	if move.effect_type == "CRITICAL":
-		var crit_chance = 0.35 if ("35%" in move.description or move.name in ["Crabhammer", "Psycho Cut", "Blaze Kick", "Spacial Rend", "Aeroblast", "Stone Edge", "Leaf Blade"]) else 0.25
-		if randf() < crit_chance:
-			var crit_b = max(1, int(round(float(raw_damage) * 0.50)))
-			raw_damage += crit_b
-			single_hit_crit = true
-			note_text += " [color=yellow]" + (GameData.tr_text("Critical Hit! (+50%% DMG: +%d)", "¡Golpe Crítico! (+50%% DMG: +%d)") % crit_b) + "[/color]"
+		crit_chance = 0.35 if ("35%" in move.description or move.name in ["Crabhammer", "Psycho Cut", "Blaze Kick", "Spacial Rend", "Aeroblast", "Stone Edge", "Leaf Blade"]) else 0.25
+	if attacker.has_passive and attacker.passive_name == "Super Luck":
+		crit_chance += 0.25
+	elif attacker.has_passive and attacker.passive_name == "Sniper":
+		crit_chance += 0.10
+	if crit_chance > 0.0 and raw_damage > 0 and randf() < min(0.85, crit_chance):
+		var crit_mult = 1.00 if (attacker.has_passive and attacker.passive_name == "Sniper") else 0.50
+		var crit_b = max(1, int(round(float(raw_damage) * crit_mult)))
+		raw_damage += crit_b
+		single_hit_crit = true
+		note_text += " [color=yellow]" + ("CRIT x2!" if crit_mult >= 1.0 else "CRIT!") + "[/color]"
 
 	# Tirada de dado de Pichu Shock (Thunder Shock)
 	if ("is_pichu_shock" in move and move.is_pichu_shock):
@@ -3408,18 +3716,21 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	if raw_damage > 0:
 		final_damage = raw_damage
 		
+		var is_super_eff_hit: bool = false
 		# Dragon Fang (Colmillo Dragón): Si es un Dragón siempre hace DMG con ventaja de tipo
 		var has_dragon_fang = (attacker.held_item == "dragon_fang" and GameData.is_pokemon_dragon(attacker))
 		if has_dragon_fang:
 			final_damage = int(round(float(final_damage) * WEAKNESS_MULTIPLIER))
-			note_text += " [color=yellow]Dragon Fang forces type advantage! (x2 DMG)[/color]"
+			is_super_eff_hit = true
+			note_text += " [color=yellow](x2 Dragon Fang)[/color]"
 		# Daño Verdadero Fijo (Sonic Boom, Night Shade)
 		elif move.effect_type == "FIXED_DMG" or move.name in ["Sonic Boom", "Night Shade"]:
-			note_text += " [color=cyan]Fixed True Damage (bypasses defense & resistance)![/color]"
+			note_text += " [color=cyan](True DMG)[/color]"
 		# Movimientos Adaptativos / Punto Débil (WEAK_SPOT / ADAPT)
 		elif move.effect_type in ["WEAK_SPOT", "ADAPT"]:
 			final_damage = int(round(float(final_damage) * WEAKNESS_MULTIPLIER))
-			note_text += " [color=yellow]Adapted to weakness! (x2 DMG)[/color]"
+			is_super_eff_hit = true
+			note_text += " [color=yellow](x2!)[/color]"
 		# Movimientos de doble o triple tipo
 		elif move.effect_type in ["DOUBLE_TYPE", "TRIPLE_TYPE"]:
 			var combo_types = ["WATER", "FIRE", "ELECTRIC"] if move.effect_type == "TRIPLE_TYPE" else (["FIGHTING", "PSYCHIC"] if move.name == "Aura Sphere" else ["FIGHTING", "WATER"])
@@ -3432,69 +3743,50 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 					all_res = false
 			if hit_weak:
 				final_damage = int(round(float(final_damage) * WEAKNESS_MULTIPLIER))
-				note_text += " [color=yellow]Super effective elemental combo! (x2 DMG)[/color]"
+				is_super_eff_hit = true
+				note_text += " [color=yellow](x2!)[/color]"
 			elif all_res:
 				final_damage = max(MIN_DAMAGE_AFTER_RESIST, int(round(float(final_damage) * RESISTANCE_MULTIPLIER)))
-				note_text += " [color=gray]Resisted elemental combo (x0.5 DMG)[/color]"
+				note_text += " [color=gray](x0.5)[/color]"
 		# Tipo estándar
 		elif GameData.types_match(defender.weakness, attack_type):
 			final_damage = int(round(float(final_damage) * WEAKNESS_MULTIPLIER))
-			note_text += " [color=yellow]" + GameData.tr_text("It's super effective! (x2 DMG)", "¡Es muy eficaz! (x2 DMG)") + "[/color]"
+			is_super_eff_hit = true
+			note_text += " [color=yellow](x2!)[/color]"
 			if defender.has_passive and defender.passive_name == "Protect":
 				defender.weakness = "NONE"
-				note_text += " [color=cyan]" + (GameData.tr_text("%s's Protect removes its weakness for the rest of battle!", "¡Protect de %s elimina su debilidad por el resto del combate!") % defender.name) + "[/color]"
+				note_text += " [color=cyan](Protect!)[/color]"
 		elif GameData.is_attack_resisted(defender.type, defender.resistant, attack_type):
 			final_damage = max(MIN_DAMAGE_AFTER_RESIST, int(round(float(final_damage) * RESISTANCE_MULTIPLIER)))
-			var is_same_type_resist = (GameData.normalize_type_key(attack_type) == GameData.normalize_type_key(defender.type)) and not GameData.types_match(defender.resistant, attack_type)
-			if is_same_type_resist:
-				note_text += " [color=gray]" + GameData.tr_text("It's not very effective... Same-type resistance (x0.5 DMG)", "No es muy eficaz... Resistencia de mismo tipo (x0.5 DMG)") + "[/color]"
-			else:
-				note_text += " [color=gray]" + GameData.tr_text("It's not very effective... (x0.5 DMG)", "No es muy eficaz... (x0.5 DMG)") + "[/color]"
+			note_text += " [color=gray](x0.5)[/color]"
 
 		# 10. Reducciones y Pasivas defensivas (omitidas si es daño verdadero fijo)
 		if move.effect_type != "FIXED_DMG" and not (move.name in ["Sonic Boom", "Night Shade"]):
-			# Charm (Pichu)
-			if defender.has_passive and defender.passive_name == "Charm" and move.type == "NORMAL":
-				final_damage = max(1, final_damage - 1)
-				note_text += " [color=pink]Charm reduces 1 Normal DMG![/color]"
-				
-			# Envenenamiento del atacante
-			if attacker.is_poisoned:
-				if not (attacker.has_passive and attacker.passive_name == "Guts"):
-					final_damage = max(1, final_damage - 1)
-					note_text += " [color=purple](Poison: -1 DMG)[/color]"
-				else:
-					note_text += " [color=crimson](Guts ignores Poison penalty)[/color]"
-				
-			# Debilitamiento por Smokescreen/Sand Attack/Fissure
-			if attacker.foe_damage_debuff > 0:
-				final_damage = max(1, final_damage - attacker.foe_damage_debuff)
-				note_text += " [color=gray](Debuff: -%d DMG)[/color]" % attacker.foe_damage_debuff
+			var def_res = _apply_defensive_passives(final_damage, attacker, defender, move, attack_type, is_super_eff_hit)
+			final_damage = int(def_res["dmg"])
+			note_text += str(def_res["note"])
+			if defender.has_passive and defender.passive_name == "Color Change":
+				defender.set("color_change_guard", false)
 				
 			# Escudo / Velo / Bloqueo
 			if defender.shield_reduction > 0:
 				final_damage = max(0, final_damage - defender.shield_reduction)
-				note_text += " [color=blue](Shield absorbed %d DMG)[/color]" % defender.shield_reduction
+				note_text += " [color=blue](Shield -%d)[/color]" % defender.shield_reduction
 				if defender.shield_turns == -1:
 					defender.shield_reduction = 0
 					defender.shield_turns = 0
-				
-			# Slimy (Ditto)
-			if defender.has_passive and defender.passive_name == "Slimy":
-				final_damage = max(1, int(ceil(final_damage * 0.5)))
-				note_text += " [color=pink]Slimy takes 50% DMG![/color]"
 				
 			# Light Screen (Wall)
 			if defender.wall_hp > 0:
 				if final_damage <= defender.wall_hp:
 					defender.wall_hp -= final_damage
-					note_text += " [color=cyan]Light Screen absorbed %d DMG (%d HP left)![/color]" % [final_damage, defender.wall_hp]
+					note_text += " [color=cyan](Wall -%d)[/color]" % final_damage
 					final_damage = 0
 				else:
 					final_damage -= defender.wall_hp
 					defender.wall_hp = 0
 					attacker.current_hp = max(0, attacker.current_hp - 4)
-					note_text += " [color=cyan]Light Screen shattered and dealt 4 counter DMG![/color]"
+					note_text += " [color=cyan](Wall -4!)[/color]"
 					spawn_floating_combat_number(attacker_visual, -4, false)
 					play_damage_hit(attacker_visual, "PSYCHIC", 4)
 
@@ -3539,12 +3831,39 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		defender.frozen_turns = 0
 		note_text += " [color=orange]" + (GameData.tr_text("Fire thawed %s out of freeze!", "¡El fuego descongeló a %s!") % defender.name) + "[/color]"
 	
-	# Conversion (Porygon)
-	if defender.has_passive and defender.passive_name == "Conversion" and final_damage > 0:
+	# Conversion (Porygon) & Color Change (Kecleon)
+	if defender.has_passive and defender.passive_name in ["Conversion", "Color Change"] and final_damage > 0:
 		defender.type = move.type
 		defender.weakness = GameData.get_default_weakness_for_type(defender.type)
 		defender.resistant = GameData.get_default_resistance_for_type(defender.type)
-		note_text += " [color=cyan]Conversion: %s adapted type to %s![/color]" % [defender.name, defender.type]
+		if defender.passive_name == "Color Change":
+			defender.set("color_change_guard", true)
+		note_text += " [color=cyan](%s → %s)[/color]" % [defender.passive_name, defender.type]
+
+	# Contact Passives (Flame Body, Poison Point, Static)
+	if final_damage > 0 and defender.current_hp > 0 and defender.has_passive and attacker.current_hp > 0:
+		var dpn_c = defender.passive_name
+		if dpn_c == "Flame Body" and attacker.burn_turns <= 0 and randf() < 0.30:
+			attacker.burn_turns = 2
+			attacker.burn_dmg = max(3, int(round(float(attacker.max_hp) * 0.06)))
+			note_text += " [color=orange](Flame Body: +🔥)[/color]"
+			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
+			if att_ov: att_ov.trigger_burn_effect()
+		elif dpn_c == "Poison Point" and not attacker.is_poisoned and randf() < 0.30:
+			attacker.is_poisoned = true
+			note_text += " [color=purple](Poison Point: +☠️)[/color]"
+			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
+			if att_ov: att_ov.trigger_poison_effect()
+		elif dpn_c == "Static" and not attacker.is_paralyzed and attacker.immune_paralyze_rounds <= 0 and randf() < 0.30:
+			attacker.is_paralyzed = true
+			attacker.paralyze_turns = 2
+			note_text += " [color=yellow](Static: +⚡)[/color]"
+			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
+			if att_ov: att_ov.trigger_paralyze_effect(1.0)
+
+	# Truant (Slaking): rests next turn after attacking
+	if attacker.has_passive and attacker.passive_name == "Truant" and final_damage > 0:
+		attacker.rest_next_turn = true
 
 	# Drenaje de Vida (LIFE_DRAIN)
 	if move.effect_type == "LIFE_DRAIN" and is_full_energy and final_damage > 0:
@@ -3634,170 +3953,186 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	# 12. Aplicación de Estados y Efectos Secundarios (si no fue anulado por Amnesia y con energía completa)
 	if not effect_annulled and is_full_energy:
 		var desc_l = move.description.to_lower()
+		var def_magic_bounce = (defender.has_passive and defender.passive_name == "Magic Bounce")
 		# Quemadura
 		var should_burn = false
 		if move.effect_type == "BURN" or move.name == "Inferno":
-			should_burn = _roll_status_proc(move)
+			should_burn = _roll_status_proc(move, attacker)
 		if should_burn:
-			if defender.burn_turns > 0:
-				note_text += " [color=gray](%s is already burned - move had no effect!)[/color]" % defender.name
+			if def_magic_bounce:
+				if attacker.burn_turns <= 0:
+					attacker.burn_turns = 2
+					attacker.burn_dmg = max(3, int(round(float(attacker.max_hp) * 0.06)))
+				note_text += " [color=magenta](Magic Bounce: 🔥!)[/color]"
+			elif defender.burn_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Burned!", Color("#f97316"))
 			else:
 				defender.burn_turns = 2
-				defender.burn_dmg = 3 if ("3 DMG" in move.description or move.name == "Inferno") else (2 if ("2 DMG" in move.description or move.name in ["Burn Up", "Fire Fang", "Fire Blast"]) else 1)
-				note_text += " [color=orange]" + (GameData.tr_text("Inflicted BURN (%d DMG x 2 turns)!", "¡Causa QUEMADURA (%d DMG x 2 rondas)!") % defender.burn_dmg) + "[/color]"
+				defender.burn_dmg = 4 if ("3 DMG" in move.description or move.name == "Inferno") else (3 if ("2 DMG" in move.description or move.name in ["Burn Up", "Fire Fang", "Fire Blast"]) else 2)
+				note_text += " [color=orange]+🔥" + GameData.tr_text("Burn", "Quemado") + "[/color]"
 				var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 				if def_overlay:
 					def_overlay.trigger_burn_effect()
 				if defender.has_passive and defender.passive_name == "Synchronize" and attacker.burn_turns <= 0:
 					attacker.burn_turns = 2
 					attacker.burn_dmg = defender.burn_dmg
-					note_text += " [color=magenta]%s's Synchronize mirrored BURN back to %s![/color]" % [defender.name, attacker.name]
+					note_text += " [color=magenta](Sync 🔥)[/color]"
 					var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 					if att_overlay:
 						att_overlay.trigger_burn_effect()
 			
 		# Envenenamiento
-		if move.effect_type == "POISON" and _roll_status_proc(move):
-			if defender.is_poisoned:
-				note_text += " [color=gray](%s is already poisoned - move had no effect!)[/color]" % defender.name
+		if move.effect_type == "POISON" and _roll_status_proc(move, attacker):
+			if def_magic_bounce:
+				attacker.is_poisoned = true
+				note_text += " [color=magenta](Magic Bounce: ☠️!)[/color]"
+			elif defender.is_poisoned:
 				spawn_floating_combat_text(defender_visual, "Already Poisoned!", Color("#a855f7"))
 			else:
 				defender.is_poisoned = true
-				note_text += " [color=purple]" + GameData.tr_text("Inflicted POISON (-1 permanent DMG)!", "¡Causa ENVENENAMIENTO (-1 DMG permanente)!") + "[/color]"
+				note_text += " [color=purple]+☠️" + GameData.tr_text("Poison", "Veneno") + "[/color]"
 				var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 				if def_overlay:
 					def_overlay.trigger_poison_effect()
 				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_poisoned:
 					attacker.is_poisoned = true
-					note_text += " [color=magenta]%s's Synchronize mirrored POISON back to %s![/color]" % [defender.name, attacker.name]
+					note_text += " [color=magenta](Sync ☠️)[/color]"
 					var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 					if att_overlay:
 						att_overlay.trigger_poison_effect()
 		elif ("causes_poison" in move and move.causes_poison) or move.effect_type == "POISON_IF_FASTER":
 			if att_spd > def_spd:
-				if defender.is_poisoned:
-					note_text += " [color=gray](%s is already poisoned - move had no effect!)[/color]" % defender.name
+				if def_magic_bounce:
+					attacker.is_poisoned = true
+					note_text += " [color=magenta](Magic Bounce: ☠️!)[/color]"
+				elif defender.is_poisoned:
 					spawn_floating_combat_text(defender_visual, "Already Poisoned!", Color("#a855f7"))
 				else:
 					defender.is_poisoned = true
-					note_text += " [color=purple]" + GameData.tr_text("Inflicted POISON (-1 permanent DMG)!", "¡Causa ENVENENAMIENTO (-1 DMG permanente)!") + "[/color]"
+					note_text += " [color=purple]+☠️" + GameData.tr_text("Poison", "Veneno") + "[/color]"
 					var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 					if def_overlay:
 						def_overlay.trigger_poison_effect()
 					if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_poisoned:
 						attacker.is_poisoned = true
-						note_text += " [color=magenta]%s's Synchronize mirrored POISON back to %s![/color]" % [defender.name, attacker.name]
+						note_text += " [color=magenta](Sync ☠️)[/color]"
 						var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 						if att_overlay:
 							att_overlay.trigger_poison_effect()
-			else:
-				note_text += " [color=gray](No poison: foe is not slower, SPD %d vs %d)[/color]" % [def_spd, att_spd]
 				
 		# Toxic (ENVENOM)
 		if move.effect_type == "ENVENOM":
 			if defender.toxic_envenomed:
-				note_text += " [color=gray](%s is already envenomed with Toxic - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Envenomed!", Color("#9333ea"))
 			elif defender.is_poisoned:
 				defender.toxic_envenomed = true
-				note_text += " [color=purple]" + GameData.tr_text("Envenomed with Toxic (1 extra DMG at round end)!", "¡Intoxicado con Toxina (1 DMG extra al final de ronda)!") + "[/color]"
-			else:
-				note_text += " [color=gray](Toxic requires foe to be poisoned first)[/color]"
+				note_text += " [color=purple]+☠️" + GameData.tr_text("Toxic", "Tóxico") + "[/color]"
 				
 		# Congelación (FREEZE)
-		if move.effect_type == "FREEZE" and _roll_status_proc(move):
+		if move.effect_type == "FREEZE" and _roll_status_proc(move, attacker):
 			if defender.is_frozen or defender.frozen_turns > 0:
-				note_text += " [color=gray](%s is already frozen - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Frozen!", Color("#38bdf8"))
 			else:
 				defender.is_frozen = true
 				defender.frozen_turns = 0
-				note_text += " [color=cyan]" + GameData.tr_text("Inflicted FREEZE (foe cannot move, max 2 rounds or thaw on Fire)!", "¡Causa CONGELACIÓN (no puede atacar, máx 2 rondas o descongela con Fuego)!") + "[/color]"
+				note_text += " [color=cyan]+❄️" + GameData.tr_text("Frozen", "Congelado") + "[/color]"
 			
 		# Sueño (SLEEP)
 		if move.effect_type == "SLEEP":
-			if defender.immune_sleep_rounds > 0:
-				note_text += " [color=gray](Immune to Sleep: recently woke up - move had no effect!)[/color]"
+			if def_magic_bounce:
+				if attacker.immune_sleep_rounds <= 0:
+					attacker.is_asleep_turns = 1 if (attacker.has_passive and attacker.passive_name == "Early Bird") else 2
+				note_text += " [color=magenta](Magic Bounce: 💤!)[/color]"
+			elif defender.has_passive and defender.passive_name in ["Insomnia", "Vital Spirit"]:
+				note_text += " [color=gray](%s)[/color]" % defender.passive_name
+				spawn_floating_combat_text(defender_visual, defender.passive_name + "!", Color("#94a3b8"))
+			elif defender.immune_sleep_rounds > 0:
 				spawn_floating_combat_text(defender_visual, "Sleep Immune!", Color("#94a3b8"))
 			elif defender.is_asleep_turns > 0:
-				note_text += " [color=gray](%s is already asleep - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Asleep!", Color("#818cf8"))
 			else:
-				defender.is_asleep_turns = 2
-				note_text += " [color=lightblue]" + GameData.tr_text("Put foe to SLEEP (2 rounds)!", "¡Pone a DORMIR al rival (2 rondas)!") + "[/color]"
+				defender.is_asleep_turns = 1 if (defender.has_passive and defender.passive_name == "Early Bird") else 2
+				note_text += " [color=lightblue]+💤" + GameData.tr_text("Sleep", "Dormido") + "[/color]"
 			
 		# Parálisis (PARALYZE / THUNDER / BOUNCE)
-		if (move.effect_type in ["PARALYZE", "THUNDER", "BOUNCE"] or move.name in ["Thunder", "Bounce"]) and _roll_status_proc(move):
-			if defender.immune_paralyze_rounds > 0:
-				note_text += " [color=gray](Immune to Paralysis: recently recovered - move had no effect!)[/color]"
+		if (move.effect_type in ["PARALYZE", "THUNDER", "BOUNCE"] or move.name in ["Thunder", "Bounce"]) and _roll_status_proc(move, attacker):
+			if def_magic_bounce:
+				if attacker.immune_paralyze_rounds <= 0:
+					attacker.is_paralyzed = true
+					attacker.paralyze_turns = 2
+				note_text += " [color=magenta](Magic Bounce: ⚡!)[/color]"
+			elif defender.immune_paralyze_rounds > 0:
 				spawn_floating_combat_text(defender_visual, "Paralyze Immune!", Color("#94a3b8"))
 			elif defender.is_paralyzed or defender.paralyze_turns > 0:
-				note_text += " [color=gray](%s is already paralyzed - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Paralyzed!", Color("#facc15"))
 			else:
 				defender.is_paralyzed = true
 				defender.paralyze_turns = 2
-				note_text += " [color=yellow]" + GameData.tr_text("Inflicted PARALYZE (-50% SPD, 25% chance cannot act, 2 rounds)!", "¡Causa PARÁLISIS (-50% VEL, 25% prob. de perder turno, 2 rondas)!") + "[/color]"
+				note_text += " [color=yellow]+⚡" + GameData.tr_text("Paralyzed", "Paralizado") + "[/color]"
 				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_paralyzed and attacker.immune_paralyze_rounds <= 0:
 					attacker.is_paralyzed = true
 					attacker.paralyze_turns = 2
-					note_text += " [color=magenta]%s's Synchronize mirrored PARALYZE back to %s![/color]" % [defender.name, attacker.name]
+					note_text += " [color=magenta](Sync ⚡)[/color]"
 			
 		# Confusión (CONFUSION)
-		if move.effect_type == "CONFUSION" and _roll_status_proc(move):
-			if defender.is_confused or defender.confused_turns > 0:
-				note_text += " [color=gray](%s is already confused - move had no effect!)[/color]" % defender.name
+		if move.effect_type == "CONFUSION" and _roll_status_proc(move, attacker):
+			if def_magic_bounce:
+				attacker.is_confused = true
+				attacker.confused_turns = 0
+				note_text += " [color=magenta](Magic Bounce: 🌀!)[/color]"
+			elif defender.has_passive and defender.passive_name in ["Own Tempo", "Oblivious"]:
+				note_text += " [color=gray](%s)[/color]" % defender.passive_name
+				spawn_floating_combat_text(defender_visual, defender.passive_name + "!", Color("#94a3b8"))
+			elif defender.is_confused or defender.confused_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Confused!", Color("#e879f9"))
 			else:
 				defender.is_confused = true
 				defender.confused_turns = 0
-				note_text += " [color=magenta]" + GameData.tr_text("Inflicted CONFUSION (35% snap out, max 3 rounds, 2 self-DMG)!", "¡Causa CONFUSIÓN (35% prob. de recuperarse, máx 3 rondas, 2 de autodaño)!") + "[/color]"
+				note_text += " [color=magenta]+🌀" + GameData.tr_text("Confused", "Confuso") + "[/color]"
 				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_confused:
 					attacker.is_confused = true
 					attacker.confused_turns = 0
-					note_text += " [color=magenta]%s's Synchronize mirrored CONFUSION back to %s![/color]" % [defender.name, attacker.name]
+					note_text += " [color=magenta](Sync 🌀)[/color]"
 			
 		# Constricción (CONSTRICT e.g. Sand Tomb / Wrap)
 		if move.effect_type == "CONSTRICT":
 			if defender.constricted_turns > 0:
-				note_text += " [color=gray](%s is already trapped - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Trapped!", Color("#fb923c"))
 			else:
-				defender.is_constricted_dmg = 2 if move.name == "Sand Tomb" else 1
+				defender.is_constricted_dmg = 4 if move.name == "Sand Tomb" else 3
 				defender.constricted_turns = 2
-				note_text += " [color=orange]Trapped foe! Cannot switch and takes %d DMG/round for 2 rounds.[/color]" % defender.is_constricted_dmg
+				note_text += " [color=orange]+🪢" + GameData.tr_text("Trapped", "Atrapado") + "[/color]"
 			
 		# Drenadoras (SEEDED e.g. Leech Seed)
 		if move.effect_type == "SEEDED":
 			if defender.is_seeded_turns > 0:
-				note_text += " [color=gray](%s is already seeded - move had no effect!)[/color]" % defender.name
 				spawn_floating_combat_text(defender_visual, "Already Seeded!", Color("#4ade80"))
 			else:
 				defender.is_seeded_turns = 3
-				note_text += " [color=green]Planted Leech Seed on foe (saps 2 HP x 3 rounds)![/color]"
+				note_text += " [color=green]+🌱Leech Seed[/color]"
 			
 		# Flinch (FLINCH)
-		if move.effect_type == "FLINCH" and _roll_status_proc(move):
-			if defender.has_passive and defender.passive_name == "Inner Focus":
-				note_text += " [color=cyan]%s's Inner Focus prevented flinching![/color]" % defender.name
-				spawn_floating_combat_text(defender_visual, "Inner Focus!", Color("#38bdf8"))
+		if move.effect_type == "FLINCH" and _roll_status_proc(move, attacker):
+			if defender.has_passive and defender.passive_name in ["Inner Focus", "Oblivious"]:
+				note_text += " [color=cyan](%s)[/color]" % defender.passive_name
+				spawn_floating_combat_text(defender_visual, defender.passive_name + "!", Color("#38bdf8"))
 			elif not defender.was_flinched_last_round:
 				defender.is_flinched = true
 				defender.flinched_this_round = true
-				note_text += " [color=yellow]Inflicted FLINCH (loses turn this round)![/color]"
-			else:
-				note_text += " [color=gray](Immune to Flinch: already flinched last round)[/color]"
+				note_text += " [color=yellow]+💫" + GameData.tr_text("Flinch", "Retroceso") + "[/color]"
 
 		# Reducción de Velocidad al rival (SLOW_FOE / BLIND)
 		if move.reduces_foe_speed or move.effect_type in ["SLOW_FOE", "BLIND"]:
-			var spd_drop = 3 if "-3" in move.description else (2 if "-2" in move.description else 1)
-			defender.temp_speed_mod = -spd_drop
-			defender.speed_mod_expires_round = round_number + 1
-			note_text += " [color=lightblue]Reduced foe's Speed by %d next round![/color]" % spd_drop
+			if defender.has_passive and defender.passive_name == "Clear Body":
+				note_text += " [color=cyan](Clear Body)[/color]"
+			else:
+				var spd_drop = 3 if "-3" in move.description else (2 if "-2" in move.description else 1)
+				defender.temp_speed_mod = -spd_drop
+				defender.speed_mod_expires_round = round_number + 1
+				note_text += " [color=lightblue](-%d VEL)[/color]" % spd_drop
 
 		# Debilitamiento al rival (WEAKEN)
-		if move.effect_type == "WEAKEN" and _roll_status_proc(move):
+		if move.effect_type == "WEAKEN" and _roll_status_proc(move, attacker):
 			defender.foe_damage_debuff = 2
 			defender.foe_damage_debuff_turns = 2
 			note_text += " [color=purple]Weakened foe: -2 DMG on next 2 rounds![/color]"
@@ -4073,16 +4408,14 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		var exp_gained: int = 0
 		if req > 0:
 			if attacker.current_exp >= req:
-				exp_log_str = " [color=#FFD700](EXP MAX: %d/%d)[/color]" % [attacker.current_exp, req]
+				exp_log_str = " [color=#FFD700](EXP MAX)[/color]"
 			else:
 				exp_gained = min(effective_damage, req - attacker.current_exp)
 				attacker.current_exp += exp_gained
 				var is_now_max = (attacker.current_exp >= req)
-				exp_log_str = " [color=#64B5F6](+%d EXP ➔ %d/%d%s)[/color]" % [
-					exp_gained, 
-					attacker.current_exp, 
-					req, 
-					" ⭐ READY TO EVOLVE!" if is_now_max else ""
+				exp_log_str = " [color=#64B5F6](+%d EXP%s)[/color]" % [
+					exp_gained,
+					" ⭐EVO!" if is_now_max else ""
 				]
 		else:
 			exp_log_str = ""
@@ -4093,9 +4426,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			if p_idx != -1 and p_idx < active_team.size():
 				active_team[p_idx]["current_exp"] = attacker.current_exp
 
-		# Exp Share (Held Item):
-		# El PKMN que lleva este objeto mientras está en banca recibe un 30% del daño efectivo provocado como EXP,
-		# incluso si el atacante activo ya está al máximo de EXP o es una fase final que no requiere EXP.
+		# Exp Share (Held Item)
 		for b_i in range(player_team.size()):
 			if player_team[b_i] == attacker:
 				continue
@@ -4108,46 +4439,44 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 					if b_actual_gain > 0:
 						b_pkmn.current_exp += b_actual_gain
 						var b_is_max: bool = (b_pkmn.current_exp >= b_req)
-						exp_log_str += " [color=#FFD54F][Exp. Share 🎒: %s +%d EXP (30%%) ➔ %d/%d%s][/color]" % [
+						exp_log_str += " [color=#FFD54F][🎒%s +%d%s][/color]" % [
 							b_pkmn.name,
 							b_actual_gain,
-							b_pkmn.current_exp,
-							b_req,
-							" ⭐ READY TO EVOLVE!" if b_is_max else ""
+							"⭐" if b_is_max else ""
 						]
 						if GameData.is_campaign_mode:
 							var active_team = GameData.get_active_campaign_team_state()
 							if b_i < active_team.size():
 								active_team[b_i]["current_exp"] = b_pkmn.current_exp
 	
-	var boost_str = " (BOOSTED)" if boosted else ""
+	var boost_str = " ⚡+" if boosted else ""
 	move_side = "PLAYER" if attacker == get_active_player() else "ENEMY"
 	if is_charged_release:
 		if move.name == "Solar Beam":
-			log_action("🌿💥 [b]%s[/b] unleashed a devastating [color=lightgreen]Solar Beam[/color] dealing [b]%d[/b] damage!%s%s" % [
+			log_action("🌿 [b]%s[/b] → [color=lightgreen]Solar Beam[/color]: [b]%d DMG[/b]%s%s" % [
 				attacker.name, final_damage, note_text, exp_log_str
 			], move_side)
 		elif move.name == "Dig":
-			log_action("⛏️💥 [b]%s[/b] emerged from underground and struck [b]%s[/b] dealing [b]%d[/b] damage!%s%s" % [
-				attacker.name, defender.name, final_damage, note_text, exp_log_str
+			log_action("⛏️ [b]%s[/b] → [color=orange]Dig[/color]: [b]%d DMG[/b]%s%s" % [
+				attacker.name, final_damage, note_text, exp_log_str
 			], move_side)
 		elif move.name == "Bounce":
-			log_action("💨💥 [b]%s[/b] crashed down from the sky on [b]%s[/b] dealing [b]%d[/b] damage!%s%s" % [
-				attacker.name, defender.name, final_damage, note_text, exp_log_str
+			log_action("💨 [b]%s[/b] → [color=cyan]Bounce[/color]: [b]%d DMG[/b]%s%s" % [
+				attacker.name, final_damage, note_text, exp_log_str
 			], move_side)
 		else:
-			log_action("💥 [b]%s[/b] unleashed [color=cyan]%s[/color] dealing [b]%d[/b] damage!%s%s" % [
+			log_action("💥 [b]%s[/b] → [color=cyan]%s[/color]: [b]%d DMG[/b]%s%s" % [
 				attacker.name, move.name, final_damage, note_text, exp_log_str
 			], move_side)
 	else:
-		var move_disp_type = GameData.tr_type(move.type)
-		var attack_msg = GameData.tr_text(
-			"[b]%s[/b] used [color=cyan]%s[/color] [%s]%s dealing [b]%d[/b] damage.%s%s",
-			"[b]%s[/b] usó [color=cyan]%s[/color] [%s]%s e infligió [b]%d[/b] de daño.%s%s"
-		)
-		log_action(attack_msg % [
-			attacker.name, move.name, move_disp_type, boost_str, final_damage, note_text, exp_log_str
-		], move_side)
+		if final_damage > 0:
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]%s: [b]%d DMG[/b]%s%s" % [
+				attacker.name, move.name, boost_str, final_damage, note_text, exp_log_str
+			], move_side)
+		else:
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]%s%s" % [
+				attacker.name, move.name, boost_str, note_text
+			], move_side)
 	
 	lunge_card(attacker_visual, attacker == get_active_player())
 	GameData.play_move_sfx(move.name)
@@ -4238,14 +4567,20 @@ func process_defeated_enemies() -> void:
 				"diamonds": d_drop
 			})
 			
-			var drop_str = "+%d G" % g_drop
+			var drop_str = "+%dG" % g_drop
 			if d_drop > 0:
-				drop_str += " & 💎 +%d Diamond%s" % [d_drop, "s" if d_drop > 1 else ""]
-			var ko_msg = GameData.tr_text(
-				"💥 [b]%s[/b] KO'd! [color=#FFD54F]Foe dropped: %s[/color]",
-				"💥 ¡[b]%s[/b] fue derrotado! [color=#FFD54F]Recompensa obtenida: %s[/color]"
-			)
-			log_action(ko_msg % [e.name, drop_str])
+				drop_str += " 💎+%d" % d_drop
+			# Pickup passive: +5G & 10% HP heal on enemy KO
+			var active_p_ko = get_active_player()
+			if active_p_ko and active_p_ko.current_hp > 0 and active_p_ko.has_passive and active_p_ko.passive_name == "Pickup":
+				combat_earned_gold += 5
+				drop_str += " (+5G Pickup)"
+				var pu_heal = max(4, int(round(float(active_p_ko.max_hp) * 0.10)))
+				var act_pu = min(pu_heal, active_p_ko.max_hp - active_p_ko.current_hp)
+				if act_pu > 0:
+					active_p_ko.current_hp += act_pu
+					spawn_floating_combat_number(player_card_img, act_pu, true)
+			log_action("💰 [color=#FFD54F]%s[/color] (%s KO)" % [drop_str, e.name], "PLAYER")
 
 # --- REVISIÓN DE CAÍDAS Y DERROTAS ---
 func _animate_faint_and_replacement(is_player: bool, fainted_pkmn, next_idx: int) -> void:
@@ -4280,11 +4615,11 @@ func _animate_faint_and_replacement(is_player: bool, fainted_pkmn, next_idx: int
 			if member.has_passive and (member.passive_name in ["Ira Celestial", "Celestial Wrath", "Vínculo Celestial"]) and not bool(member.get("celestial_enraged")):
 				member.set("celestial_enraged", true)
 				var side = "PLAYER" if is_player else "ENEMY"
-				log_action("⚡ [b]%s[/b] se enfurece por la caída de su compañero y entra en [color=gold]¡Ira Celestial![/color] (+3 DMG y +3 Velocidad permanente)!" % member.name, side)
+				log_action("⚡ [b]%s[/b]: [color=gold]%s[/color] (+30%% DMG, +10 VEL)" % [member.name, GameData.tr_text("Celestial Wrath!", "¡Ira Celestial!")], side)
 				if not is_player and enemy_card_img:
-					spawn_floating_combat_text(enemy_card_img, "⚡ ¡IRA CELESTIAL! (+3 DMG, +3 SPD)", Color("#FFD700"))
+					spawn_floating_combat_text(enemy_card_img, "⚡ +30% DMG, +10 SPD", Color("#FFD700"))
 				elif is_player and player_card_img:
-					spawn_floating_combat_text(player_card_img, "⚡ ¡IRA CELESTIAL! (+3 DMG, +3 SPD)", Color("#FFD700"))
+					spawn_floating_combat_text(player_card_img, "⚡ +30% DMG, +10 SPD", Color("#FFD700"))
 		
 	var orig_pos = card_node.position
 		
@@ -4307,16 +4642,16 @@ func _animate_faint_and_replacement(is_player: bool, fainted_pkmn, next_idx: int
 				active_player_idx = next_idx
 				reset_selected_energy()
 				var new_p = get_active_player()
-				log_action("[b]%s[/b] enters the field!" % new_p.name)
+				log_action("➡️ [b]%s[/b] %s" % [new_p.name, GameData.tr_text("enters!", "¡al combate!")], "PLAYER")
 				if new_p.has_passive and new_p.passive_name == "String Shot":
-					log_action("✨ Weedle's [color=cyan]String Shot[/color] passively reduces foe's Speed by 1.")
+					log_action("✨ [b]%s[/b]: [color=cyan]String Shot[/color] (-8 SPD)" % new_p.name, "PLAYER")
 				_trigger_entry_passives(new_p, get_active_enemy(), true)
 			else:
 				active_enemy_idx = next_idx
 				var new_e = get_active_enemy()
-				log_action("[b]%s[/b] sends out [b]%s[/b]!" % [get_enemy_trainer_name(), new_e.name])
+				log_action("➡️ [b]%s[/b] %s" % [new_e.name, GameData.tr_text("enters!", "¡al combate!")], "ENEMY")
 				if new_e.has_passive and new_e.passive_name == "String Shot":
-					log_action("✨ Weedle's [color=cyan]String Shot[/color] passively reduces foe's Speed by 1.")
+					log_action("✨ [b]%s[/b]: [color=cyan]String Shot[/color] (-8 SPD)" % new_e.name, "ENEMY")
 				_trigger_entry_passives(new_e, get_active_player(), false)
 			
 			# Actualiza la UI con los nuevos datos, textura y stats del Pokémon entrante
@@ -4361,7 +4696,7 @@ func check_active_faint() -> bool:
 	
 	if active_e and active_e.current_hp <= 0 and not is_enemy_fainting and not is_crystal_onix_boss_battle():
 		var next_e_idx = find_next_alive_enemy()
-		log_action("[b]%s's %s fainted![/b]" % [get_enemy_trainer_name(), active_e.name])
+		log_action("💀 [b]%s[/b] %s" % [active_e.name, GameData.tr_text("fainted!", "¡KO!")], "ENEMY")
 		_animate_faint_and_replacement(false, active_e, next_e_idx)
 		triggered = true
 		if next_e_idx == -1:
@@ -4370,7 +4705,7 @@ func check_active_faint() -> bool:
 			
 	if active_p and active_p.current_hp <= 0 and not is_player_fainting:
 		var next_p_idx = find_next_alive_player()
-		log_action("[b]%s's %s fainted in battle![/b]" % [get_player_trainer_name(), active_p.name])
+		log_action("💀 [b]%s[/b] %s" % [active_p.name, GameData.tr_text("fainted!", "¡KO!")], "PLAYER")
 		_animate_faint_and_replacement(true, active_p, next_p_idx)
 		triggered = true
 		if next_p_idx == -1:
@@ -4417,7 +4752,7 @@ func check_team_defeat() -> bool:
 	if player_all_dead:
 		is_battle_over = true
 		if enemy_all_dead:
-			log_action("[b][color=orange]⚔️ Double K.O.! Both teams have fainted simultaneously.[/color][/b]")
+			log_action("[b][color=orange]⚔️ %s[/color][/b]" % GameData.tr_text("Double K.O.!", "¡Doble K.O.!"), "GLOBAL")
 		if GameData.is_campaign_mode:
 			var active_team = GameData.get_active_campaign_team_state()
 			for i in range(min(player_team.size(), active_team.size())):
@@ -5592,24 +5927,15 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 		if move.effect_type == "MINIMIZE" and energy_spent < eff_cost:
 			dmg = max(1, dmg - ((eff_cost - energy_spent) * 6))
 
-	# Bonos del atacante
-	if attacker.has_passive and attacker.passive_name == "Focus Energy" and att_spd > def_spd:
-		dmg += 1
-	if attacker.has_passive and (attacker.passive_name in ["Escalada Furiosa", "Enraged Escalation"]):
-		var rage_bonus = max(0, round_number - 1)
-		if rage_bonus > 0 and dmg > 0:
-			dmg += rage_bonus
-	if attacker.has_passive and (attacker.passive_name in ["Ira Celestial", "Celestial Wrath", "Vínculo Celestial"]) and bool(attacker.get("celestial_enraged")):
-		if dmg > 0:
-			dmg += 3
-	if attacker.has_passive and attacker.passive_name == "Guts":
-		if attacker.burn_turns > 0 or attacker.is_poisoned or attacker.is_paralyzed or attacker.is_asleep_turns > 0 or attacker.is_frozen:
-			dmg += 3
+	# Bonos del atacante (pasivas unificadas)
+	var pred_off = _apply_offensive_passives(dmg, attacker, defender, move, att_spd, def_spd)
+	dmg = int(pred_off["dmg"])
 	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER":
 		dmg += attacker.shield_breaker_bonus
-	if attacker.damage_buff != 0 and dmg > 0:
+	var def_unaware_p = (defender.has_passive and defender.passive_name == "Unaware")
+	if attacker.damage_buff != 0 and dmg > 0 and not def_unaware_p:
 		dmg = max(1, dmg + attacker.damage_buff)
-	if grassy_terrain_turns > 0 and move.type == "GRASS":
+	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS":
 		dmg += 4
 	if attacker.ground_boost_turns > 0 and move.type == "GROUND":
 		dmg += 4
@@ -5688,9 +6014,19 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 			dmg += 6
 			attack_type = "GRASS"
 
-	# Inmunidad por Levitate a daño de Tierra
-	if defender.has_passive and defender.passive_name == "Levitate" and (attack_type == "GROUND" or move.type == "GROUND"):
-		return 0
+	# Inmunidades defensivas por Pasiva
+	if defender.has_passive:
+		var d_pn = defender.passive_name
+		if d_pn == "Levitate" and (attack_type == "GROUND" or move.type == "GROUND"):
+			return 0
+		if d_pn == "Water Absorb" and (attack_type == "WATER" or move.type == "WATER"):
+			return 0
+		if d_pn == "Volt Absorb" and (attack_type == "ELECTRIC" or move.type == "ELECTRIC"):
+			return 0
+		if d_pn == "Flash Fire" and (attack_type == "FIRE" or move.type == "FIRE"):
+			return 0
+		if d_pn == "Wonder Guard" and move.base_damage > 0 and not GameData.types_match(defender.weakness, attack_type):
+			return 0
 
 	# Earthquake vs Dig
 	if defender.is_digging and move.name == "Earthquake":
@@ -5700,30 +6036,31 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 	if move.effect_type == "BOOST_DMG_TYPE" and is_full_energy:
 		dmg += _get_boost_dmg_type_bonus(move, defender)
 
-	# Wise Glasses (Lentes Especiales: +1 DMG en cualquier Move que utilice)
+	# Wise Glasses & Twisted Spoon
 	if attacker.held_item in ["wise_glasses", "lentes_especiales", "gafas_especiales"] and dmg > 0:
-		dmg += 1
-
-	# Twisted Spoon (Cuchara Torcida: +2 DMG a movimientos de tipo Psíquico)
-	if attacker.held_item in ["twisted_spoon", "cuchara_torcida"] and move.type == "PSYCHIC" and dmg > 0:
 		dmg += 2
+	if attacker.held_item in ["twisted_spoon", "cuchara_torcida"] and move.type == "PSYCHIC" and dmg > 0:
+		dmg += 4
 
-	# Sinnoh Environmental bonuses (Ep 305 Eerie Mist & Ep 307 Hail Blizzard)
+	# Sinnoh Environmental bonuses
 	if GameData.is_campaign_mode and GameData.campaign_submode == "ADVENTURE":
 		var cur_ep = GameData.adventure_current_episode
 		if cur_ep == 305 and move.type in ["DARK", "PSYCHIC", "GHOST"]:
-			dmg += 2
+			dmg += 3
 		elif cur_ep == 307 and move.type in ["WATER", "ICE"]:
-			dmg += 2
+			dmg += 3
 
 	# Debilidad / Resistencia
 	if dmg > 0:
+		var pred_super = false
 		if attacker.held_item == "dragon_fang" and GameData.is_pokemon_dragon(attacker):
 			dmg = int(round(float(dmg) * WEAKNESS_MULTIPLIER))
+			pred_super = true
 		elif move.effect_type == "FIXED_DMG" or move.name in ["Sonic Boom", "Night Shade"]:
 			return dmg
 		elif move.effect_type in ["WEAK_SPOT", "ADAPT"]:
 			dmg = int(round(float(dmg) * WEAKNESS_MULTIPLIER))
+			pred_super = true
 		elif move.effect_type in ["DOUBLE_TYPE", "TRIPLE_TYPE"]:
 			var combo_types = ["WATER", "FIRE", "ELECTRIC"] if move.effect_type == "TRIPLE_TYPE" else (["FIGHTING", "PSYCHIC"] if move.name == "Aura Sphere" else ["FIGHTING", "WATER"])
 			var hit_weak = false
@@ -5735,26 +6072,21 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 					all_res = false
 			if hit_weak:
 				dmg = int(round(float(dmg) * WEAKNESS_MULTIPLIER))
+				pred_super = true
 			elif all_res:
 				dmg = max(MIN_DAMAGE_AFTER_RESIST, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 		elif GameData.types_match(defender.weakness, attack_type):
 			dmg = int(round(float(dmg) * WEAKNESS_MULTIPLIER))
+			pred_super = true
 		elif GameData.is_attack_resisted(defender.type, defender.resistant, attack_type):
 			dmg = max(MIN_DAMAGE_AFTER_RESIST, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 
-		# Reducciones defensivas
-		if defender.has_passive and defender.passive_name == "Charm" and move.type == "NORMAL":
-			dmg = max(1, dmg - 1)
-		if attacker.is_poisoned:
-			if not (attacker.has_passive and attacker.passive_name == "Guts"):
-				dmg = max(1, dmg - 1)
-		if attacker.foe_damage_debuff > 0:
-			dmg = max(1, dmg - attacker.foe_damage_debuff)
+		# Reducciones defensivas unificadas
+		var pred_def = _apply_defensive_passives(dmg, attacker, defender, move, attack_type, pred_super)
+		dmg = int(pred_def["dmg"])
 		var ignore_shield = (move.effect_type == "SHIELD_BREAKER" and is_full_energy and ("shatter" in move.description.to_lower() or "shield" in move.description.to_lower()))
 		if defender.shield_reduction > 0 and not ignore_shield:
 			dmg = max(0, dmg - defender.shield_reduction)
-		if defender.has_passive and defender.passive_name == "Slimy":
-			dmg = max(1, int(ceil(dmg * 0.5)))
 
 	return max(0, dmg)
 
@@ -5885,8 +6217,9 @@ func _on_move_button_pressed(move_idx: int) -> void:
 	var eff_cost = get_effective_move_cost(move, actor, defender)
 	var eff_min = min(move.min_energy_req, eff_cost)
 	
+	var act_side = "ENEMY" if is_p2 else "PLAYER"
 	if actor.current_energy < eff_min:
-		log_action("[color=red]Not enough energy to use %s! Requires at least %d⚡, you have %d⚡.[/color]" % [move.name, eff_min, actor.current_energy])
+		log_action("[color=red]%s (%d/%d⚡)[/color]" % [GameData.tr_text("Need %d⚡ for %s" % [eff_min, move.name], "Requiere %d⚡ (%s)" % [eff_min, move.name]), actor.current_energy, actor.max_energy], act_side)
 		return
 		
 	var selected_spend = selected_energy_move1 if move_idx == 0 else selected_energy_move2
@@ -5898,7 +6231,7 @@ func _on_move_button_pressed(move_idx: int) -> void:
 		if selected_spend < eff_min or selected_spend > max_cost:
 			selected_spend = clamp(actor.current_energy, eff_min, eff_cost)
 		elif selected_spend > actor.current_energy:
-			log_action("[color=red]Not enough energy to spend %d⚡ (you have %d⚡)![/color]" % [selected_spend, actor.current_energy])
+			log_action("[color=red]%s (%d/%d⚡)[/color]" % [GameData.tr_text("Not enough energy", "Energía insuficiente"), actor.current_energy, actor.max_energy], act_side)
 			return
 			
 	execute_player_move(move, false, selected_spend)
@@ -5918,12 +6251,13 @@ func _on_passive_pressed() -> void:
 	var actor_img = enemy_card_img if is_p2 else player_card_img
 	var defender_img = player_card_img if is_p2 else enemy_card_img
 	
+	var p_side = "ENEMY" if is_p2 else "PLAYER"
 	if actor.has_passive and actor.passive_name == "Turtle Shell":
 		if not actor.took_damage_last_turn:
-			log_action("[color=yellow]Turtle Shell requires taking damage on the previous turn![/color]")
+			log_action("[color=yellow]%s[/color]" % GameData.tr_text("Turtle Shell needs prior hit!", "¡Turtle Shell requiere daño previo!"), p_side)
 			return
 		if actor.current_energy < 1:
-			log_action("[color=red]You need at least 1⚡ to activate Turtle Shell![/color]")
+			log_action("[color=red]%s[/color]" % GameData.tr_text("Need 1⚡ for Turtle Shell!", "¡Requiere 1⚡!"), p_side)
 			return
 			
 		can_player_act = false
@@ -5938,8 +6272,7 @@ func _on_passive_pressed() -> void:
 			dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 		defender.current_hp = max(0, defender.current_hp - dmg)
 		
-		var prefix = "🔵 Player 2's " if is_p2 else ""
-		log_action("%s[b]%s[/b] activated passive [color=cyan]Turtle Shell[/color] dealing [b]%d[/b] damage and gaining [b]+2 Speed[/b]!" % [prefix, actor.name, dmg])
+		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [actor.name, dmg], p_side)
 		lunge_card(actor_img, not is_p2)
 		play_damage_hit(defender_img, "NORMAL", dmg)
 		spawn_floating_combat_number(defender_img, -dmg, false)
@@ -5967,8 +6300,9 @@ func _on_recover_pressed() -> void:
 	var is_p2 = (not is_player_turn and GameData.is_pvp_mode)
 	var is_p = not is_p2
 	var actor = get_active_enemy() if is_p2 else get_active_player()
+	var rec_side = "ENEMY" if is_p2 else "PLAYER"
 	if actor.current_energy >= actor.max_energy:
-		log_action("[color=yellow]%s's energy is already full (%d/%d)![/color]" % [actor.name, actor.current_energy, actor.max_energy])
+		log_action("[color=yellow]%s: %s (%d/%d⚡)[/color]" % [actor.name, GameData.tr_text("Energy full!", "¡Energía llena!"), actor.current_energy, actor.max_energy], rec_side)
 		return
 
 	if not _check_action_impeding_status(actor, is_p):
@@ -5981,12 +6315,7 @@ func _on_recover_pressed() -> void:
 	actor.current_energy += rec
 	if not is_p2 and GameData.is_campaign_mode:
 		GameData.add_daily_mission_progress("recharge_energy", 1)
-	var prefix = "🔵 Player 2's " if is_p2 else ""
-	var p_rec_msg = GameData.tr_text(
-		"%s[b]%s[/b] used [color=cyan]Recharge[/color] and restored [b]+%d[/b] Energy (⚡ %d/%d).",
-		"%s[b]%s[/b] usó [color=cyan]Recargar[/color] y recuperó [b]+%d[/b] de Energía (⚡ %d/%d)."
-	)
-	log_action(p_rec_msg % [prefix, actor.name, rec, actor.current_energy, actor.max_energy])
+	log_action("⚡ [b]%s[/b] +%d⚡ (%d/%d)" % [actor.name, rec, actor.current_energy, actor.max_energy], rec_side)
 	GameData.play_combat_sfx("power up.wav")
 	var actor_visual = enemy_card_img if is_p2 else player_card_img
 	spawn_floating_combat_number(actor_visual, rec, false, false, true)
@@ -6011,10 +6340,17 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 	if not _is_turn_action_allowed():
 		return
 	var is_p2 = (not is_player_turn and GameData.is_pvp_mode)
+	var sw_side = "ENEMY" if is_p2 else "PLAYER"
 	var current = get_active_enemy() if is_p2 else get_active_player()
-	if current and current.is_constricted_dmg > 0:
-		log_action("[color=red]%s is trapped by Constrict/Sand Tomb and cannot switch![/color]" % current.name)
-		return
+	var foe_active = get_active_player() if is_p2 else get_active_enemy()
+	var can_run_away = (current and current.has_passive and current.passive_name == "Run Away")
+	if current and not can_run_away:
+		if current.is_constricted_dmg > 0:
+			log_action("[color=red]%s: %s[/color]" % [current.name, GameData.tr_text("Trapped!", "¡Atrapado!")], sw_side)
+			return
+		if foe_active and foe_active.current_hp > 0 and foe_active.has_passive and foe_active.passive_name == "Shadow Tag":
+			log_action("[color=purple]%s: %s (Shadow Tag)[/color]" % [current.name, GameData.tr_text("Cannot switch!", "¡No puede cambiar!")], sw_side)
+			return
 
 	var benched_indices = get_benched_enemy_indices() if is_p2 else get_benched_player_indices()
 	if benched_slot_idx >= benched_indices.size():
@@ -6024,7 +6360,7 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 	var target_pkmn = current_team[target_idx]
 	
 	if target_pkmn.current_hp <= 0:
-		log_action("[color=red]%s has fainted and cannot enter battle![/color]" % target_pkmn.name)
+		log_action("[color=red]%s: KO[/color]" % target_pkmn.name, sw_side)
 		return
 		
 	can_player_act = false
@@ -6062,7 +6398,7 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 		active_enemy_idx = target_idx
 		reset_selected_energy()
 		_trigger_entry_passives(target_pkmn, get_active_player(), false)
-		log_action("🔵 Player 2 called back [b]%s[/b] and sent out [b]%s[/b]!" % [current.name, target_pkmn.name])
+		log_action("🔄 %s → [b]%s[/b]" % [current.name, target_pkmn.name], "ENEMY")
 		
 		var orig_e_pos = enemy_card_img.position
 		update_ui()
@@ -6094,7 +6430,7 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 		active_player_idx = target_idx
 		reset_selected_energy()
 		_trigger_entry_passives(target_pkmn, get_active_enemy(), true)
-		log_action("[b]Tactical switch![/b] [b]%s[/b] withdraws [b]%s[/b] and sends out [b]%s[/b]!" % [get_player_trainer_name(), current.name, target_pkmn.name])
+		log_action("🔄 %s → [b]%s[/b]" % [current.name, target_pkmn.name], "PLAYER")
 		
 		var orig_p_pos = player_card_img.position
 		update_ui()
@@ -6254,7 +6590,7 @@ func _execute_opponent_action(action: Dictionary) -> void:
 			var current = get_active_enemy()
 			active_enemy_idx = target_idx
 			var target_pkmn = enemy_team[target_idx]
-			log_action("🌐 %s withdraws [b]%s[/b] and sends out [b]%s[/b]!" % [GameData.online_rival_name, current.name, target_pkmn.name])
+			log_action("🔄 %s → [b]%s[/b]" % [current.name, target_pkmn.name], "ENEMY")
 			
 			var orig_e_pos = enemy_card_img.position
 			update_ui()
@@ -6287,7 +6623,7 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		var actor = get_active_enemy()
 		var rec = min(actor.recover_amount, actor.max_energy - actor.current_energy)
 		actor.current_energy += rec
-		log_action("🌐 %s charged energy (+%d ⚡)." % [GameData.online_rival_name, rec])
+		log_action("⚡ [b]%s[/b] +%d⚡ (%d/%d)" % [actor.name, rec, actor.current_energy, actor.max_energy], "ENEMY")
 		GameData.play_combat_sfx("power up.wav")
 		spawn_floating_combat_number(enemy_card_img, rec, false, false, true)
 		update_ui()
@@ -6814,40 +7150,57 @@ func _format_passive_display(pkmn, opponent) -> String:
 	if pkmn == null or not ("has_passive" in pkmn) or not pkmn.has_passive or pkmn.passive_name.is_empty():
 		return ""
 	var p_name = pkmn.passive_name
-	if p_name == "Focus Energy":
-		var my_spd = get_pokemon_effective_speed(pkmn, opponent)
-		var foe_spd = get_pokemon_effective_speed(opponent, pkmn)
-		if my_spd > foe_spd:
-			return " | ✨ " + GameData.tr_text("Focus Energy [ACTIVE: +1 DMG]", "Foco Energía [ACTIVO: +1 DMG]")
-		else:
-			return " | ✨ " + GameData.tr_text("Focus Energy [INACTIVE: SPD ≤ rival]", "Foco Energía [INACTIVO: VEL ≤ rival]")
-	elif p_name == "Guts":
-		var has_st = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0)
-		return " | 💪 " + (GameData.tr_text("Guts [ACTIVE: +3 DMG]", "Agallas [ACTIVO: +3 DMG]") if has_st else GameData.tr_text("Guts [INACTIVE]", "Agallas [INACTIVO]"))
-	elif p_name in ["Furia", "Rage"]:
-		var is_act = (pkmn.current_hp <= int(ceil(float(pkmn.max_hp) * 0.5)) or pkmn.took_damage_last_turn)
-		return " | 🔥 " + (GameData.tr_text("Rage [ACTIVE: +2 DMG]", "Furia [ACTIVO: +2 DMG]") if is_act else GameData.tr_text("Rage [INACTIVE]", "Furia [INACTIVO]"))
-	elif p_name in ["Furia Desatada", "Unbridled Rage"]:
-		return " | 🔥 " + GameData.tr_text("Unbridled Rage [ACTIVE: +3 DMG]", "Furia Desatada [ACTIVO: +3 DMG]")
-	elif p_name in ["Escalada Furiosa", "Enraged Escalation"]:
-		var bonus = max(0, round_number - 1)
-		return " | ⚡ " + (GameData.tr_text("Enraged Escalation [+%d DMG]", "Escalada Furiosa [+%d DMG]") % bonus)
-	elif p_name in ["Ira Celestial", "Celestial Wrath", "Vínculo Celestial"]:
-		var is_enraged = bool(pkmn.get("celestial_enraged"))
-		if is_enraged:
-			return " | ⚡ " + GameData.tr_text("Celestial Wrath [ACTIVE: +3 DMG, +3 SPD]", "Ira Celestial [ACTIVO: +3 DMG, +3 VEL]")
-		else:
-			return " | 🕊️ " + GameData.tr_text("Celestial Bond [Awaits Partner]", "Vínculo Celestial [Esperando Compañero]")
-	elif p_name == "Sturdy":
-		var is_full = (pkmn.current_hp == pkmn.max_hp)
-		return " | 🛡️ " + (GameData.tr_text("Sturdy [ACTIVE: Endure 1 HP]", "Robustez [ACTIVO: Aguanta 1 HP]") if is_full else GameData.tr_text("Sturdy [SPENT]", "Robustez [AGOTADO]"))
-	elif p_name in ["Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush"]:
-		var weather_act = (sandstorm_turns > 0 or grassy_terrain_turns > 0)
-		return " | ⚡ %s [%s]" % [p_name, GameData.tr_text("ACTIVE: +2 SPD", "ACTIVO: +2 VEL") if weather_act else GameData.tr_text("INACTIVE", "INACTIVO")]
-	elif p_name == "Rock Head":
-		return " | 🪨 " + GameData.tr_text("Rock Head [No Recoil]", "Cabeza Roca [Sin Retroceso]")
-	elif p_name == "Levitate":
-		return " | 🌪️ " + GameData.tr_text("Levitate [Ground Immune]", "Levitación [Inmune a Tierra]")
+	var weather_act = (sandstorm_turns > 0 or hail_turns > 0 or grassy_terrain_turns > 0) and not _is_air_lock_active()
+	match p_name:
+		"Focus Energy":
+			var my_spd = get_pokemon_effective_speed(pkmn, opponent)
+			var foe_spd = get_pokemon_effective_speed(opponent, pkmn)
+			return " | ✨ " + (GameData.tr_text("Focus Energy [+25%]", "Foco Energía [+25%]") if my_spd > foe_spd else "Focus Energy")
+		"Guts":
+			var has_st = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0)
+			return " | 💪 " + ("Guts [+30%]" if has_st else "Guts")
+		"Furia", "Rage":
+			var is_act = (pkmn.current_hp <= int(ceil(float(pkmn.max_hp) * 0.5)) or pkmn.took_damage_last_turn)
+			return " | 🔥 " + ("Furia [+25%]" if is_act else "Furia")
+		"Furia Desatada", "Unbridled Rage":
+			return " | 🔥 Furia Desatada [+25%]"
+		"Escalada Furiosa", "Enraged Escalation":
+			var bonus = max(0, round_number - 1) * 4
+			return " | ⚡ Escalada [+%d DMG]" % bonus
+		"Ira Celestial", "Celestial Wrath", "Vínculo Celestial":
+			return " | ⚡ Ira Celestial [+30%/+10]" if bool(pkmn.get("celestial_enraged")) else " | 🕊️ Vínculo Celestial"
+		"Sturdy":
+			return " | 🛡️ " + ("Sturdy [1 HP]" if pkmn.current_hp == pkmn.max_hp else "Sturdy [-]")
+		"Multiscale":
+			return " | 🛡️ " + ("Multiscale [-35%]" if pkmn.current_hp == pkmn.max_hp else "Multiscale [-]")
+		"Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush":
+			return " | ⚡ %s%s" % [p_name, " [+12 VEL]" if weather_act else ""]
+		"Huge Power":
+			return " | 💪 Huge Power [+35%]"
+		"Hustle":
+			return " | ⚔️ Hustle [+30%/-15%]"
+		"Truant":
+			return " | 😴 Truant [+40%]"
+		"Technician":
+			return " | ⚙️ Technician [+35%]"
+		"Swarm":
+			var low_hp = pkmn.current_hp <= int(ceil(float(pkmn.max_hp) * 0.50))
+			return " | 🐛 Swarm" + (" [+35%]" if low_hp else "")
+		"Flash Fire":
+			return " | 🔥 Flash Fire" + (" [+30%]" if bool(pkmn.get("flash_fire_boosted")) else "")
+		"Speed Boost":
+			var stks = int(pkmn.get("speed_boost_stacks")) * 5
+			return " | ⚡ Speed Boost" + ((" [+%d]" % stks) if stks > 0 else "")
+		"Slow Start":
+			return " | ⏳ Slow Start" + (" [-25%]" if round_number <= 2 else " [+25%]")
+		"Rock Head":
+			return " | 🪨 Rock Head"
+		"Levitate":
+			return " | 🌪️ Levitate"
+		"Wonder Guard":
+			return " | 🛡️ Wonder Guard"
+		"Slimy":
+			return " | 🛡️ Slimy [-50%]"
 	return " | ✨ %s" % p_name
 
 func update_ui() -> void:
@@ -7488,7 +7841,7 @@ func _detect_action_side(text: String) -> String:
 	or t_lower.contains("your bench") or t_lower.contains("tu banca"):
 		return "PLAYER"
 	
-	# 4. Comprobación por nombre de los Pokémon activos
+	# 4. Comprobación por nombre de TODOS los Pokémon de ambos equipos (activos y banca)
 	var cur_e = get_active_enemy()
 	var cur_p = get_active_player()
 	var e_name = cur_e.name if cur_e else ""
@@ -7498,14 +7851,18 @@ func _detect_action_side(text: String) -> String:
 		if not p_name.is_empty() and text.contains(p_name):
 			var idx_p = text.find(p_name)
 			var idx_e = text.find(e_name)
-			if idx_e < idx_p:
-				return "ENEMY"
-			else:
-				return "PLAYER"
+			return "ENEMY" if idx_e < idx_p else "PLAYER"
 		return "ENEMY"
 	
 	if not p_name.is_empty() and text.contains(p_name):
 		return "PLAYER"
+		
+	for p_mem in player_team:
+		if p_mem and not p_mem.name.is_empty() and text.contains(p_mem.name):
+			return "PLAYER"
+	for e_mem in enemy_team:
+		if e_mem and not e_mem.name.is_empty() and text.contains(e_mem.name):
+			return "ENEMY"
 		
 	if is_player_turn:
 		return "PLAYER"
@@ -8343,8 +8700,7 @@ func _on_poke_flute_action_pressed() -> void:
 	active_p.is_asleep_turns = 0
 	active_p.immune_sleep_rounds = 1
 	
-	var holder_str = (" (held by [b]%s[/b])" % holder.name) if holder != active_p else ""
-	log_action("🎶 [b]%s[/b] played the [color=gold]Poké Flute[/color]%s! [b]%s[/b] woke up! (Turn consumed) 💤✨" % [get_player_trainer_name(), holder_str, active_p.name])
+	log_action("🎶 [color=gold]Poké Flute[/color]: [b]%s[/b] %s" % [active_p.name, GameData.tr_text("woke up!", "¡despertó!")], "PLAYER")
 	GameData.play_combat_sfx("use")
 	
 	if GameData.is_campaign_mode:
@@ -8373,8 +8729,8 @@ func _on_bag_pressed() -> void:
 	if not _is_turn_action_allowed():
 		return
 	if is_crystal_onix_boss_battle():
-		var msg = GameData.tr_text("⚠️ Items cannot be used against Boss Crystal Onix!", "⚠️ ¡No se permite usar objetos contra el Boss Crystal Onix!")
-		log_action("[color=red]%s[/color]" % msg)
+		var msg = GameData.tr_text("⚠️ No items vs Crystal Onix!", "⚠️ ¡Sin objetos vs Crystal Onix!")
+		log_action("[color=red]%s[/color]" % msg, "PLAYER")
 		return
 	selected_bag_item = ""
 	bag_targets_section.visible = false
@@ -8765,8 +9121,8 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 	if not is_player_turn or is_busy:
 		return
 	if is_crystal_onix_boss_battle():
-		var msg = GameData.tr_text("⚠️ Items cannot be used against Boss Crystal Onix!", "⚠️ ¡No se permite usar objetos contra el Boss Crystal Onix!")
-		log_action("[color=red]%s[/color]" % msg)
+		var msg = GameData.tr_text("⚠️ No items vs Crystal Onix!", "⚠️ ¡Sin objetos vs Crystal Onix!")
+		log_action("[color=red]%s[/color]" % msg, "PLAYER")
 		bag_modal.visible = false
 		return
 	if target_idx < 0 or target_idx >= player_team.size():
@@ -8801,40 +9157,31 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 		target_pkmn.foe_damage_debuff = 0
 		target_pkmn.foe_damage_debuff_turns = 0
 		target_pkmn.is_flinched = false
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=lightgreen]Remedy[/color] on [b]%s[/b]! All negative status conditions were cleansed! 🌿" % [p_tname, target_pkmn.name])
+		log_action("🌿 [color=lightgreen]%s[/color] → [b]%s[/b] (%s)" % [GameData.tr_text("Remedy", "Remedio"), target_pkmn.name, GameData.tr_text("cured", "curado")], "PLAYER")
 	elif item_id == "potion":
 		healed = min(25, target_pkmn.max_hp - target_pkmn.current_hp)
 		target_pkmn.current_hp += healed
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=cyan]Potion[/color] on [b]%s[/b], restoring [color=green]+%d HP[/color]! 🧪 (%d/%d)" % [p_tname, target_pkmn.name, healed, target_pkmn.current_hp, target_pkmn.max_hp])
+		log_action("🧪 [color=cyan]%s[/color] → [b]%s[/b] ([color=green]+%d HP[/color])" % [GameData.tr_text("Potion", "Poción"), target_pkmn.name, healed], "PLAYER")
 	elif item_id == "super_potion":
 		healed = min(60, target_pkmn.max_hp - target_pkmn.current_hp)
 		target_pkmn.current_hp += healed
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=#29B6F6]Super Potion[/color] on [b]%s[/b], restoring [color=green]+%d HP[/color]! 🧪 (%d/%d)" % [p_tname, target_pkmn.name, healed, target_pkmn.current_hp, target_pkmn.max_hp])
+		log_action("🧪 [color=#29B6F6]%s[/color] → [b]%s[/b] ([color=green]+%d HP[/color])" % [GameData.tr_text("Super Potion", "Superpoción"), target_pkmn.name, healed], "PLAYER")
 	elif item_id == "hyper_potion":
 		healed = target_pkmn.max_hp - target_pkmn.current_hp
 		target_pkmn.current_hp = target_pkmn.max_hp
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=#EC407A]Hyper Potion[/color] on [b]%s[/b], restoring all [color=green]+%d HP (100%% Max)![/color] 🧪 (%d/%d)" % [p_tname, target_pkmn.name, healed, target_pkmn.current_hp, target_pkmn.max_hp])
+		log_action("🧪 [color=#EC407A]%s[/color] → [b]%s[/b] ([color=green]+%d HP[/color])" % [GameData.tr_text("Hyper Potion", "Hiperpoción"), target_pkmn.name, healed], "PLAYER")
 	elif item_id == "poke_flute":
 		target_pkmn.is_asleep_turns = 0
 		target_pkmn.immune_sleep_rounds = 1
-		var holder = get_poke_flute_holder()
-		var holder_str = (" (held by [b]%s[/b])" % holder.name) if holder and holder != target_pkmn else ""
-		var p_tname = get_player_trainer_name()
-		log_action("🎶 [b]%s[/b] played the [color=gold]Poké Flute[/color]%s! [b]%s[/b] woke up! (Turn consumed) 💤✨" % [p_tname, holder_str, target_pkmn.name])
+		log_action("🎶 [color=gold]Poké Flute[/color] → [b]%s[/b] (%s)" % [target_pkmn.name, GameData.tr_text("woke up", "despertó")], "PLAYER")
 	elif item_id == "ether":
 		energy_recovered = target_pkmn.max_energy - target_pkmn.current_energy
 		target_pkmn.current_energy = target_pkmn.max_energy
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=#B388FF]Ether[/color] on [b]%s[/b], restoring [color=yellow]+%d Energy (100%% Max)![/color] ⚡ (%d/%d)" % [p_tname, target_pkmn.name, energy_recovered, target_pkmn.current_energy, target_pkmn.max_energy])
+		log_action("⚡ [color=#B388FF]%s[/color] → [b]%s[/b] ([color=yellow]+%d⚡[/color])" % [GameData.tr_text("Ether", "Éter"), target_pkmn.name, energy_recovered], "PLAYER")
 	elif item_id == "revive":
 		target_pkmn.current_hp = max(1, int(target_pkmn.max_hp * 0.5))
 		healed = target_pkmn.current_hp
-		var p_tname = get_player_trainer_name()
-		log_action("[b]%s[/b] used [color=yellow]Revive[/color] on [b]%s[/b]! Revived with [color=green]%d HP[/color]! 💖" % [p_tname, target_pkmn.name, target_pkmn.current_hp])
+		log_action("💖 [color=yellow]%s[/color] → [b]%s[/b] ([color=green]%d HP[/color])" % [GameData.tr_text("Revive", "Revivir"), target_pkmn.name, target_pkmn.current_hp], "PLAYER")
 		
 	# Sincronizar estado en campaña activa
 	var active_team = GameData.get_active_campaign_team_state()

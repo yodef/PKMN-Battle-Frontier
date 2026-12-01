@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.7.49"
+const GAME_VERSION: String = "v0.8.0"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -145,6 +145,10 @@ class PokemonData:
 	var payday_used: bool = false
 	var ground_boost_turns: int = 0
 	var celestial_enraged: bool = false
+	var speed_boost_stacks: int = 0
+	var flash_fire_boosted: bool = false
+	var color_change_guard: bool = false
+	var intimidate_pct_debuff: float = 0.0
 	var texture_path: String
 	var passive_name: String = ""
 	var passive_desc: String = ""
@@ -207,6 +211,304 @@ class PokemonData:
 
 # Base de datos de movimientos cargada desde poke_moves.csv
 var moves_catalog: Dictionary = {}
+
+const PASSIVE_DESCS: Dictionary = {
+	"Agility": {
+		"en": "Permanently increases Speed by +10 SPD.",
+		"es": "Aumenta permanentemente la Velocidad en +10 VEL."
+	},
+	"Air Lock": {
+		"en": "Negates all weather & terrain effects; +15% DMG on all moves.",
+		"es": "Anula el clima y terreno; +15% DMG en todos los ataques."
+	},
+	"Bad Dreams": {
+		"en": "Sleeping foes lose 15% max HP at the end of each round.",
+		"es": "Rivales dormidos pierden 15% de su HP máx. al final de cada ronda."
+	},
+	"Charm": {
+		"en": "Takes 30% less DMG from Normal moves.",
+		"es": "Recibe 30% menos DMG de ataques tipo Normal."
+	},
+	"Chlorophyll": {
+		"en": "+12 SPD during Weather/Terrain; +15% DMG on Grass moves.",
+		"es": "+12 VEL durante Clima/Terreno; +15% DMG en ataques Planta."
+	},
+	"Clear Body": {
+		"en": "Immune to Attack, Speed, and Accuracy debuffs.",
+		"es": "Inmune a reducciones de Ataque, Velocidad y Precisión."
+	},
+	"Color Change": {
+		"en": "Changes type to match incoming hit and reduces next hit by 15%.",
+		"es": "Cambia al tipo del ataque recibido y reduce el siguiente golpe 15%."
+	},
+	"Conversion": {
+		"en": "Changes type to match any incoming attack.",
+		"es": "Cambia su tipo al del ataque recibido."
+	},
+	"Diamond Hoard": {
+		"en": "Invincible crystal titan. Deal damage to mine 20–50 Diamonds!",
+		"es": "Titán de cristal invencible. ¡Inflige daño para minar 20–50 Diamantes!"
+	},
+	"Download": {
+		"en": "+20% DMG when foe's HP is above 50%.",
+		"es": "+20% DMG cuando el rival tiene más del 50% de HP."
+	},
+	"Drizzle": {
+		"en": "+25% DMG on Water moves.",
+		"es": "+25% DMG en ataques tipo Agua."
+	},
+	"Drought": {
+		"en": "+25% DMG on Fire & Ground moves.",
+		"es": "+25% DMG en ataques tipo Fuego y Tierra."
+	},
+	"Early Bird": {
+		"en": "Wakes up from Sleep twice as fast (max 1 turn).",
+		"es": "Despierta del Sueño el doble de rápido (máx. 1 turno)."
+	},
+	"Escalada Furiosa": {
+		"en": "Gains +4 DMG for each elapsed round in battle.",
+		"es": "Gana +4 DMG adicional por cada ronda transcurrida."
+	},
+	"Flame Body": {
+		"en": "30% chance to Burn the attacker when hit.",
+		"es": "30% de probabilidad de Quemar al atacante al recibir un golpe."
+	},
+	"Flash Fire": {
+		"en": "Immune to Fire; being hit by Fire grants +30% Fire DMG.",
+		"es": "Inmune a Fuego; recibir Fuego otorga +30% DMG en ataques Fuego."
+	},
+	"Focus Energy": {
+		"en": "+25% DMG when faster than the opposing Pokémon.",
+		"es": "+25% DMG cuando es más rápido que el rival."
+	},
+	"Forecast": {
+		"en": "+25% DMG during Weather/Terrain (+10% DMG otherwise).",
+		"es": "+25% DMG durante Clima/Terreno (+10% DMG normalmente)."
+	},
+	"Furia": {
+		"en": "+25% DMG when at ≤50% HP or after taking damage.",
+		"es": "+25% DMG con ≤50% HP o tras recibir daño."
+	},
+	"Furia Desatada": {
+		"en": "+25% DMG on all attacks.",
+		"es": "+25% DMG en todos los ataques."
+	},
+	"Guts": {
+		"en": "+30% DMG under any status ailment; ignores Poison DMG penalty.",
+		"es": "+30% DMG bajo cualquier estado alterado; ignora penalización de Veneno."
+	},
+	"Huge Power": {
+		"en": "+35% DMG on all attacks.",
+		"es": "+35% DMG en todos los ataques."
+	},
+	"Hustle": {
+		"en": "+30% DMG on all attacks, -15% Accuracy.",
+		"es": "+30% DMG en todos los ataques, -15% Precisión."
+	},
+	"Hydration": {
+		"en": "40% chance each round to cleanse status and heal 10% max HP.",
+		"es": "40% prob. por ronda de curar estados alterados y recuperar 10% HP."
+	},
+	"Hyper Cutter": {
+		"en": "Immune to Attack debuffs; +15% DMG on all attacks.",
+		"es": "Inmune a reducciones de Ataque; +15% DMG en ataques."
+	},
+	"Inner Focus": {
+		"en": "Immune to Flinching.",
+		"es": "Inmune al Retroceso (Flinch)."
+	},
+	"Insomnia": {
+		"en": "Immune to Sleep.",
+		"es": "Inmune al Sueño."
+	},
+	"Intimidate": {
+		"en": "On entry, cuts foe's attack DMG by 25% for 2 turns.",
+		"es": "Al entrar, reduce el DMG del rival en 25% durante 2 turnos."
+	},
+	"Ira Celestial": {
+		"en": "When partner faints, permanently gains +30% DMG and +10 SPD.",
+		"es": "Si cae su compañero, gana +30% DMG y +10 VEL permanentemente."
+	},
+	"Keen Eye": {
+		"en": "Attacks never miss and ignore evasion & accuracy debuffs.",
+		"es": "Sus ataques nunca fallan e ignoran evasión y reducciones de precisión."
+	},
+	"Levitate": {
+		"en": "Immune to Ground moves and Sandstorm.",
+		"es": "Inmune a ataques tipo Tierra y Tormenta de Arena."
+	},
+	"Magic Bounce": {
+		"en": "Negates enemy status ailments and reflects them back.",
+		"es": "Bloquea estados alterados enemigos y los refleja al atacante."
+	},
+	"Multiscale": {
+		"en": "Takes 35% less DMG while at full HP.",
+		"es": "Recibe 35% menos DMG mientras tiene el HP al máximo."
+	},
+	"Multitype": {
+		"en": "+20% DMG on all moves; takes 25% less super-effective DMG.",
+		"es": "+20% DMG en todos los ataques; recibe 25% menos daño supereficaz."
+	},
+	"Natural Cure": {
+		"en": "Cleanses all status ailments upon switching out.",
+		"es": "Cura todos los estados alterados al salir del combate."
+	},
+	"Oblivious": {
+		"en": "Immune to Confusion, Flinch, and Attack debuffs.",
+		"es": "Inmune a Confusión, Retroceso y reducciones de Ataque."
+	},
+	"Overcoat": {
+		"en": "Immune to weather damage and takes 15% less DMG.",
+		"es": "Inmune al daño climático y recibe 15% menos DMG."
+	},
+	"Own Tempo": {
+		"en": "Immune to Confusion.",
+		"es": "Inmune a la Confusión."
+	},
+	"Pickup": {
+		"en": "Earns +5 extra Gold and heals 10% HP when defeating a foe.",
+		"es": "Gana +5 Oro extra y cura 10% HP al derrotar a un rival."
+	},
+	"Poison Heal": {
+		"en": "Heals 12% max HP each round instead of taking Poison damage.",
+		"es": "Cura 12% HP máx. cada ronda en lugar de sufrir daño por Veneno."
+	},
+	"Poison Point": {
+		"en": "30% chance to Poison the attacker when hit.",
+		"es": "30% de probabilidad de Envenenar al atacante al recibir un golpe."
+	},
+	"Prankster": {
+		"en": "+10 SPD; status moves gain priority.",
+		"es": "+10 VEL; movimientos de estado ganan prioridad."
+	},
+	"Pressure": {
+		"en": "Foe's moves cost +1 extra Energy (up to foe's max Energy).",
+		"es": "Los ataques del rival cuestan +1⚡ extra (hasta su energía máx.)."
+	},
+	"Protect": {
+		"en": "After taking a super-effective hit, removes its weakness for the battle.",
+		"es": "Al recibir un golpe supereficaz, elimina su debilidad el resto del combate."
+	},
+	"Regenerator": {
+		"en": "Restores 25% max HP upon switching out.",
+		"es": "Recupera 25% de su HP máx. al cambiar de Pokémon."
+	},
+	"Rock Head": {
+		"en": "Immune to recoil damage from moves.",
+		"es": "Inmune al daño de retroceso (recoil)."
+	},
+	"Run Away": {
+		"en": "Cannot be trapped; +6 SPD and +1⚡ when switching in.",
+		"es": "No puede ser atrapado; +6 VEL y +1⚡ al entrar al combate."
+	},
+	"Sand Stream": {
+		"en": "Summons Sandstorm (4 rounds) on entry; immune to Sandstorm.",
+		"es": "Invoca Tormenta de Arena (4 rondas) al entrar; inmune a ella."
+	},
+	"Serene Grace": {
+		"en": "Doubles secondary status effect chances; +15% DMG on status moves.",
+		"es": "Duplica probabilidad de efectos secundarios; +15% DMG en ataques con estado."
+	},
+	"Shadow Tag": {
+		"en": "Prevents the opposing Pokémon from switching out.",
+		"es": "Impide que el Pokémon rival cambie."
+	},
+	"Shed Skin": {
+		"en": "35% chance each round to cure any status ailment.",
+		"es": "35% de probabilidad cada ronda de curar cualquier estado alterado."
+	},
+	"Slimy": {
+		"en": "Takes 50% less DMG from all attacks.",
+		"es": "Recibe 50% menos DMG de todos los ataques."
+	},
+	"Slow Start": {
+		"en": "-25% DMG & -10 SPD in rounds 1–2; +25% DMG from round 3 onward.",
+		"es": "-25% DMG y -10 VEL en rondas 1–2; +25% DMG desde la ronda 3."
+	},
+	"Sniper": {
+		"en": "+10% crit chance; Critical hits deal x2.0 DMG instead of x1.5.",
+		"es": "+10% prob. crítico; los golpes críticos hacen x2.0 DMG."
+	},
+	"Snow Warning": {
+		"en": "Summons Hail (4 rounds) on entry; +15% DMG on Water moves.",
+		"es": "Invoca Granizo (4 rondas) al entrar; +15% DMG en ataques Agua."
+	},
+	"Solar Power": {
+		"en": "+30% DMG during Weather/Terrain.",
+		"es": "+30% DMG durante Clima/Terreno."
+	},
+	"Speed Boost": {
+		"en": "Gains +5 SPD at the end of every round.",
+		"es": "Gana +5 VEL al final de cada ronda."
+	},
+	"Static": {
+		"en": "30% chance to Paralyze the attacker when hit.",
+		"es": "30% de probabilidad de Paralizar al atacante al recibir un golpe."
+	},
+	"String Shot": {
+		"en": "Passively reduces opposing active Pokémon's Speed by -8 SPD.",
+		"es": "Reduce pasivamente la Velocidad del rival activo en -8 VEL."
+	},
+	"Sturdy": {
+		"en": "Endures a lethal hit from full HP with 1 HP remaining.",
+		"es": "Resiste un golpe letal con HP lleno quedando con 1 HP."
+	},
+	"Super Luck": {
+		"en": "+25% critical hit chance (+50% DMG on crits).",
+		"es": "+25% prob. de golpe crítico (+50% DMG en críticos)."
+	},
+	"Swarm": {
+		"en": "+35% DMG when HP is at or below 50%.",
+		"es": "+35% DMG cuando el HP está al 50% o menos."
+	},
+	"Swift Swim": {
+		"en": "+12 SPD during Weather/Terrain; +15% DMG on Water moves.",
+		"es": "+12 VEL durante Clima/Terreno; +15% DMG en ataques Agua."
+	},
+	"Synchronize": {
+		"en": "Mirrors Burn, Poison, Paralysis, or Confusion back to the attacker.",
+		"es": "Refleja Quemadura, Veneno, Parálisis o Confusión al atacante."
+	},
+	"Technician": {
+		"en": "+35% DMG on moves with ≤20 base DMG.",
+		"es": "+35% DMG en ataques con ≤20 de daño base."
+	},
+	"Thick Fat": {
+		"en": "Takes 35% less DMG from Fire & Water moves.",
+		"es": "Recibe 35% menos DMG de ataques tipo Fuego y Agua."
+	},
+	"Truant": {
+		"en": "+40% DMG on attacks, but rests 1 turn after attacking (+2⚡).",
+		"es": "+40% DMG al atacar, pero descansa 1 turno después (+2⚡)."
+	},
+	"Unaware": {
+		"en": "Ignores foe's damage buffs and debuffs.",
+		"es": "Ignora los aumentos y reducciones de daño del rival."
+	},
+	"Vital Spirit": {
+		"en": "Immune to Sleep; starts battle with +1⚡ extra Energy.",
+		"es": "Inmune al Sueño; inicia el combate con +1⚡ extra."
+	},
+	"Volt Absorb": {
+		"en": "Immune to Electric moves; heals 20% max HP when hit by Electric.",
+		"es": "Inmune a Eléctrico; cura 20% HP máx. al recibir Eléctrico."
+	},
+	"Water Absorb": {
+		"en": "Immune to Water moves; heals 20% max HP when hit by Water.",
+		"es": "Inmune a Agua; cura 20% HP máx. al recibir Agua."
+	},
+	"Wonder Guard": {
+		"en": "Only takes damage from super-effective moves (weakness type).",
+		"es": "Solo recibe daño de ataques supereficaces (su debilidad)."
+	}
+}
+
+func get_localized_passive_desc(passive_name: String, fallback: String = "") -> String:
+	var key = passive_name.strip_edges()
+	if PASSIVE_DESCS.has(key):
+		var entry = PASSIVE_DESCS[key]
+		return str(entry.get("es" if is_spanish() else "en", fallback))
+	return fallback
 
 # Catálogo completo de Pokémon cargado desde poke_stats.csv
 var pokemon_catalog: Dictionary = {} # id -> raw_dict
@@ -7560,10 +7862,12 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 	
 	# Habilidad Pasiva
 	p.passive_name = d["passive_name"]
-	p.passive_desc = d["passive_desc"]
+	p.passive_desc = get_localized_passive_desc(p.passive_name, d["passive_desc"])
 	p.has_passive = (p.passive_name.strip_edges() != "")
 	if p.has_passive and p.passive_name.strip_edges().to_lower() == "agility":
-		p.speed += 1
+		p.speed += 10
+	if p.has_passive and p.passive_name == "Vital Spirit":
+		p.current_energy = min(p.max_energy, p.current_energy + 1)
 	
 	# Movimiento Activo 1
 	var m1_acc = int(d.get("m1_acc", 100))
