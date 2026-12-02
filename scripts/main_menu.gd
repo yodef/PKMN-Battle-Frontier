@@ -1146,6 +1146,9 @@ func _ready() -> void:
 		OnlineManager.tourney_error.connect(_on_tourney_error)
 	if not OnlineManager.tourney_match_launch_ready.is_connected(_on_tourney_match_launch_ready):
 		OnlineManager.tourney_match_launch_ready.connect(_on_tourney_match_launch_ready)
+	if not GameData.ui_frame_changed.is_connected(_on_ui_frame_changed):
+		GameData.ui_frame_changed.connect(_on_ui_frame_changed)
+	_setup_settings_gba_frame_picker()
 	online_lobby_modal.visible = false
 	
 	# Modal Amigos (Friends System)
@@ -11170,44 +11173,72 @@ func _apply_pokemon_ui_theme() -> void:
 	if btn_shop:
 		_configure_dock_medallion_button(btn_shop, tex_pokemart, "ShopHoverPill", "PokéMart", 7)
 	
-	# MainCombatStage decorative card panel styling
+	# MainCombatStage GBA 9-slice frame with subtle translucency so lobby_art_bg01.jpg breathes cleanly behind
 	var stage_panel = find_child("MainCombatStage", true, false)
 	if stage_panel:
-		var stage_sb = StyleBoxFlat.new()
-		stage_sb.bg_color = Color(0.04, 0.07, 0.11, 0.95)
-		stage_sb.border_color = Color(0.24, 0.52, 0.72, 0.85)
-		stage_sb.set_border_width_all(2)
-		stage_sb.set_corner_radius_all(12)
-		stage_panel.add_theme_stylebox_override("panel", stage_sb)
+		GameData.apply_gba_frame(stage_panel, "", 8, 8, 0.78)
 
-	var make_btn_style = func(bg_c: Color, border_c: Color, corner: int = 8, bw: int = 2) -> StyleBoxFlat:
-		var sb = StyleBoxFlat.new()
-		sb.bg_color = bg_c
-		sb.border_color = border_c
-		sb.set_border_width_all(bw)
-		sb.set_corner_radius_all(corner)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
-		return sb
+	# TeamSelectModal & CollectionModal (Pokédex) authentic FireRed/Emerald Party Menu teal striped backdrop
+	for bg_path in ["TeamSelectModal/SelectBg", "CollectionModal/CollectionBg"]:
+		var bg_node = get_node_or_null(bg_path)
+		if bg_node and not bg_node.get_node_or_null("GbaTealBackdrop"):
+			var teal_tex_rect = TextureRect.new()
+			teal_tex_rect.name = "GbaTealBackdrop"
+			teal_tex_rect.texture = preload("res://assets/ui/menu_panel_teal.png")
+			teal_tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			teal_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			teal_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+			teal_tex_rect.anchors_preset = Control.PRESET_FULL_RECT
+			teal_tex_rect.anchor_right = 1.0
+			teal_tex_rect.anchor_bottom = 1.0
+			teal_tex_rect.modulate = Color(0.56, 0.68, 0.70, 0.94)
+			teal_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bg_node.add_child(teal_tex_rect)
 
-	var make_glass_btn_style = func(bg_c: Color, border_c: Color, corner: int = 10, bw: int = 2) -> StyleBoxFlat:
-		var sb = StyleBoxFlat.new()
-		sb.bg_color = bg_c
-		sb.border_color = border_c
-		sb.set_border_width_all(bw)
-		sb.set_corner_radius_all(corner)
-		sb.content_margin_left = 14
-		sb.content_margin_right = 14
-		sb.content_margin_top = 8
-		sb.content_margin_bottom = 8
-		sb.shadow_color = Color(0, 0, 0, 0.55)
-		sb.shadow_size = 4
-		sb.shadow_offset = Vector2(0, 2)
-		return sb
+	# Pokédex header: replace book icon with authentic pixel-art Pokéball + style Pokédex buttons/panels
+	var col_grid_v = get_node_or_null("CollectionModal/GridView")
+	var col_title = get_node_or_null("CollectionModal/GridView/Title")
+	if col_grid_v and col_title and not col_grid_v.get_node_or_null("PokedexTitleRow"):
+		var title_idx = col_title.get_index()
+		var title_row = HBoxContainer.new()
+		title_row.name = "PokedexTitleRow"
+		title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		title_row.add_theme_constant_override("separation", 8)
+		var ball_icon = TextureRect.new()
+		ball_icon.name = "PokedexBallIcon"
+		ball_icon.texture = tex_pokeball
+		ball_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ball_icon.custom_minimum_size = Vector2(24, 24)
+		ball_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ball_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ball_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		col_grid_v.add_child(title_row)
+		col_grid_v.move_child(title_row, title_idx)
+		col_title.reparent(title_row, false)
+		title_row.add_child(ball_icon)
+		title_row.move_child(ball_icon, 0)
+		col_title.text = "POKÉDEX"
+	if btn_close_collection:
+		GameData.apply_gba_button_style(btn_close_collection, Color("#7A2828"), Color("#E86058"))
+	if btn_back_to_grid:
+		GameData.apply_gba_button_style(btn_back_to_grid, Color("#1E5A8A"), Color("#58B4F8"))
+	if btn_prev_card:
+		GameData.apply_gba_button_style(btn_prev_card, Color("#24527A"), Color("#60B4F0"))
+	if btn_next_card:
+		GameData.apply_gba_button_style(btn_next_card, Color("#24527A"), Color("#60B4F0"))
+	for col_detail_p in [
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/HeaderPanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/LockedNoticePanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/StatsPanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/PassivePanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/Move1Panel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/Move2Panel"
+	]:
+		var dp = get_node_or_null(col_detail_p)
+		if dp is PanelContainer:
+			GameData.apply_gba_frame(dp, "", 8, 6, 0.96)
 
-	# Apply pokeball bullet icons and styling to Lobby & Login buttons
+	# Apply pokeball bullet icons and tactile GBA beveled styling to Lobby & Login buttons
 	var lobby_btns = [
 		btn_campaign,
 		btn_quick_battle,
@@ -11228,82 +11259,56 @@ func _apply_pokemon_ui_theme() -> void:
 		if btn != btn_settings and btn != btn_profile and btn != btn_friends and btn != btn_exit:
 			btn.icon = tex_pokeball
 			btn.expand_icon = false
-		btn.mouse_entered.connect(func():
-			if btn and btn.icon:
-				btn.icon = tex_pokeball_active
-			if btn:
-				btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 24.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.025, 1.025), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		)
-		btn.mouse_exited.connect(func():
-			if btn and btn.icon:
-				btn.icon = tex_pokeball
-			if btn:
-				btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 24.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		)
-		
-		var normal_sb = StyleBoxFlat.new()
-		normal_sb.bg_color = Color(0.09, 0.14, 0.20, 0.95)
-		normal_sb.border_color = Color(0.25, 0.52, 0.60)
-		normal_sb.set_border_width_all(2)
-		normal_sb.set_corner_radius_all(6)
-		normal_sb.content_margin_left = 12
-		normal_sb.content_margin_right = 12
-		
-		var hover_sb = StyleBoxFlat.new()
-		hover_sb.bg_color = Color(0.13, 0.22, 0.32, 1.0)
-		hover_sb.border_color = Color(0.40, 0.85, 0.95)
-		hover_sb.set_border_width_all(2)
-		hover_sb.set_corner_radius_all(6)
-		hover_sb.content_margin_left = 12
-		hover_sb.content_margin_right = 12
-		
-		btn.add_theme_stylebox_override("normal", normal_sb)
-		btn.add_theme_stylebox_override("hover", hover_sb)
-		btn.add_theme_stylebox_override("pressed", hover_sb)
+		if not btn.has_meta("_gba_hover_wired"):
+			btn.set_meta("_gba_hover_wired", true)
+			btn.mouse_entered.connect(func():
+				if btn and btn.icon:
+					btn.icon = tex_pokeball_active
+				if btn:
+					btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 24.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.025, 1.025), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			)
+			btn.mouse_exited.connect(func():
+				if btn and btn.icon:
+					btn.icon = tex_pokeball
+				if btn:
+					btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 24.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			)
+		GameData.apply_gba_button_style(btn, Color(0.20, 0.44, 0.58), Color(0.45, 0.85, 0.98))
 
-	# Dedicated glassmorphism floating combat buttons
+	# Dedicated tactile GBA FireRed / Emerald / WaterBlue / Gold beveled buttons
 	if btn_quick_battle:
-		btn_quick_battle.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.05, 0.14, 0.09, 0.82), Color(0.30, 0.85, 0.50), 10, 2))
-		btn_quick_battle.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.08, 0.22, 0.14, 0.92), Color(0.45, 1.0, 0.65), 10, 2))
-		btn_quick_battle.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.04, 0.10, 0.07, 0.95), Color(0.60, 1.0, 0.75), 10, 2))
+		GameData.apply_gba_button_style(btn_quick_battle, Color("#C83428"), Color("#FF8878"))
 	if btn_online_multiplayer:
-		btn_online_multiplayer.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.05, 0.12, 0.18, 0.82), Color(0.30, 0.75, 0.95), 10, 2))
-		btn_online_multiplayer.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.08, 0.18, 0.28, 0.92), Color(0.45, 0.90, 1.0), 10, 2))
-		btn_online_multiplayer.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.04, 0.08, 0.14, 0.95), Color(0.60, 0.95, 1.0), 10, 2))
+		GameData.apply_gba_button_style(btn_online_multiplayer, Color("#1E70C4"), Color("#78CEFF"))
 	if btn_campaign:
-		btn_campaign.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.14, 0.11, 0.04, 0.82), Color(0.92, 0.75, 0.25), 10, 2))
-		btn_campaign.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.22, 0.17, 0.06, 0.92), Color(1.0, 0.88, 0.40), 10, 2))
-		btn_campaign.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.10, 0.07, 0.03, 0.95), Color(1.0, 0.95, 0.55), 10, 2))
+		GameData.apply_gba_button_style(btn_campaign, Color("#249450"), Color("#86F2AE"))
+	if btn_daily_missions:
+		GameData.apply_gba_button_style(btn_daily_missions, Color("#2C6E8A"), Color("#74D4F4"))
+	if btn_achievements:
+		GameData.apply_gba_button_style(btn_achievements, Color("#B47A14"), Color("#FFE066"))
+	if btn_profile:
+		GameData.apply_gba_button_style(btn_profile, Color("#2A6088"), Color("#74C4F8"))
+	if btn_friends:
+		GameData.apply_gba_button_style(btn_friends, Color("#2A7A58"), Color("#78E8B4"))
+	if btn_settings:
+		GameData.apply_gba_button_style(btn_settings, Color("#5E4B9E"), Color("#B4A0F8"))
 	if btn_login_play:
-		btn_login_play.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.05, 0.15, 0.10, 0.82), Color(0.30, 0.85, 0.50), 10, 2))
-		btn_login_play.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.08, 0.24, 0.15, 0.92), Color(0.45, 1.0, 0.65), 10, 2))
-		btn_login_play.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.04, 0.11, 0.07, 0.95), Color(0.60, 1.0, 0.75), 10, 2))
+		GameData.apply_gba_button_style(btn_login_play, Color("#249450"), Color("#86F2AE"))
 	if btn_login_cloud:
-		btn_login_cloud.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.05, 0.12, 0.20, 0.82), Color(0.30, 0.75, 0.95), 10, 2))
-		btn_login_cloud.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.08, 0.18, 0.30, 0.92), Color(0.45, 0.90, 1.0), 10, 2))
-		btn_login_cloud.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.04, 0.08, 0.15, 0.95), Color(0.60, 0.95, 1.0), 10, 2))
+		GameData.apply_gba_button_style(btn_login_cloud, Color("#1E70C4"), Color("#78CEFF"))
 	if btn_sign_up_google:
-		btn_sign_up_google.add_theme_stylebox_override("normal", make_glass_btn_style.call(Color(0.14, 0.11, 0.04, 0.82), Color(0.92, 0.75, 0.25), 10, 2))
-		btn_sign_up_google.add_theme_stylebox_override("hover", make_glass_btn_style.call(Color(0.22, 0.17, 0.06, 0.92), Color(1.0, 0.88, 0.40), 10, 2))
-		btn_sign_up_google.add_theme_stylebox_override("pressed", make_glass_btn_style.call(Color(0.10, 0.07, 0.03, 0.95), Color(1.0, 0.95, 0.55), 10, 2))
+		GameData.apply_gba_button_style(btn_sign_up_google, Color("#C88814"), Color("#FFE066"))
 	if btn_exit:
-		btn_exit.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.16, 0.07, 0.07, 0.90), Color(0.68, 0.28, 0.28), 6, 1))
-		btn_exit.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.24, 0.09, 0.09, 1.0), Color(0.92, 0.40, 0.40), 6, 2))
-		btn_exit.add_theme_stylebox_override("pressed", make_btn_style.call(Color(0.10, 0.04, 0.04, 1.0), Color(1.0, 0.50, 0.50), 6, 2))
+		GameData.apply_gba_button_style(btn_exit, Color("#982624"), Color("#F47874"))
 
 	# AvatarModal card frame
 	var avatar_card = find_child("AvatarCard", true, false)
 	if avatar_card:
-		var ac_sb = StyleBoxFlat.new()
-		ac_sb.bg_color = Color(0.06, 0.09, 0.14, 0.98)
-		ac_sb.border_color = Color(0.28, 0.58, 0.78)
-		ac_sb.set_border_width_all(2)
-		ac_sb.set_corner_radius_all(10)
-		avatar_card.add_theme_stylebox_override("panel", ac_sb)
+		GameData.apply_gba_frame(avatar_card, "", 14, 12, 0.97)
 
 	# Trainer Status Badge with GBA border
 	var badge_sb = StyleBoxFlat.new()
@@ -11360,12 +11365,18 @@ func _apply_pokemon_ui_theme() -> void:
 		profile_stats_card.add_theme_stylebox_override("panel", teal_sb.duplicate())
 		
 	# Settings modal cards
+	var lang_panel = get_node_or_null("SettingsModal/SettingsBox/LanguagePanel")
+	if lang_panel is PanelContainer:
+		GameData.apply_gba_frame(lang_panel, "", 12, 10, 0.97)
+	var gba_frame_panel = get_node_or_null("SettingsModal/SettingsBox/GbaFramePanel")
+	if gba_frame_panel is PanelContainer:
+		GameData.apply_gba_frame(gba_frame_panel, "", 12, 10, 0.97)
 	var audio_panel = get_node_or_null("SettingsModal/SettingsBox/AudioPanel")
 	if audio_panel is PanelContainer:
-		audio_panel.add_theme_stylebox_override("panel", teal_sb.duplicate())
+		GameData.apply_gba_frame(audio_panel, "", 12, 10, 0.97)
 	var info_panel = get_node_or_null("SettingsModal/SettingsBox/InfoPanel")
 	if info_panel is PanelContainer:
-		info_panel.add_theme_stylebox_override("panel", teal_sb.duplicate())
+		GameData.apply_gba_frame(info_panel, "", 12, 10, 0.97)
 		
 	# Other modal cards
 	if welcome_card:
@@ -11594,77 +11605,49 @@ func _apply_pokemon_ui_theme() -> void:
 	_apply_retro_button_style(btn_change_campaign_team, Color(0.22, 0.70, 0.67), Color(0.35, 0.90, 0.85), true)
 	_apply_retro_button_style(btn_reset_campaign, Color(0.85, 0.28, 0.28), Color(1.00, 0.50, 0.50), false)
 	_apply_retro_button_style(btn_close_campaign, Color(0.25, 0.52, 0.60), Color(0.40, 0.85, 0.95), false)
+	_refresh_all_gba_frames()
 
 func _apply_retro_button_style(btn: Button, border_col: Color = Color(0.25, 0.52, 0.60), hover_col: Color = Color(0.40, 0.85, 0.95), with_icon: bool = false) -> void:
 	if not btn:
 		return
-	var normal_sb = StyleBoxFlat.new()
-	normal_sb.bg_color = Color(0.09, 0.14, 0.20, 0.95)
-	normal_sb.border_color = border_col
-	normal_sb.set_border_width_all(2)
-	normal_sb.set_corner_radius_all(6)
-	normal_sb.content_margin_left = 12
-	normal_sb.content_margin_right = 12
-	normal_sb.content_margin_top = 4
-	normal_sb.content_margin_bottom = 4
-	
-	var hover_sb = StyleBoxFlat.new()
-	hover_sb.bg_color = Color(0.13, 0.22, 0.32, 1.0)
-	hover_sb.border_color = hover_col
-	hover_sb.set_border_width_all(2)
-	hover_sb.set_corner_radius_all(6)
-	hover_sb.content_margin_left = 12
-	hover_sb.content_margin_right = 12
-	hover_sb.content_margin_top = 4
-	hover_sb.content_margin_bottom = 4
-	
-	var disabled_sb = StyleBoxFlat.new()
-	disabled_sb.bg_color = Color(0.06, 0.08, 0.12, 0.75)
-	disabled_sb.border_color = Color(0.18, 0.24, 0.30, 0.5)
-	disabled_sb.set_border_width_all(1)
-	disabled_sb.set_corner_radius_all(6)
-	disabled_sb.content_margin_left = 12
-	disabled_sb.content_margin_right = 12
-	disabled_sb.content_margin_top = 4
-	disabled_sb.content_margin_bottom = 4
-	
-	btn.add_theme_stylebox_override("normal", normal_sb)
-	btn.add_theme_stylebox_override("hover", hover_sb)
-	btn.add_theme_stylebox_override("pressed", hover_sb)
-	btn.add_theme_stylebox_override("disabled", disabled_sb)
+	GameData.apply_gba_button_style(btn, border_col, hover_col)
 	
 	if with_icon:
 		var tex_pokeball = preload("res://assets/ui/menu_pokeball.png")
 		var tex_pokeball_active = preload("res://assets/ui/menu_pokeball_active.png")
 		btn.icon = tex_pokeball
 		btn.expand_icon = false
-		btn.mouse_entered.connect(func():
-			if is_instance_valid(btn) and not btn.disabled:
-				btn.icon = tex_pokeball_active
-				btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 20.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.02, 1.02), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		)
-		btn.mouse_exited.connect(func():
-			if is_instance_valid(btn):
-				btn.icon = tex_pokeball
-				btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 20.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		)
+		if not btn.has_meta("_retro_hover_wired"):
+			btn.set_meta("_retro_hover_wired", true)
+			btn.mouse_entered.connect(func():
+				if is_instance_valid(btn) and not btn.disabled:
+					btn.icon = tex_pokeball_active
+					btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 20.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.02, 1.02), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			)
+			btn.mouse_exited.connect(func():
+				if is_instance_valid(btn):
+					btn.icon = tex_pokeball
+					btn.pivot_offset = Vector2(24, btn.size.y / 2.0 if btn.size.y > 0 else 20.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			)
 	else:
-		btn.mouse_entered.connect(func():
-			if is_instance_valid(btn) and not btn.disabled:
-				btn.pivot_offset = Vector2(btn.size.x / 2.0, btn.size.y / 2.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.02, 1.02), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		)
-		btn.mouse_exited.connect(func():
-			if is_instance_valid(btn):
-				btn.pivot_offset = Vector2(btn.size.x / 2.0, btn.size.y / 2.0)
-				var tw = btn.create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		)
+		if not btn.has_meta("_retro_hover_wired"):
+			btn.set_meta("_retro_hover_wired", true)
+			btn.mouse_entered.connect(func():
+				if is_instance_valid(btn) and not btn.disabled:
+					btn.pivot_offset = Vector2(btn.size.x / 2.0, btn.size.y / 2.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.02, 1.02), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			)
+			btn.mouse_exited.connect(func():
+				if is_instance_valid(btn):
+					btn.pivot_offset = Vector2(btn.size.x / 2.0, btn.size.y / 2.0)
+					var tw = btn.create_tween()
+					tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			)
 
 func _open_guide_modal(mode: String = "STADIUM", return_modal: Control = null) -> void:
 	_stadium_guide_return_modal = return_modal
@@ -11939,17 +11922,8 @@ func _on_btn_championship_history_pressed() -> void:
 			
 	championship_history_modal.visible = true
 
-func _create_pokemon_panel_stylebox() -> StyleBoxFlat:
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.12, 0.18, 0.95)
-	sb.border_color = Color(0.25, 0.52, 0.60)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_top = 12
-	sb.content_margin_right = 14
-	sb.content_margin_bottom = 12
-	return sb
+func _create_pokemon_panel_stylebox() -> StyleBox:
+	return GameData.create_gba_frame_stylebox("", 14, 12, 0.96)
 
 func _create_pokemon_textbox_stylebox() -> StyleBoxTexture:
 	var sb = StyleBoxTexture.new()
@@ -13948,9 +13922,12 @@ func _create_pack_reveal_container() -> void:
 	var btn_col = Button.new()
 	btn_col.name = "BtnCol"
 	btn_col.custom_minimum_size = Vector2(0, 40)
-	btn_col.text = "📖 View in PokéDex"
+	btn_col.text = "View in PokéDex"
+	btn_col.icon = preload("res://assets/ui/menu_pokeball.png")
+	btn_col.expand_icon = false
+	btn_col.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	btn_col.add_theme_font_size_override("font_size", 13)
-	btn_col.add_theme_color_override("font_color", Color("#40C4FF"))
+	GameData.apply_gba_button_style(btn_col, Color("#1E6FA8"), Color("#5AC8FA"))
 	btn_col.pressed.connect(func():
 		_stop_showcase_timer()
 		pack_reveal_box.visible = false
@@ -15467,6 +15444,7 @@ func _on_language_changed(_new_lang: String) -> void:
 	if _pending_tutorial_after_settings and btn_close_settings:
 		btn_close_settings.text = "🌟 Continuar al Tutorial ➡️" if GameData.is_spanish() else "🌟 Continue to Tutorial ➡️"
 	_update_lobby_header_badge()
+	_refresh_settings_gba_frame_buttons()
 	if info_version_lbl:
 		info_version_lbl.text = "Version: %s • Pokémon Battle Frontier" % GameData.GAME_VERSION
 	GameData.apply_language_to_scene_tree()
@@ -15504,9 +15482,129 @@ func _on_mute_sfx_toggled(pressed: bool) -> void:
 
 func _on_settings_pressed() -> void:
 	_apply_audio_settings()
+	_refresh_settings_gba_frame_buttons()
 	if info_version_lbl:
 		info_version_lbl.text = "Version: %s • Pokémon Battle Frontier" % GameData.GAME_VERSION
 	settings_modal.visible = true
+
+var _gba_frame_picker_btns: Dictionary = {}
+var _gba_frame_header_lbl: Label = null
+
+func _setup_settings_gba_frame_picker() -> void:
+	var settings_box = get_node_or_null("SettingsModal/SettingsBox")
+	if not settings_box or settings_box.get_node_or_null("GbaFramePanel") != null:
+		return
+
+	var panel = PanelContainer.new()
+	panel.name = "GbaFramePanel"
+	GameData.apply_gba_frame(panel, "", 12, 8, 0.97)
+
+	var vb = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	panel.add_child(vb)
+
+	_gba_frame_header_lbl = Label.new()
+	_gba_frame_header_lbl.add_theme_font_size_override("font_size", 12)
+	_gba_frame_header_lbl.add_theme_color_override("font_color", Color(1, 0.85, 0.3, 1))
+	vb.add_child(_gba_frame_header_lbl)
+
+	var grid = GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(grid)
+
+	_gba_frame_picker_btns.clear()
+	for entry in GameData.GBA_UI_FRAMES:
+		var f_key = str(entry["key"])
+		var btn = Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 30)
+		btn.add_theme_font_size_override("font_size", 10)
+		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		btn.focus_mode = Control.FOCUS_NONE
+		var sb = GameData.create_gba_frame_stylebox(f_key, 6, 4, 1.0)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+		btn.pressed.connect(func():
+			GameData.set_ui_frame(f_key, true)
+			GameData.play_combat_sfx("hit_normal")
+		)
+		grid.add_child(btn)
+		_gba_frame_picker_btns[f_key] = btn
+
+	var lang_p = settings_box.get_node_or_null("LanguagePanel")
+	settings_box.add_child(panel)
+	if lang_p:
+		settings_box.move_child(panel, lang_p.get_index() + 1)
+	_refresh_settings_gba_frame_buttons()
+
+func _refresh_settings_gba_frame_buttons() -> void:
+	var is_es = GameData.is_spanish()
+	if _gba_frame_header_lbl:
+		_gba_frame_header_lbl.text = "🎨 ESTILO DE MARCO GBA (FireRed / Esmeralda)" if is_es else "🎨 GBA WINDOW FRAME (FireRed / Emerald)"
+	for entry in GameData.GBA_UI_FRAMES:
+		var f_key = str(entry["key"])
+		var btn: Button = _gba_frame_picker_btns.get(f_key, null)
+		if not btn or not is_instance_valid(btn):
+			continue
+		var lbl_name = str(entry["name_es" if is_es else "name_en"])
+		var is_sel = (GameData.settings_ui_frame == f_key)
+		btn.text = ("✓ " + lbl_name) if is_sel else lbl_name
+		btn.add_theme_color_override("font_color", Color("#FFE066") if is_sel else Color(0.88, 0.92, 0.98))
+
+func _on_ui_frame_changed(_new_frame: String) -> void:
+	_refresh_settings_gba_frame_buttons()
+	_refresh_all_gba_frames()
+
+func _refresh_all_gba_frames() -> void:
+	var stage_panel = find_child("MainCombatStage", true, false)
+	if stage_panel:
+		GameData.apply_gba_frame(stage_panel, "", 8, 8, 0.78)
+	var panel_paths = [
+		"SettingsModal/SettingsBox/LanguagePanel",
+		"SettingsModal/SettingsBox/GbaFramePanel",
+		"SettingsModal/SettingsBox/AudioPanel",
+		"SettingsModal/SettingsBox/InfoPanel",
+		"CloudNoticeModal/CloudCard",
+		"EraseConfirmModal/EraseCard",
+		"UpdateModal/UpdateCard",
+		"ShopModal/Box/PackPanel",
+		"DailyModal/DailyBox/DailyCalendarPanel",
+		"DailyModal/DailyBox/DailyMissionsPanel",
+		"DailyModal/DailyBox/ChestPanel",
+		"CampaignHubModal/Box/ModesScroll/ModesVBox/CardAdventure",
+		"CampaignHubModal/Box/ModesScroll/ModesVBox/CardTournament",
+		"CampaignHubModal/Box/ModesScroll/ModesVBox/CardLootRates",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp1",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp2",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp3",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp4",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp5",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp6",
+		"AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp7",
+		"CampaignModal/Box/StatusCard",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/HeaderPanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/LockedNoticePanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/StatsPanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/PassivePanel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/Move1Panel",
+		"CollectionModal/DetailView/DetailsScroll/DetailsBox/Move2Panel"
+	]
+	for p_path in panel_paths:
+		var node = get_node_or_null(p_path)
+		if node is PanelContainer:
+			GameData.apply_gba_frame(node, "", 12, 10, 0.96)
+	var named_panels = ["AvatarCard", "TrainerInfoCard", "StatsCard", "ShopSection", "OnlineHubCard", "OnlineTourneyCardFrame"]
+	for n_name in named_panels:
+		var node = find_child(n_name, true, false)
+		if node is PanelContainer:
+			GameData.apply_gba_frame(node, "", 12, 10, 0.96)
+	if welcome_card is PanelContainer:
+		GameData.apply_gba_frame(welcome_card, "", 14, 12, 0.97)
+	if online_card is PanelContainer:
+		GameData.apply_gba_frame(online_card, "", 14, 12, 0.97)
 
 # ==============================================================================
 # --- SISTEMA DE ACTUALIZACIONES (UPDATER LEVEL 1 - GITHUB RELEASES) ---
@@ -19466,17 +19564,9 @@ func _setup_online_mode_hub_modal() -> void:
 	outer_margin.add_child(v_center)
 
 	var card = PanelContainer.new()
+	card.name = "OnlineHubCard"
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.10, 0.16, 0.98)
-	sb.border_color = Color("#38BDF8")
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 14
-	sb.content_margin_bottom = 14
-	card.add_theme_stylebox_override("panel", sb)
+	GameData.apply_gba_frame(card, "", 14, 14, 0.97)
 	v_center.add_child(card)
 
 	var vbox = VBoxContainer.new()
@@ -19715,18 +19805,10 @@ func _setup_online_tourney_modal() -> void:
 	online_tourney_modal.add_child(margin)
 
 	var card = PanelContainer.new()
+	card.name = "OnlineTourneyCardFrame"
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.09, 0.15, 0.98)
-	sb.border_color = Color("#FBBF24")
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
-	card.add_theme_stylebox_override("panel", sb)
+	GameData.apply_gba_frame(card, "", 14, 12, 0.97)
 	margin.add_child(card)
 
 	var root_vb = VBoxContainer.new()

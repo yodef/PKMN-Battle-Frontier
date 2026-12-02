@@ -210,12 +210,13 @@ layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="LogoContainer" type="VBoxContainer" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox"]
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(172, 0)
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
+alignment = 1
 
 [node name="LogoRect" type="TextureRect" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox/LogoContainer"]
-custom_minimum_size = Vector2(195, 180)
+custom_minimum_size = Vector2(166, 142)
 layout_mode = 2
 texture = ExtResource("4_logo")
 expand_mode = 1
@@ -224,7 +225,8 @@ stretch_mode = 5
 [node name="MenuButtons" type="VBoxContainer" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
+alignment = 1
 
 [node name="CombatHeader" type="Label" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox/MenuButtons"]
 layout_mode = 2
@@ -234,26 +236,26 @@ text = "— COMBAT! —"
 horizontal_alignment = 1
 
 [node name="BtnQuickBattle" type="Button" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox/MenuButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.45, 0.98, 0.6, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "⚔️ QUICK BATTLE
 (1 to 3 PKMN Battle)"
 
 [node name="BtnOnlineMultiplayer" type="Button" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox/MenuButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.35, 0.88, 1, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "🌐 ONLINE BATTLE
 (Cloud Duels & Rooms)"
 
 [node name="BtnCampaign" type="Button" parent="ContentContainer/MainCombatStage/StageOverlay/StageHBox/MenuButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.88, 0.35, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "🏆 CAMPAIGN
 (Tournament & Story) 💎"
 
@@ -280,7 +282,7 @@ text = "🚪 EXIT"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.4, 0.45, 0.55, 1)
 theme_override_font_sizes/font_size = 11
-text = "Non-profit fan project • v0.8.2"
+text = "Non-profit fan project • v0.8.3"
 horizontal_alignment = 1
 
 [node name="TeamSelectModal" type="Control" parent="."]
@@ -2301,7 +2303,7 @@ alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.85, 0.3, 1)
 theme_override_font_sizes/font_size = 20
-text = "📖 POKÉDEX"
+text = "POKÉDEX"
 horizontal_alignment = 1
 
 [node name="StatsLbl" type="Label" parent="CollectionModal/GridView"]
@@ -2912,7 +2914,7 @@ grow_vertical = 2
 texture = ExtResource("6_login_art")
 expand_mode = 1
 stretch_mode = 6
-modulate = Color(1, 1, 1, 0.45)
+modulate = Color(1, 1, 1, 0.82)
 
 [node name="LoginArtOverlay" type="ColorRect" parent="LoginModal/LoginBg"]
 layout_mode = 1
@@ -2921,67 +2923,71 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.04, 0.06, 0.10, 0.35)
+color = Color(0.04, 0.06, 0.10, 0.16)
 
 [node name="LoginBox" type="VBoxContainer" parent="LoginModal"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 22.0
-offset_right = -24.0
-offset_bottom = -20.0
+offset_left = 28.0
+offset_top = 18.0
+offset_right = -28.0
+offset_bottom = -14.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="TopSpacer" type="Control" parent="LoginModal/LoginBox"]
-custom_minimum_size = Vector2(0, 140)
+custom_minimum_size = Vector2(0, 125)
 layout_mode = 2
 
 [node name="LoginButtons" type="VBoxContainer" parent="LoginModal/LoginBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 alignment = 1
 
 [node name="LoginLogoRect" type="TextureRect" parent="LoginModal/LoginBox/LoginButtons"]
-custom_minimum_size = Vector2(0, 175)
+custom_minimum_size = Vector2(0, 108)
 layout_mode = 2
 texture = ExtResource("4_logo")
 expand_mode = 1
 stretch_mode = 5
 
 [node name="BtnLoginPlay" type="Button" parent="LoginModal/LoginBox/LoginButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.45, 0.98, 0.6, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "▶  PLAY AS GUEST
 (Direct to Lobby)"
 
 [node name="BtnLoginCloud" type="Button" parent="LoginModal/LoginBox/LoginButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.35, 0.88, 1, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "🔑  LOG IN WITH GOOGLE
 (Restore Cloud Progress)"
 
 [node name="BtnSignUpGoogle" type="Button" parent="LoginModal/LoginBox/LoginButtons"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.88, 0.35, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "🌐  REGISTER GOOGLE ACCOUNT
 (Cloud Sync & Backup)"
+
+[node name="BottomSpacer" type="Control" parent="LoginModal/LoginBox"]
+custom_minimum_size = Vector2(0, 170)
+layout_mode = 2
 
 [node name="LoginFeedbackLbl" type="Label" parent="LoginModal/LoginBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.4, 0.45, 0.55, 1)
 theme_override_font_sizes/font_size = 11
-text = "Non-profit fan project • v0.8.2"
+text = "Non-profit fan project • v0.8.3"
 horizontal_alignment = 1
 
 [node name="ProfileModal" type="Control" parent="."]
@@ -3238,13 +3244,13 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 40.0
-offset_right = -24.0
-offset_bottom = -30.0
+offset_left = 18.0
+offset_top = 18.0
+offset_right = -18.0
+offset_bottom = -16.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="SettingsTitle" type="Label" parent="SettingsModal/SettingsBox"]

@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.2"
+const GAME_VERSION: String = "v0.8.3"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -718,9 +718,134 @@ var stats_stadium_tournaments_completed: int = 0
 # Ajustes de configuración
 const GameLocalizationScript = preload("res://scripts/localization.gd")
 signal language_changed(new_lang: String)
+signal ui_frame_changed(new_frame: String)
 var settings_language: String = "en" # "en" (English) or "es" (Español)
+var settings_ui_frame: String = "firered" # GBA 9-slice window frame chosen by player in Settings
 var settings_music_volume: float = 0.8 # 0.0 to 1.0
 var settings_music_muted: bool = false
+
+const GBA_UI_FRAMES: Array[Dictionary] = [
+	{"key": "firered",    "name_en": "1. FireRed",       "name_es": "1. FireRed",      "path": "res://assets/ui/gba_frame_firered.png",    "accent": Color("#e85040")},
+	{"key": "emerald",    "name_en": "2. Emerald",       "name_es": "2. Esmeralda",    "path": "res://assets/ui/gba_frame_emerald.png",    "accent": Color("#38b86c")},
+	{"key": "waterblue",  "name_en": "3. WaterBlue",     "name_es": "3. WaterBlue",    "path": "res://assets/ui/gba_frame_waterblue.png",  "accent": Color("#3898e8")},
+	{"key": "gold",       "name_en": "4. Champion Gold", "name_es": "4. Campeón Oro",  "path": "res://assets/ui/gba_frame_gold.png",       "accent": Color("#f6c238")},
+	{"key": "silver",     "name_en": "5. Silver Tech",   "name_es": "5. Plata Tech",   "path": "res://assets/ui/gba_frame_silver.png",     "accent": Color("#cbd5e1")},
+	{"key": "orange",     "name_en": "6. Blaze Orange",  "name_es": "6. Naranja",      "path": "res://assets/ui/gba_frame_orange.png",     "accent": Color("#f08030")},
+	{"key": "pokeball",   "name_en": "7. Pokéball RSE",  "name_es": "7. Pokébola RSE", "path": "res://assets/ui/gba_frame_pokeball.png",   "accent": Color("#e03c30")},
+	{"key": "classic",    "name_en": "8. Classic GBA",   "name_es": "8. Clásico GBA",  "path": "res://assets/ui/gba_frame_classic.png",    "accent": Color("#e2e8f0")},
+	{"key": "dark_slate", "name_en": "9. Dark Slate",    "name_es": "9. Pizarra Osc.", "path": "res://assets/ui/gba_frame_dark_slate.png", "accent": Color("#64748b")}
+]
+
+var _gba_frame_tex_cache: Dictionary = {}
+
+func get_gba_frame_info(frame_key: String = "") -> Dictionary:
+	var k = frame_key.strip_edges().to_lower() if not frame_key.is_empty() else settings_ui_frame
+	for entry in GBA_UI_FRAMES:
+		if str(entry["key"]) == k:
+			return entry
+	return GBA_UI_FRAMES[0]
+
+func set_ui_frame(frame_key: String, persist: bool = true) -> void:
+	var info = get_gba_frame_info(frame_key)
+	var clean_key = str(info["key"])
+	var changed = (settings_ui_frame != clean_key)
+	settings_ui_frame = clean_key
+	if changed:
+		ui_frame_changed.emit(settings_ui_frame)
+	if persist:
+		save_profile()
+
+func create_gba_frame_stylebox(frame_key: String = "", pad_h: int = 12, pad_v: int = 10, alpha: float = 0.96) -> StyleBoxTexture:
+	var info = get_gba_frame_info(frame_key)
+	var path = str(info["path"])
+	var tex: Texture2D = null
+	if _gba_frame_tex_cache.has(path):
+		tex = _gba_frame_tex_cache[path]
+	elif ResourceLoader.exists(path):
+		tex = load(path)
+		_gba_frame_tex_cache[path] = tex
+	var sb = StyleBoxTexture.new()
+	if tex:
+		sb.texture = tex
+	sb.texture_margin_left = 14.0
+	sb.texture_margin_top = 14.0
+	sb.texture_margin_right = 14.0
+	sb.texture_margin_bottom = 14.0
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	sb.modulate_color = Color(1.0, 1.0, 1.0, clampf(alpha, 0.25, 1.0))
+	return sb
+
+func apply_gba_frame(panel: Control, frame_key: String = "", pad_h: int = 12, pad_v: int = 10, alpha: float = 0.96) -> void:
+	if not panel or not is_instance_valid(panel):
+		return
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	panel.add_theme_stylebox_override("panel", create_gba_frame_stylebox(frame_key, pad_h, pad_v, alpha))
+
+func apply_gba_button_style(btn: Button, base_col: Color, hover_col: Color = Color.TRANSPARENT) -> void:
+	if not btn or not is_instance_valid(btn):
+		return
+	var hi = hover_col if hover_col.a > 0.05 else base_col.lightened(0.28)
+	# Luminancia percibida: los colores claros (dorado, amarillo, cyan, verde claro) se oscurecen más
+	# en el relleno para garantizar máximo contraste del texto blanco + borde oscuro, manteniendo
+	# el borde exterior vibrante y el estilo vivo GBA.
+	var luma = base_col.r * 0.299 + base_col.g * 0.587 + base_col.b * 0.114
+	var darken_amt = clampf(0.38 + luma * 0.34, 0.40, 0.64)
+	var bg_norm = base_col.darkened(darken_amt).lerp(Color(0.05, 0.08, 0.13), 0.16)
+	bg_norm.a = 0.97
+	var bg_hov = bg_norm.lightened(0.14)
+	bg_hov.a = 0.99
+	var bg_press = bg_norm.darkened(0.26)
+	bg_press.a = 0.99
+	var dark_edge = base_col.darkened(0.62)
+
+	var sb_n = StyleBoxFlat.new()
+	sb_n.bg_color = bg_norm
+	sb_n.border_color = hi
+	sb_n.border_width_left = 2
+	sb_n.border_width_right = 2
+	sb_n.border_width_top = 2
+	sb_n.border_width_bottom = 4
+	sb_n.set_corner_radius_all(6)
+	sb_n.shadow_color = Color(0.02, 0.04, 0.08, 0.65)
+	sb_n.shadow_size = 2
+	sb_n.shadow_offset = Vector2(0, 2)
+	sb_n.content_margin_left = 10
+	sb_n.content_margin_right = 10
+	sb_n.content_margin_top = 6
+	sb_n.content_margin_bottom = 8
+
+	var sb_h = sb_n.duplicate()
+	sb_h.bg_color = bg_hov
+	sb_h.border_color = hi.lightened(0.22)
+
+	var sb_p = sb_n.duplicate()
+	sb_p.bg_color = bg_press
+	sb_p.border_color = dark_edge
+	sb_p.border_width_top = 3
+	sb_p.border_width_bottom = 2
+	sb_p.content_margin_top = 8
+	sb_p.content_margin_bottom = 6
+	sb_p.shadow_offset = Vector2(0, 1)
+
+	var sb_d = sb_n.duplicate()
+	sb_d.bg_color = Color(0.12, 0.15, 0.20, 0.84)
+	sb_d.border_color = Color(0.28, 0.34, 0.42, 0.78)
+	sb_d.shadow_size = 0
+
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_p)
+	btn.add_theme_stylebox_override("disabled", sb_d)
+	btn.add_theme_stylebox_override("focus", sb_h)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_hover_color", Color("#FFF8DC"))
+	btn.add_theme_color_override("font_pressed_color", Color("#E2E8F0"))
+	btn.add_theme_color_override("font_disabled_color", Color(0.62, 0.68, 0.76))
+	btn.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.08, 0.98))
+	btn.add_theme_constant_override("outline_size", 4)
 var settings_sfx_volume: float = 0.9 # 0.0 to 1.0
 var settings_sfx_muted: bool = false
 var initial_settings_shown: bool = false
@@ -11579,6 +11704,7 @@ func get_save_dict() -> Dictionary:
 		},
 		"settings": {
 			"language": settings_language,
+			"ui_frame": settings_ui_frame,
 			"music_volume": settings_music_volume,
 			"music_muted": settings_music_muted,
 			"sfx_volume": settings_sfx_volume,
@@ -11980,6 +12106,7 @@ func apply_save_dict(data: Dictionary) -> bool:
 	# Cargar ajustes
 	var sett = data.get("settings", {})
 	settings_language = normalize_language_code(str(sett.get("language", settings_language)))
+	settings_ui_frame = str(get_gba_frame_info(str(sett.get("ui_frame", settings_ui_frame)))["key"])
 	settings_music_volume = float(sett.get("music_volume", 0.8))
 	settings_music_muted = bool(sett.get("music_muted", false))
 	settings_sfx_volume = float(sett.get("sfx_volume", 0.9))
@@ -12198,6 +12325,7 @@ func erase_profile() -> void:
 	daily_missions.clear()
 	daily_bonus_chest_claimed = false
 	settings_language = "en"
+	settings_ui_frame = "firered"
 	settings_music_volume = 0.8
 	settings_music_muted = false
 	settings_sfx_volume = 0.9

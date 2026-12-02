@@ -7182,37 +7182,16 @@ func _on_online_opponent_surrender() -> void:
 		)
 
 func _setup_battle_hud_theme() -> void:
-	var slate_box = StyleBoxTexture.new()
-	slate_box.texture = load("res://assets/ui/frlg_frame_dark_slate.png")
-	slate_box.texture_margin_left = 7
-	slate_box.texture_margin_top = 7
-	slate_box.texture_margin_right = 7
-	slate_box.texture_margin_bottom = 7
-	slate_box.content_margin_left = 12
-	slate_box.content_margin_top = 10
-	slate_box.content_margin_right = 12
-	slate_box.content_margin_bottom = 10
-	
 	if has_node("MainContainer/EnemySection"):
-		$MainContainer/EnemySection.add_theme_stylebox_override("panel", slate_box)
+		GameData.apply_gba_frame($MainContainer/EnemySection, "", 12, 10, 0.93)
 		$MainContainer/EnemySection.custom_minimum_size = Vector2(0, 230)
 	if has_node("MainContainer/PlayerSection"):
-		$MainContainer/PlayerSection.add_theme_stylebox_override("panel", slate_box)
+		GameData.apply_gba_frame($MainContainer/PlayerSection, "", 12, 10, 0.93)
 		$MainContainer/PlayerSection.custom_minimum_size = Vector2(0, 230)
-		
-	var diag_box = StyleBoxTexture.new()
-	diag_box.texture = load("res://assets/ui/frlg_frame_dark_dialogue.png")
-	diag_box.texture_margin_left = 7
-	diag_box.texture_margin_top = 7
-	diag_box.texture_margin_right = 7
-	diag_box.texture_margin_bottom = 7
-	diag_box.content_margin_left = 10
-	diag_box.content_margin_top = 4
-	diag_box.content_margin_right = 10
-	diag_box.content_margin_bottom = 4
-	
 	if has_node("MainContainer/CenterLog"):
-		$MainContainer/CenterLog.add_theme_stylebox_override("panel", diag_box)
+		GameData.apply_gba_frame($MainContainer/CenterLog, "", 10, 6, 0.92)
+	if game_over_card:
+		GameData.apply_gba_frame(game_over_card, "", 16, 14, 0.97)
 		
 	# Marcos independientes con estilo retro para los 3 Battle Logs
 	var enemy_log_box = StyleBoxFlat.new()
@@ -7269,92 +7248,43 @@ func _setup_battle_hud_theme() -> void:
 	if enemy_bench_2:
 		enemy_bench_2.add_theme_stylebox_override("panel", enemy_card_style)
 		
-	# Estilo GBA para botones de ataque Move 1 y Move 2
-	var move_btn_style = StyleBoxFlat.new()
-	move_btn_style.bg_color = Color("#121c28")
-	move_btn_style.border_color = Color("#2a6888")
-	move_btn_style.set_border_width_all(2)
-	move_btn_style.set_corner_radius_all(6)
-	move_btn_style.content_margin_left = 8
-	move_btn_style.content_margin_right = 8
-	move_btn_style.content_margin_top = 6
-	move_btn_style.content_margin_bottom = 6
-	
-	var move_btn_hover = move_btn_style.duplicate()
-	move_btn_hover.border_color = Color("#ff9800")
-	move_btn_hover.bg_color = Color("#18283a")
-	
+	# Estilo GBA táctil biselado para botones de combate y barra superior
 	if btn_move1:
-		btn_move1.add_theme_stylebox_override("normal", move_btn_style)
-		btn_move1.add_theme_stylebox_override("hover", move_btn_hover)
+		GameData.apply_gba_button_style(btn_move1, Color("#245E8A"), Color("#60B8F8"))
 	if btn_move2:
-		btn_move2.add_theme_stylebox_override("normal", move_btn_style)
-		btn_move2.add_theme_stylebox_override("hover", move_btn_hover)
-		
-	# Estilo GBA para botón Back del TopBar
-	var back_btn_style = StyleBoxFlat.new()
-	back_btn_style.bg_color = Color("#121b26")
-	back_btn_style.border_color = Color("#386888")
-	back_btn_style.set_border_width_all(2)
-	back_btn_style.set_corner_radius_all(5)
+		GameData.apply_gba_button_style(btn_move2, Color("#983228"), Color("#FF8874"))
+	if btn_recover:
+		GameData.apply_gba_button_style(btn_recover, Color("#24884E"), Color("#78F0A8"))
+	var btn_bag_node = find_child("BtnBag", true, false)
+	if btn_bag_node is Button:
+		GameData.apply_gba_button_style(btn_bag_node, Color("#604C9E"), Color("#B4A0F8"))
 	if btn_back_menu:
-		btn_back_menu.add_theme_stylebox_override("normal", back_btn_style)
-		var back_hover = back_btn_style.duplicate()
-		back_hover.border_color = Color("#ff9800")
-		btn_back_menu.add_theme_stylebox_override("hover", back_hover)
-		
-	# Estilo GBA para botón Tabla Tipos del TopBar
-	var tc_btn_style = StyleBoxFlat.new()
-	tc_btn_style.bg_color = Color("#142232")
-	tc_btn_style.border_color = Color("#4a8bb8")
-	tc_btn_style.set_border_width_all(2)
-	tc_btn_style.set_corner_radius_all(5)
+		GameData.apply_gba_button_style(btn_back_menu, Color("#882828"), Color("#F47878"))
 	if btn_type_chart:
-		btn_type_chart.add_theme_stylebox_override("normal", tc_btn_style)
-		var tc_hover = tc_btn_style.duplicate()
-		tc_hover.border_color = Color("#ffd700")
-		tc_hover.bg_color = Color("#1c324a")
-		btn_type_chart.add_theme_stylebox_override("hover", tc_hover)
-		
-	# Estilo GBA para botón Speed del TopBar
-	var spd_btn_style = StyleBoxFlat.new()
-	spd_btn_style.bg_color = Color("#142232")
-	spd_btn_style.border_color = Color("#3880a8")
-	spd_btn_style.set_border_width_all(2)
-	spd_btn_style.set_corner_radius_all(5)
+		GameData.apply_gba_button_style(btn_type_chart, Color("#286490"), Color("#70C8FA"))
 	if btn_speed:
-		btn_speed.add_theme_stylebox_override("normal", spd_btn_style)
-		var spd_hover = spd_btn_style.duplicate()
-		spd_hover.border_color = Color("#40c4ff")
-		spd_hover.bg_color = Color("#1a3048")
-		btn_speed.add_theme_stylebox_override("hover", spd_hover)
-		
+		GameData.apply_gba_button_style(btn_speed, Color("#26607E"), Color("#68CCF8"))
 	if btn_settings:
-		btn_settings.add_theme_stylebox_override("normal", spd_btn_style.duplicate())
-		var sett_hover = spd_btn_style.duplicate()
-		sett_hover.border_color = Color("#ffb74d")
-		sett_hover.bg_color = Color("#332211")
-		btn_settings.add_theme_stylebox_override("hover", sett_hover)
-		
+		GameData.apply_gba_button_style(btn_settings, Color("#5E4B9E"), Color("#B4A0F8"))
 	var btn_info_node = $MainContainer/TopBar.get_node_or_null("BtnDetailsInfo") if has_node("MainContainer/TopBar") else null
-	if btn_info_node:
-		btn_info_node.add_theme_stylebox_override("normal", spd_btn_style.duplicate())
-		var info_hover = spd_btn_style.duplicate()
-		info_hover.border_color = Color("#81c784")
-		info_hover.bg_color = Color("#1a3528")
-		btn_info_node.add_theme_stylebox_override("hover", info_hover)
-		
-	# Estilo para el modal de la Tabla de Tipos
-	var tc_diag_box = StyleBoxTexture.new()
-	tc_diag_box.texture = load("res://assets/ui/frlg_frame_dark_dialogue.png")
-	tc_diag_box.texture_margin_left = 8
-	tc_diag_box.texture_margin_top = 8
-	tc_diag_box.texture_margin_right = 8
-	tc_diag_box.texture_margin_bottom = 8
+	if btn_info_node is Button:
+		GameData.apply_gba_button_style(btn_info_node, Color("#287050"), Color("#78E8B0"))
+	if btn_game_over_menu:
+		GameData.apply_gba_button_style(btn_game_over_menu, Color("#24884E"), Color("#78F0A8"))
+	if btn_restart:
+		GameData.apply_gba_button_style(btn_restart, Color("#C48418"), Color("#FFE066"))
+
+	# Marcos GBA 9-slice elegidos por el jugador en todos los modales de combate
 	if type_chart_panel:
-		type_chart_panel.add_theme_stylebox_override("panel", tc_diag_box)
+		GameData.apply_gba_frame(type_chart_panel, "", 12, 10, 0.97)
 	if settings_panel:
-		settings_panel.add_theme_stylebox_override("panel", tc_diag_box)
+		GameData.apply_gba_frame(settings_panel, "", 12, 10, 0.97)
+	var bag_card_node = find_child("BagCard", true, false)
+	if bag_card_node is PanelContainer:
+		GameData.apply_gba_frame(bag_card_node, "", 12, 10, 0.97)
+	var forfeit_card_node = find_child("ForfeitCard", true, false)
+	if forfeit_card_node is PanelContainer:
+		GameData.apply_gba_frame(forfeit_card_node, "", 12, 10, 0.97)
 		
 	var tc_sub_sb = StyleBoxFlat.new()
 	tc_sub_sb.bg_color = Color(0.08, 0.12, 0.18, 0.95)

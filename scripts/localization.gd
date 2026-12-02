@@ -211,10 +211,12 @@ const EXACT_EN_TO_ES: Dictionary = {
 	"Need Gold": "Falta Oro",
 
 	# --- PokéDex (CollectionModal) ---
-	"📖 POKÉDEX": "📖 POKÉDEX",
-	"📖 View in PokéDex": "📖 Ver en la PokéDex",
-	"🎴 MY COLLECTION": "📖 POKÉDEX",
-	"🃏 MY COLLECTION": "📖 POKÉDEX",
+	"POKÉDEX": "POKÉDEX",
+	"📖 POKÉDEX": "POKÉDEX",
+	"View in PokéDex": "Ver en la PokéDex",
+	"📖 View in PokéDex": "Ver en la PokéDex",
+	"🎴 MY COLLECTION": "POKÉDEX",
+	"🃏 MY COLLECTION": "POKÉDEX",
 	"⬅ Back to Grid": "⬅ Volver a la Cuadrícula",
 	"CARD DETAILS": "DETALLES DE LA CARTA",
 	"🔒 CARD NOT UNLOCKED\nOpen Booster Packs in the Shop to obtain this Pokémon!": "🔒 CARTA NO DESBLOQUEADA\n¡Abre Sobres en la Tienda para obtener este Pokémon!",
