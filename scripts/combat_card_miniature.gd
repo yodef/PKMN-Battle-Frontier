@@ -34,7 +34,9 @@ var texture: Texture2D:
 func _init() -> void:
 	custom_minimum_size = Vector2(130, 200)
 	size = Vector2(130, 200)
+	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_build_card_ui()
@@ -52,11 +54,13 @@ func _build_card_ui() -> void:
 	margin_container.add_theme_constant_override("margin_right", 4)
 	margin_container.add_theme_constant_override("margin_top", 4)
 	margin_container.add_theme_constant_override("margin_bottom", 4)
+	margin_container.clip_contents = true
 	margin_container.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(margin_container)
 	
 	content_vbox = VBoxContainer.new()
 	content_vbox.add_theme_constant_override("separation", 2)
+	content_vbox.clip_contents = true
 	content_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
 	margin_container.add_child(content_vbox)
 	
@@ -148,24 +152,32 @@ func _build_card_ui() -> void:
 	footer_hbox = HBoxContainer.new()
 	footer_hbox.custom_minimum_size = Vector2(0, 16)
 	footer_hbox.add_theme_constant_override("separation", 2)
+	footer_hbox.clip_contents = true
 	footer_hbox.mouse_filter = Control.MOUSE_FILTER_PASS
 	content_vbox.add_child(footer_hbox)
 	
 	dex_label = Label.new()
 	dex_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dex_label.add_theme_font_size_override("font_size", 8)
+	dex_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dex_label.clip_text = true
+	dex_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	dex_label.add_theme_font_size_override("font_size", 7)
 	dex_label.add_theme_color_override("font_color", Color(0.85, 0.90, 0.95, 0.85))
 	dex_label.text = "#001 • NORMAL"
 	footer_hbox.add_child(dex_label)
 	
 	hp_label = Label.new()
-	hp_label.add_theme_font_size_override("font_size", 8)
+	hp_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+	hp_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_label.add_theme_font_size_override("font_size", 7)
 	hp_label.add_theme_color_override("font_color", Color("#ffd166"))
 	hp_label.text = "10 HP"
 	footer_hbox.add_child(hp_label)
 	
 	rarity_badge = Label.new()
-	rarity_badge.add_theme_font_size_override("font_size", 8)
+	rarity_badge.size_flags_horizontal = Control.SIZE_SHRINK_END
+	rarity_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rarity_badge.add_theme_font_size_override("font_size", 7)
 	rarity_badge.add_theme_color_override("font_color", Color("#ffd700"))
 	rarity_badge.text = "★"
 	footer_hbox.add_child(rarity_badge)

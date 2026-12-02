@@ -1280,6 +1280,7 @@ func _on_confirm_forfeit_pressed() -> void:
 		GameData.online_return_to_rematch_lobby = false
 		OnlineManager.send_battle_action({ "type": "SURRENDER" })
 	if GameData.is_online_tourney_mode and not is_battle_over:
+		is_battle_over = true
 		_finalize_online_tourney_battle(false)
 	_on_return_to_menu()
 
@@ -1846,9 +1847,8 @@ func start_new_game() -> void:
 			
 		if GameData.is_online_tourney_mode:
 			var r_lbl = GameData.tr_text("Quarterfinals", "Cuartos") if GameData.online_tourney_match_index < 4 else (
-				GameData.tr_text("Semifinals", "Semifinales") if GameData.online_tourney_match_index < 6 else (
-				GameData.tr_text("3rd Place", "3er Lugar") if GameData.online_tourney_match_index == 6 else GameData.tr_text("Grand Final", "Gran Final")
-			))
+				GameData.tr_text("Semifinals", "Semifinales") if GameData.online_tourney_match_index < 6 else GameData.tr_text("Grand Final", "Gran Final")
+			)
 			var opp_disp = GameData.online_tourney_opponent_name if not GameData.online_tourney_opponent_name.is_empty() else GameData.online_rival_name
 			battle_title_lbl.text = "🏆 %s vs %s" % [r_lbl, opp_disp]
 		elif GameData.is_online_pvp:
@@ -7133,10 +7133,11 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		_on_online_opponent_surrender()
 
 func _finalize_online_tourney_battle(won: bool) -> String:
+	if GameData.is_online_pvp:
+		OnlineManager.stop_polling()
 	process_defeated_enemies()
 	var g_gain = combat_earned_gold
-	var rem_d_cap = max(0, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER - GameData.online_tourney_earned_diamonds)
-	var d_gain = min(combat_earned_diamonds, rem_d_cap)
+	var d_gain = combat_earned_diamonds
 	if g_gain > 0:
 		GameData.campaign_gold += g_gain
 		GameData.online_tourney_earned_gold += g_gain
@@ -7158,7 +7159,7 @@ func _finalize_online_tourney_battle(won: bool) -> String:
 
 	var loot_line = ""
 	if g_gain > 0 or d_gain > 0:
-		loot_line = "\n💰 +%d G  |  💎 +%d %s (%d/%d)" % [g_gain, d_gain, GameData.tr_text("Diamonds", "Diamantes"), GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
+		loot_line = "\n💰 +%d G  |  💎 +%d %s" % [g_gain, d_gain, GameData.tr_text("Diamonds", "Diamantes")]
 	return loot_line
 
 func _on_online_opponent_surrender() -> void:

@@ -53,6 +53,9 @@ var _tourney_poll_http: HTTPRequest = null
 var _tourney_poll_start_msec: int = 0
 var _tourney_launched_match_idx: int = -1
 var _tourney_last_hb_msec: int = 0
+var tourney_local_eliminated: bool = false
+var tourney_local_placement: int = 0
+var _tourney_local_results: Dictionary = {}
 
 func _now_unix() -> int:
 	return int(Time.get_unix_time_from_system())
@@ -1017,6 +1020,9 @@ func reset_tourney_session() -> void:
 	tourney_my_uid = ""
 	tourney_state.clear()
 	_tourney_launched_match_idx = -1
+	tourney_local_eliminated = false
+	tourney_local_placement = 0
+	_tourney_local_results.clear()
 
 func _parse_tourney_doc(fields: Dictionary) -> Dictionary:
 	var d = _firestore_fields_to_dict(fields)
@@ -1060,14 +1066,36 @@ func _parse_tourney_doc(fields: Dictionary) -> Dictionary:
 				m["status"] = "DONE"
 				m["p1_ready"] = true
 				m["p2_ready"] = true
+		# Merge locally confirmed result if Firestore PATCH is still propagating
+		if not t_code.is_empty() and t_code == tourney_code and _tourney_local_results.has(m_i) and str(m.get("status", "")) != "DONE":
+			var loc_r: Dictionary = _tourney_local_results[m_i]
+			m["winner_uid"] = str(loc_r.get("winner_uid", ""))
+			m["loser_uid"] = str(loc_r.get("loser_uid", ""))
+			m["status"] = "DONE"
+			m["p1_ready"] = true
+			m["p2_ready"] = true
 
-	if st == "TOURNEY_ACTIVE" and matches.size() >= 8:
+	if st == "TOURNEY_ACTIVE" and matches.size() >= 7:
 		_advance_tourney_bracket(t_code, players, matches)
 		for m in matches:
 			if str(m.get("status", "")) == "WAITING_READY" and bool(m.get("p1_ready", false)) and bool(m.get("p2_ready", false)):
 				m["status"] = "IN_BATTLE"
-		if str(matches[6].get("status", "")) == "DONE" and str(matches[7].get("status", "")) == "DONE":
+		var final_idx = 6 if matches.size() == 7 else 7
+		if str(matches[final_idx].get("status", "")) == "DONE":
 			st = "TOURNEY_FINISHED"
+
+	if not t_code.is_empty() and t_code == tourney_code and not tourney_my_uid.is_empty():
+		var me_p = _find_tourney_player(players, tourney_my_uid)
+		if not me_p.is_empty():
+			if bool(me_p.get("eliminated", false)):
+				tourney_local_eliminated = true
+			var me_pl = int(me_p.get("placement", 0))
+			if me_pl > 0:
+				tourney_local_placement = me_pl
+			elif tourney_local_eliminated:
+				me_p["eliminated"] = true
+				if tourney_local_placement > 0:
+					me_p["placement"] = tourney_local_placement
 
 	return {
 		"tourney_code": t_code,
@@ -1192,12 +1220,14 @@ func join_tourney(raw_code: String, player_name: String, team_ids: Array, callba
 				break
 
 		if st != "TOURNEY_LOBBY":
-			if existing_idx != -1 and st == "TOURNEY_ACTIVE":
-				# Rejoin ongoing tournament
+			if existing_idx != -1 and st in ["TOURNEY_ACTIVE", "TOURNEY_FINISHED"]:
+				# Rejoin ongoing/finished tournament (preserving eliminated/placement lock)
 				is_in_tourney = true
 				tourney_code = clean_code
 				tourney_is_owner = (str(state.get("owner_uid", "")) == uid)
 				tourney_my_uid = uid
+				tourney_local_eliminated = bool(players[existing_idx].get("eliminated", false))
+				tourney_local_placement = int(players[existing_idx].get("placement", 0))
 				tourney_state = state
 				GameData.online_tourney_code = clean_code
 				start_tourney_polling()
@@ -1373,20 +1403,19 @@ func _simulate_bot_vs_bot_winner(code: String, m_idx: int, p1: Dictionary, p2: D
 func _advance_tourney_bracket(code: String, players: Array, matches: Array) -> bool:
 	var changed = false
 	var loop_guard = 0
+	var final_idx = 6 if matches.size() == 7 else 7
 	while loop_guard < 12:
 		loop_guard += 1
 		var step_changed = false
-		# 1. Propagate completed matches into next round slots
-		if matches.size() >= 8:
+		# 1. Propagate completed matches into next round slots (pure single-elimination: lose once = eliminated)
+		if matches.size() >= 7:
 			var wire_rules = [
 				[0, "winner_uid", 4, "p1_uid"],
 				[1, "winner_uid", 4, "p2_uid"],
 				[2, "winner_uid", 5, "p1_uid"],
 				[3, "winner_uid", 5, "p2_uid"],
-				[4, "loser_uid",  6, "p1_uid"],
-				[5, "loser_uid",  6, "p2_uid"],
-				[4, "winner_uid", 7, "p1_uid"],
-				[5, "winner_uid", 7, "p2_uid"]
+				[4, "winner_uid", final_idx, "p1_uid"],
+				[5, "winner_uid", final_idx, "p2_uid"]
 			]
 			for wr in wire_rules:
 				var src_m = matches[wr[0]]
@@ -1397,36 +1426,35 @@ func _advance_tourney_bracket(code: String, players: Array, matches: Array) -> b
 						dst_m[wr[3]] = uid_val
 						step_changed = true
 
-			# Update placements for completed matches
+			# Update placements & eliminated flags immediately for every completed match
 			for qf_i in range(4):
 				if str(matches[qf_i].get("status", "")) == "DONE":
 					var l_uid = str(matches[qf_i].get("loser_uid", ""))
 					for p in players:
 						if str(p.get("uid", "")) == l_uid:
-							if int(p.get("placement", 0)) == 0:
+							if int(p.get("placement", 0)) == 0 or not bool(p.get("eliminated", false)):
 								p["placement"] = 5
 								p["eliminated"] = true
 								step_changed = true
-			if str(matches[6].get("status", "")) == "DONE":
-				var w3 = str(matches[6].get("winner_uid", ""))
-				var l4 = str(matches[6].get("loser_uid", ""))
-				for p in players:
-					if str(p.get("uid", "")) == w3 and int(p.get("placement", 0)) != 3:
-						p["placement"] = 3
-						step_changed = true
-					elif str(p.get("uid", "")) == l4 and int(p.get("placement", 0)) != 4:
-						p["placement"] = 4
-						p["eliminated"] = true
-						step_changed = true
-			if str(matches[7].get("status", "")) == "DONE":
-				var w1 = str(matches[7].get("winner_uid", ""))
-				var l2 = str(matches[7].get("loser_uid", ""))
+			for sf_i in [4, 5]:
+				if str(matches[sf_i].get("status", "")) == "DONE":
+					var sf_loser = str(matches[sf_i].get("loser_uid", ""))
+					for p in players:
+						if str(p.get("uid", "")) == sf_loser:
+							if int(p.get("placement", 0)) != 3 or not bool(p.get("eliminated", false)):
+								p["placement"] = 3
+								p["eliminated"] = true
+								step_changed = true
+			if str(matches[final_idx].get("status", "")) == "DONE":
+				var w1 = str(matches[final_idx].get("winner_uid", ""))
+				var l2 = str(matches[final_idx].get("loser_uid", ""))
 				for p in players:
 					if str(p.get("uid", "")) == w1 and int(p.get("placement", 0)) != 1:
 						p["placement"] = 1
 						step_changed = true
-					elif str(p.get("uid", "")) == l2 and int(p.get("placement", 0)) != 2:
+					elif str(p.get("uid", "")) == l2 and (int(p.get("placement", 0)) != 2 or not bool(p.get("eliminated", false))):
 						p["placement"] = 2
+						p["eliminated"] = true
 						step_changed = true
 
 		# 2. Activate ready matches & auto-simulate Bot-vs-Bot matches
@@ -1528,10 +1556,10 @@ func start_tourney_as_owner(callback: Callable = Callable()) -> void:
 			s_ptr += 1
 		players = seeded
 
-		# Create 8 bracket matches (4 QF, 2 SF, 1 3rd Place, 1 Grand Final)
+		# Create 7 single-elimination bracket matches (4 QF, 2 SF, 1 Grand Final; SF losers tie for 3rd)
 		var matches: Array = []
 		var used_codes: Dictionary = {code_snap: true}
-		for m_i in range(8):
+		for m_i in range(7):
 			var bcode = generate_room_code()
 			while used_codes.has(bcode):
 				bcode = generate_room_code()
@@ -1586,11 +1614,29 @@ func start_tourney_as_owner(callback: Callable = Callable()) -> void:
 		http.queue_free()
 		if callback.is_valid(): callback.call(false, "Network error %d" % err)
 
+func is_me_eliminated_or_finished(state: Dictionary = {}) -> bool:
+	if tourney_local_eliminated or tourney_local_placement > 0:
+		return true
+	var st = state if not state.is_empty() else tourney_state
+	var players: Array = st.get("players", [])
+	var my_p = _find_tourney_player(players, tourney_my_uid)
+	if not my_p.is_empty():
+		if bool(my_p.get("eliminated", false)) or int(my_p.get("placement", 0)) > 0:
+			return true
+	# Also verify directly against completed matches in case placement wasn't written yet
+	for m in st.get("matches", []):
+		if str(m.get("status", "")) == "DONE" and str(m.get("loser_uid", "")) == tourney_my_uid:
+			return true
+	return false
+
 func get_my_active_tourney_match(state: Dictionary = {}) -> Dictionary:
 	var st = state if not state.is_empty() else tourney_state
+	if is_me_eliminated_or_finished(st):
+		return {}
 	var matches: Array = st.get("matches", [])
 	for m in matches:
-		if str(m.get("status", "")) == "DONE":
+		var m_idx = int(m.get("idx", -1))
+		if str(m.get("status", "")) == "DONE" or _tourney_local_results.has(m_idx):
 			continue
 		if str(m.get("p1_uid", "")) == tourney_my_uid or str(m.get("p2_uid", "")) == tourney_my_uid:
 			return m
@@ -1598,6 +1644,10 @@ func get_my_active_tourney_match(state: Dictionary = {}) -> Dictionary:
 
 func set_tourney_match_ready(match_idx: int, ready: bool, current_team_ids: Array, callback: Callable = Callable()) -> void:
 	if not is_in_tourney or tourney_code.is_empty():
+		return
+	if is_me_eliminated_or_finished() or _tourney_local_results.has(match_idx):
+		print("[OnlineManager] ⛔ Ignored set_tourney_match_ready: player already eliminated/finished.")
+		if callback.is_valid(): callback.call(false)
 		return
 	var code_snap = tourney_code
 	var uid_snap = tourney_my_uid
@@ -1685,8 +1735,8 @@ func set_tourney_match_ready(match_idx: int, ready: bool, current_team_ids: Arra
 		http.queue_free()
 		if callback.is_valid(): callback.call(false)
 
-func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: String, current_team_ids: Array, callback: Callable = Callable()) -> void:
-	var code_snap = tourney_code if not tourney_code.is_empty() else GameData.online_tourney_code
+func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: String, current_team_ids: Array, callback: Callable = Callable(), attempt: int = 0, forced_code: String = "") -> void:
+	var code_snap = forced_code if not forced_code.is_empty() else (tourney_code if not tourney_code.is_empty() else GameData.online_tourney_code)
 	if code_snap.is_empty():
 		if callback.is_valid(): callback.call(false)
 		return
@@ -1695,12 +1745,47 @@ func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: 
 	for tid in current_team_ids:
 		clean_team.append(int(tid))
 
+	# 1. Aplicar resultado localmente de forma optimista e inmediata para impedir cualquier combate extra si perdimos
+	if attempt == 0 and match_idx >= 0 and is_in_tourney and tourney_code == code_snap:
+		_tourney_local_results[match_idx] = {"winner_uid": winner_uid, "loser_uid": loser_uid}
+		if loser_uid == uid_snap:
+			tourney_local_eliminated = true
+			if match_idx < 4:
+				tourney_local_placement = 5
+			elif match_idx < 6:
+				tourney_local_placement = 3
+			else:
+				tourney_local_placement = 2
+		elif winner_uid == uid_snap and match_idx >= 6:
+			tourney_local_placement = 1
+		if not tourney_state.is_empty():
+			var loc_players: Array = tourney_state.get("players", [])
+			var loc_matches: Array = tourney_state.get("matches", [])
+			if match_idx < loc_matches.size():
+				var lm = loc_matches[match_idx]
+				lm["status"] = "DONE"
+				lm["winner_uid"] = winner_uid
+				lm["loser_uid"] = loser_uid
+				lm["p1_ready"] = true
+				lm["p2_ready"] = true
+			_advance_tourney_bracket(code_snap, loc_players, loc_matches)
+			var loc_final_idx = 6 if loc_matches.size() == 7 else 7
+			if loc_matches.size() > loc_final_idx and str(loc_matches[loc_final_idx].get("status", "")) == "DONE":
+				tourney_state["status"] = "TOURNEY_FINISHED"
+			tourney_state["players"] = loc_players
+			tourney_state["matches"] = loc_matches
+			tourney_state_updated.emit(tourney_state)
+
 	var http = HTTPRequest.new()
 	http.timeout = 8.0
 	add_child(http)
 	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
 		http.queue_free()
 		if code != 200:
+			if attempt < 3:
+				var rt = get_tree().create_timer(0.8 * (attempt + 1))
+				rt.timeout.connect(func(): report_tourney_match_result(match_idx, winner_uid, loser_uid, clean_team, callback, attempt + 1, code_snap))
+				return
 			if callback.is_valid(): callback.call(false)
 			return
 		var parsed = JSON.parse_string(b.get_string_from_utf8())
@@ -1728,7 +1813,8 @@ func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: 
 		_advance_tourney_bracket(code_snap, players, matches)
 
 		var new_status = str(state.get("status", "TOURNEY_ACTIVE"))
-		if matches.size() >= 8 and str(matches[6].get("status", "")) == "DONE" and str(matches[7].get("status", "")) == "DONE":
+		var final_idx = 6 if matches.size() == 7 else 7
+		if matches.size() > final_idx and str(matches[final_idx].get("status", "")) == "DONE":
 			new_status = "TOURNEY_FINISHED"
 
 		var upd: Dictionary = {
@@ -1750,31 +1836,46 @@ func report_tourney_match_result(match_idx: int, winner_uid: String, loser_uid: 
 			p_http.queue_free()
 			var ok = (c2 >= 200 and c2 < 300)
 			if ok:
-				state["status"] = new_status
-				state["players"] = players
-				state["matches"] = matches
-				tourney_state = state
-				tourney_state_updated.emit(tourney_state)
+				if is_in_tourney and tourney_code == code_snap:
+					state["status"] = new_status
+					state["players"] = players
+					state["matches"] = matches
+					tourney_state = state
+					tourney_state_updated.emit(tourney_state)
+			elif attempt < 3:
+				var rt2 = get_tree().create_timer(0.8 * (attempt + 1))
+				rt2.timeout.connect(func(): report_tourney_match_result(match_idx, winner_uid, loser_uid, clean_team, callback, attempt + 1, code_snap))
+				return
 			if callback.is_valid(): callback.call(ok)
 		)
 		var perr = p_http.request(_build_tourney_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(upd) }))
 		if perr != OK:
 			p_http.queue_free()
+			if attempt < 3:
+				var rt3 = get_tree().create_timer(0.8 * (attempt + 1))
+				rt3.timeout.connect(func(): report_tourney_match_result(match_idx, winner_uid, loser_uid, clean_team, callback, attempt + 1, code_snap))
+				return
 			if callback.is_valid(): callback.call(false)
 	)
 	var err = http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET)
 	if err != OK:
 		http.queue_free()
+		if attempt < 3:
+			var rt4 = get_tree().create_timer(0.8 * (attempt + 1))
+			rt4.timeout.connect(func(): report_tourney_match_result(match_idx, winner_uid, loser_uid, clean_team, callback, attempt + 1, code_snap))
+			return
 		if callback.is_valid(): callback.call(false)
 
 func _check_if_my_tourney_match_should_launch(state: Dictionary) -> void:
 	if str(state.get("status", "")) != "TOURNEY_ACTIVE":
 		return
+	if is_me_eliminated_or_finished(state):
+		return
 	var my_m = get_my_active_tourney_match(state)
 	if my_m.is_empty():
 		return
 	var m_idx = int(my_m.get("idx", -1))
-	if m_idx < 0 or m_idx == _tourney_launched_match_idx:
+	if m_idx < 0 or m_idx == _tourney_launched_match_idx or _tourney_local_results.has(m_idx):
 		return
 	if str(my_m.get("status", "")) == "IN_BATTLE" and bool(my_m.get("p1_ready", false)) and bool(my_m.get("p2_ready", false)):
 		_tourney_launched_match_idx = m_idx

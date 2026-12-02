@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.1"
+const GAME_VERSION: String = "v0.8.2"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -6947,19 +6947,16 @@ func claim_online_tourney_podium_reward(placement: int) -> Dictionary:
 	if online_tourney_prize_claimed:
 		return {"diamonds": 0, "shiny_tokens": 0}
 	online_tourney_prize_claimed = true
-	var target_diamonds = 0
+	var granted_diamonds = 0
 	var tokens = 0
 	if placement == 1:
-		target_diamonds = ONLINE_TOURNEY_PRIZE_1ST_DIAMONDS
+		granted_diamonds = ONLINE_TOURNEY_PRIZE_1ST_DIAMONDS
 		tokens = 1
 	elif placement == 2:
-		target_diamonds = ONLINE_TOURNEY_PRIZE_2ND_DIAMONDS
+		granted_diamonds = ONLINE_TOURNEY_PRIZE_2ND_DIAMONDS
 	elif placement == 3:
-		target_diamonds = ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS
-	var remaining_cap = max(0, ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER - online_tourney_earned_diamonds)
-	var granted_diamonds = min(target_diamonds, remaining_cap)
+		granted_diamonds = ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS
 	if granted_diamonds > 0:
-		online_tourney_earned_diamonds += granted_diamonds
 		player_diamonds += granted_diamonds
 	if tokens > 0:
 		player_shiny_tokens += tokens

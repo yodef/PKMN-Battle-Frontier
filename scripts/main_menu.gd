@@ -20173,8 +20173,6 @@ func _get_tourney_round_label(m_idx: int) -> String:
 		return GameData.tr_text("Quarterfinals", "Cuartos de Final")
 	elif m_idx < 6:
 		return GameData.tr_text("Semifinals", "Semifinales")
-	elif m_idx == 6:
-		return GameData.tr_text("🥉 3rd Place Match", "🥉 Combate por 3er Lugar")
 	return GameData.tr_text("🏆 Grand Final", "🏆 Gran Final")
 
 func _render_tourney_camp_view() -> void:
@@ -20184,13 +20182,15 @@ func _render_tourney_camp_view() -> void:
 	var my_uid = OnlineManager.tourney_my_uid
 	var my_p = OnlineManager._find_tourney_player(players, my_uid)
 	var my_placement = int(my_p.get("placement", 0))
+	var eff_placement = my_placement if my_placement > 0 else OnlineManager.tourney_local_placement
+	var my_eliminated = OnlineManager.is_me_eliminated_or_finished(st)
 	var my_match = OnlineManager.get_my_active_tourney_match(st)
 
 	tourney_title_lbl.text = GameData.tr_text("⛺ TOURNEY CAMP • CODE %s", "⛺ CAMPAMENTO DEL TORNEO • CÓDIGO %s") % str(st.get("tourney_code", OnlineManager.tourney_code))
 	tourney_sub_lbl.text = GameData.tr_text(
-		"💚 Team 100%% Healed • No Shop (Evolve & Reorder Only) • 💰 +%d G  |  💎 %d/%d",
-		"💚 Equipo Curado 100%% • Sin Tienda (Solo Evolución y Orden) • 💰 +%d G  |  💎 %d/%d"
-	) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
+		"💚 Team 100%% Healed • No Shop (Evolve & Reorder Only) • KO Loot: 💰 +%d G  |  💎 +%d",
+		"💚 Equipo Curado 100%% • Sin Tienda (Solo Evolución y Orden) • Botín KO: 💰 +%d G  |  💎 +%d"
+	) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds]
 
 	# Top Bar: View Bracket Button + Match Status Banner
 	var top_hb = HBoxContainer.new()
@@ -20209,12 +20209,13 @@ func _render_tourney_camp_view() -> void:
 	)
 	top_hb.add_child(btn_bracket)
 
-	# Podium / Eliminated Banner if player's run finished!
-	if my_placement > 0 and my_match.is_empty():
+	# Podium / Eliminated Banner — once defeated or finished, lock out all matches (only View Bracket or Exit!)
+	if my_eliminated or eff_placement > 0:
+		var is_podium = (eff_placement >= 1 and eff_placement <= 3)
 		var pod_panel = PanelContainer.new()
 		var p_sb = StyleBoxFlat.new()
-		p_sb.bg_color = Color(0.14, 0.11, 0.04, 0.96) if my_placement <= 3 else Color(0.14, 0.06, 0.08, 0.96)
-		p_sb.border_color = Color("#FBBF24") if my_placement <= 3 else Color("#EF4444")
+		p_sb.bg_color = Color(0.14, 0.11, 0.04, 0.96) if is_podium else Color(0.14, 0.06, 0.08, 0.96)
+		p_sb.border_color = Color("#FBBF24") if is_podium else Color("#EF4444")
 		p_sb.set_border_width_all(2)
 		p_sb.set_corner_radius_all(10)
 		p_sb.content_margin_left = 12
@@ -20228,36 +20229,53 @@ func _render_tourney_camp_view() -> void:
 		pod_vb.add_theme_constant_override("separation", 6)
 		pod_panel.add_child(pod_vb)
 
-		var reward_res = {"diamonds": 0, "shiny_tokens": 0}
-		if my_placement <= 3 and not GameData.online_tourney_prize_claimed:
-			reward_res = GameData.claim_online_tourney_podium_reward(my_placement)
+		if is_podium and not GameData.online_tourney_prize_claimed:
+			GameData.claim_online_tourney_podium_reward(eff_placement)
 
 		var place_title = ""
-		if my_placement == 1:
+		var podium_diamonds = 0
+		if eff_placement == 1:
 			place_title = GameData.tr_text("🥇 1ST PLACE CHAMPION!", "🥇 ¡CAMPEÓN DE 1ER LUGAR!")
-		elif my_placement == 2:
+			podium_diamonds = GameData.ONLINE_TOURNEY_PRIZE_1ST_DIAMONDS
+		elif eff_placement == 2:
 			place_title = GameData.tr_text("🥈 2ND PLACE RUNNER-UP!", "🥈 ¡2DO LUGAR SUBCAMPEÓN!")
-		elif my_placement == 3:
-			place_title = GameData.tr_text("🥉 3RD PLACE WINNER!", "🥉 ¡3ER LUGAR EN EL PODIO!")
+			podium_diamonds = GameData.ONLINE_TOURNEY_PRIZE_2ND_DIAMONDS
+		elif eff_placement == 3:
+			place_title = GameData.tr_text("🥉 3RD PLACE SEMIFINALIST!", "🥉 ¡3ER LUGAR SEMIFINALISTA!")
+			podium_diamonds = GameData.ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS
 		else:
-			place_title = GameData.tr_text("🏁 TOURNAMENT RUN ENDED (Place #%d)", "🏁 FIN DEL TORNEO (Puesto #%d)") % my_placement
+			place_title = GameData.tr_text("❌ ELIMINATED FROM TOURNAMENT", "❌ ELIMINADO DEL TORNEO")
 
 		var pt_lbl = Label.new()
 		pt_lbl.text = place_title
 		pt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pt_lbl.add_theme_font_size_override("font_size", 16)
-		pt_lbl.add_theme_color_override("font_color", Color("#FBBF24") if my_placement <= 3 else Color("#FCA5A5"))
+		pt_lbl.add_theme_color_override("font_color", Color("#FBBF24") if is_podium else Color("#FCA5A5"))
 		pod_vb.add_child(pt_lbl)
 
-		var prize_str = GameData.tr_text(
-			"Total Earned: 💰 +%d G  |  💎 +%d Diamonds (Cap: %d)",
-			"Total Ganado: 💰 +%d G  |  💎 +%d Diamantes (Máx: %d)"
-		) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds, GameData.ONLINE_TOURNEY_MAX_DIAMONDS_PER_PLAYER]
-		if my_placement == 1:
-			prize_str += "\n" + GameData.tr_text("✨ SPECIAL REWARD: +1 SHINY TOKEN! (Total: %d)", "✨ RECOMPENSA ESPECIAL: ¡+1 TOKEN SHINY! (Total: %d)") % GameData.player_shiny_tokens
+		var prize_lines: Array[String] = []
+		if eff_placement != 1:
+			prize_lines.append(GameData.tr_text(
+				"Your run in this tournament has ended. You can spectate the live Bracket or exit.",
+				"Tu participación en este torneo ha terminado. Puedes ver el Bracket en vivo o salir."
+			))
+		prize_lines.append(GameData.tr_text(
+			"Battle KO Loot: 💰 +%d G  |  💎 +%d Diamonds",
+			"Botín por KOs: 💰 +%d G  |  💎 +%d Diamantes"
+		) % [GameData.online_tourney_earned_gold, GameData.online_tourney_earned_diamonds])
+		if podium_diamonds > 0:
+			prize_lines.append(GameData.tr_text(
+				"🏆 Final Podium Reward: 💎 +%d Diamonds",
+				"🏆 Recompensa Final de Podio: 💎 +%d Diamantes"
+			) % podium_diamonds)
+		if eff_placement == 1:
+			prize_lines.append(GameData.tr_text(
+				"✨ SPECIAL REWARD: +1 SHINY TOKEN! (Total: %d)",
+				"✨ RECOMPENSA ESPECIAL: ¡+1 TOKEN SHINY! (Total: %d)"
+			) % GameData.player_shiny_tokens)
 
 		var pd_lbl = Label.new()
-		pd_lbl.text = prize_str
+		pd_lbl.text = "\n".join(prize_lines)
 		pd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pd_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		pd_lbl.add_theme_font_size_override("font_size", 12)
@@ -20578,8 +20596,14 @@ func _render_tourney_bracket_view() -> void:
 	tourney_title_lbl.text = GameData.tr_text("🏆 TOURNAMENT BRACKET • CODE %s", "🏆 BRACKET DEL TORNEO • CÓDIGO %s") % str(st.get("tourney_code", OnlineManager.tourney_code))
 	tourney_sub_lbl.text = GameData.tr_text("Live 8-player progression • Updates automatically", "Progreso en vivo de 8 jugadores • Se actualiza automáticamente")
 
+	var my_eliminated_b = OnlineManager.is_me_eliminated_or_finished(st)
+	var nav_hb = HBoxContainer.new()
+	nav_hb.add_theme_constant_override("separation", 8)
+	tourney_body_vbox.add_child(nav_hb)
+
 	var btn_back = Button.new()
-	btn_back.text = GameData.tr_text("⬅ Back to Tourney Camp", "⬅ Volver al Campamento")
+	btn_back.text = GameData.tr_text("⬅ View Results", "⬅ Ver Resultado") if my_eliminated_b else GameData.tr_text("⬅ Back to Tourney Camp", "⬅ Volver al Campamento")
+	btn_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_back.custom_minimum_size = Vector2(0, 36)
 	btn_back.add_theme_font_size_override("font_size", 12)
 	_apply_retro_button_style(btn_back, Color(0.18, 0.36, 0.56), Color("#38BDF8"), false)
@@ -20587,13 +20611,28 @@ func _render_tourney_bracket_view() -> void:
 		tourney_view_mode = "CAMP"
 		_refresh_online_tourney_ui()
 	)
-	tourney_body_vbox.add_child(btn_back)
+	nav_hb.add_child(btn_back)
 
+	if my_eliminated_b:
+		var btn_exit_b = Button.new()
+		btn_exit_b.text = GameData.tr_text("🚪 Exit Tournament", "🚪 Salir del Torneo")
+		btn_exit_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_exit_b.custom_minimum_size = Vector2(0, 36)
+		btn_exit_b.add_theme_font_size_override("font_size", 12)
+		_apply_retro_button_style(btn_exit_b, Color(0.45, 0.16, 0.20), Color("#F87171"), false)
+		btn_exit_b.pressed.connect(func():
+			OnlineManager.leave_tourney()
+			GameData.reset_online_tourney_runtime()
+			online_tourney_modal.visible = false
+			_open_online_mode_hub()
+		)
+		nav_hb.add_child(btn_exit_b)
+
+	var final_idx_b = 6 if matches.size() == 7 else 7
 	var sections = [
 		{"title": GameData.tr_text("⚔️ QUARTERFINALS (ROUND 1)", "⚔️ CUARTOS DE FINAL (RONDA 1)"), "indices": [0, 1, 2, 3]},
-		{"title": GameData.tr_text("🔥 SEMIFINALS (ROUND 2)", "🔥 SEMIFINALES (RONDA 2)"), "indices": [4, 5]},
-		{"title": GameData.tr_text("🥉 3RD PLACE MATCH", "🥉 COMBATE POR 3ER LUGAR"), "indices": [6]},
-		{"title": GameData.tr_text("🏆 GRAND FINAL", "🏆 GRAN FINAL"), "indices": [7]}
+		{"title": GameData.tr_text("🔥 SEMIFINALS (ROUND 2 • 🥉 3rd Place to Semifinalists)", "🔥 SEMIFINALES (RONDA 2 • 🥉 3er Lugar a Semifinalistas)"), "indices": [4, 5]},
+		{"title": GameData.tr_text("🏆 GRAND FINAL", "🏆 GRAN FINAL"), "indices": [final_idx_b]}
 	]
 
 	for sec in sections:
@@ -20661,6 +20700,9 @@ func _render_tourney_bracket_view() -> void:
 			tourney_body_vbox.add_child(mp)
 
 func _on_tourney_match_launch_ready(m: Dictionary) -> void:
+	if OnlineManager.is_me_eliminated_or_finished():
+		print("[Main] ⛔ Ignored _on_tourney_match_launch_ready: player already eliminated/finished.")
+		return
 	var st = OnlineManager.tourney_state
 	var players: Array = st.get("players", [])
 	var m_idx = int(m.get("idx", -1))
