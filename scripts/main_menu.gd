@@ -1149,13 +1149,17 @@ func _ready() -> void:
 	if not GameData.ui_frame_changed.is_connected(_on_ui_frame_changed):
 		GameData.ui_frame_changed.connect(_on_ui_frame_changed)
 	_setup_settings_gba_frame_picker()
+	_setup_notification_system()
 	online_lobby_modal.visible = false
 	
 	# Modal Amigos (Friends System)
 	btn_friends.pressed.connect(_open_friends_modal)
 	if btn_online_friends:
 		btn_online_friends.pressed.connect(_open_friends_modal)
-	btn_close_friends.pressed.connect(func(): friends_modal.visible = false)
+	btn_close_friends.pressed.connect(func():
+		friends_modal.visible = false
+		_refresh_notifications_from_local_state(false)
+	)
 	btn_search_friend.pressed.connect(_on_search_friend_pressed)
 	btn_clear_search.pressed.connect(_on_clear_search_pressed)
 	friend_search_input.text_submitted.connect(func(_t): _on_search_friend_pressed())
@@ -15445,6 +15449,8 @@ func _on_language_changed(_new_lang: String) -> void:
 		btn_close_settings.text = "🌟 Continuar al Tutorial ➡️" if GameData.is_spanish() else "🌟 Continue to Tutorial ➡️"
 	_update_lobby_header_badge()
 	_refresh_settings_gba_frame_buttons()
+	_refresh_notif_settings_ui()
+	_refresh_notifications_from_local_state(false)
 	if info_version_lbl:
 		info_version_lbl.text = "Version: %s • Pokémon Battle Frontier" % GameData.GAME_VERSION
 	GameData.apply_language_to_scene_tree()
@@ -15483,6 +15489,7 @@ func _on_mute_sfx_toggled(pressed: bool) -> void:
 func _on_settings_pressed() -> void:
 	_apply_audio_settings()
 	_refresh_settings_gba_frame_buttons()
+	_refresh_notif_settings_ui()
 	if info_version_lbl:
 		info_version_lbl.text = "Version: %s • Pokémon Battle Frontier" % GameData.GAME_VERSION
 	settings_modal.visible = true
@@ -15596,11 +15603,17 @@ func _refresh_all_gba_frames() -> void:
 		var node = get_node_or_null(p_path)
 		if node is PanelContainer:
 			GameData.apply_gba_frame(node, "", 12, 10, 0.96)
-	var named_panels = ["AvatarCard", "TrainerInfoCard", "StatsCard", "ShopSection", "OnlineHubCard", "OnlineTourneyCardFrame"]
+	var named_panels = [
+		"LanguagePanel", "GbaFramePanel", "NotifSettingsPanel", "AudioPanel", "InfoPanel",
+		"AvatarCard", "TrainerInfoCard", "StatsCard", "ShopSection",
+		"OnlineHubCard", "OnlineTourneyCardFrame", "NotifCenterCard"
+	]
 	for n_name in named_panels:
 		var node = find_child(n_name, true, false)
 		if node is PanelContainer:
 			GameData.apply_gba_frame(node, "", 12, 10, 0.96)
+	if _notif_toast_panel and is_instance_valid(_notif_toast_panel):
+		GameData.apply_gba_frame(_notif_toast_panel, _notif_toast_frame_key, 10, 8, 0.98)
 	if welcome_card is PanelContainer:
 		GameData.apply_gba_frame(welcome_card, "", 14, 12, 0.97)
 	if online_card is PanelContainer:
@@ -15716,10 +15729,12 @@ func _on_update_http_completed(result: int, response_code: int, _headers: Packed
 		
 	var comp = _compare_versions(tag_name, GameData.GAME_VERSION)
 	if comp > 0:
+		_notif_update_release_data = release_data
 		if update_status_lbl:
 			update_status_lbl.visible = true
 			update_status_lbl.text = "🎉 New update available: %s!" % tag_name
 			update_status_lbl.add_theme_color_override("font_color", Color(0.35, 0.85, 1, 1))
+		_refresh_notifications_from_local_state(false)
 		_show_update_modal(release_data)
 	else:
 		if update_status_lbl:
@@ -19032,6 +19047,7 @@ func _on_add_back_notice_pressed() -> void:
 	friends_feedback_lbl.text = "✨ " + (GameData.tr_text("'%s' added back to your friends list!", "¡Agregaste a '%s' de vuelta a tus amigos!") % alias)
 	_update_friends_ui()
 	_update_friend_notice_banner()
+	_refresh_notifications_from_local_state(false)
 	if friends_active_tab == "SEARCH":
 		_populate_search_results_ui()
 
@@ -19044,6 +19060,7 @@ func _on_dismiss_friend_notice_pressed() -> void:
 	var k = str(cur.get("email", cur.get("id", cur.get("alias", "")))).to_lower()
 	dismissed_friend_notices[k] = true
 	_update_friend_notice_banner()
+	_refresh_notifications_from_local_state(false)
 
 func _remove_pending_incoming_friend(email: String, p_id: String, alias: String) -> void:
 	var rem_idx = -1
@@ -20849,3 +20866,1164 @@ func _connect_tourney_pvp_guest_retry(bcode: String, my_team_ids: Array, attempt
 			tourney_pvp_connecting_match_idx = -1
 			tourney_status_lbl.text = GameData.tr_text("⚠️ Could not connect to match room %s. Tap READY to retry.", "⚠️ No se pudo conectar a la sala %s. Pulsa LISTO para reintentar.") % bcode
 	)
+
+# ==============================================================================
+# --- SISTEMA DE NOTIFICACIONES GBA (TOAST + CAMPANA + BADGES + BANDEJA + AJUSTES) ---
+# ==============================================================================
+
+var btn_notifications: Button = null
+var _notif_bell_badge: PanelContainer = null
+var _notif_bell_badge_lbl: Label = null
+var _lobby_btn_badges: Dictionary = {} # key -> {"panel": PanelContainer, "label": Label}
+
+var _notif_center_modal: Control = null
+var _notif_center_card: PanelContainer = null
+var _notif_center_title_lbl: Label = null
+var _notif_center_list_vbox: VBoxContainer = null
+var _notif_center_empty_lbl: Label = null
+var _notif_center_mark_all_btn: Button = null
+var _notif_filter_btns: Dictionary = {}
+var _notif_active_filter: String = "ALL"
+
+var _notif_toast_panel: PanelContainer = null
+var _notif_toast_title_lbl: Label = null
+var _notif_toast_desc_lbl: Label = null
+var _notif_toast_action_btn: Button = null
+var _notif_toast_close_btn: Button = null
+var _notif_toast_frame_key: String = ""
+var _notif_toast_timer: Timer = null
+var _notif_toast_tween: Tween = null
+var _notif_toast_current: Dictionary = {}
+var _notif_toast_queue: Array[Dictionary] = []
+
+var _notif_settings_panel: PanelContainer = null
+var _notif_settings_header_lbl: Label = null
+var _notif_settings_toggles: Dictionary = {} # pref_key -> {"btn": Button, "title": Label, "desc": Label}
+
+var _notif_poll_timer: Timer = null
+var _notif_chime_player: AudioStreamPlayer = null
+var _notif_chime_stream: AudioStreamWAV = null
+
+var _notif_items: Array[Dictionary] = []
+var _notif_read_ids: Dictionary = {}
+var _notif_toasted_ids: Dictionary = {}
+var _notif_dismissed_shop_session: bool = false
+var _notif_cloud_invites: Array = []
+var _notif_cloud_friend_rooms: Array = []
+var _notif_cloud_incoming_friends: Array = []
+var _notif_update_release_data: Dictionary = {}
+var _notif_silent_update_checked: bool = false
+var _notif_cloud_poll_in_flight: bool = false
+
+func _setup_notification_system() -> void:
+	if btn_notifications != null:
+		return
+
+	# 1. Botón de Campana 🔔 junto a Settings en AuxButtonsRow
+	var aux_row = get_node_or_null("ContentContainer/HeaderHBox/HeaderRightVBox/AuxButtonsRow")
+	if aux_row and aux_row.get_node_or_null("BtnNotifications") == null:
+		btn_notifications = Button.new()
+		btn_notifications.name = "BtnNotifications"
+		btn_notifications.custom_minimum_size = Vector2(38, 30)
+		btn_notifications.size_flags_horizontal = Control.SIZE_SHRINK_END
+		btn_notifications.add_theme_font_size_override("font_size", 13)
+		btn_notifications.text = "🔔"
+		btn_notifications.tooltip_text = GameData.tr_text("Notifications", "Notificaciones")
+		btn_notifications.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_notifications, Color("#8A3A1E"), Color("#FFB84D"))
+		btn_notifications.pressed.connect(_open_notification_center)
+		aux_row.add_child(btn_notifications)
+		if btn_settings and btn_settings.get_parent() == aux_row:
+			aux_row.move_child(btn_notifications, btn_settings.get_index())
+		var bell_badge = _create_red_badge_node("NotifBellBadge", btn_notifications, Vector2(-4, -5))
+		_notif_bell_badge = bell_badge["panel"]
+		_notif_bell_badge_lbl = bell_badge["label"]
+
+	# 2. Badges rojos (!) / contador en los botones clave del Lobby
+	if btn_daily_missions:
+		_lobby_btn_badges["daily"] = _create_red_badge_node("DailyNotifBadge", btn_daily_missions, Vector2(-4, -5))
+	if btn_friends:
+		_lobby_btn_badges["friends"] = _create_red_badge_node("FriendsNotifBadge", btn_friends, Vector2(-4, -5))
+	if btn_online_multiplayer:
+		_lobby_btn_badges["online"] = _create_red_badge_node("OnlineNotifBadge", btn_online_multiplayer, Vector2(-4, -4))
+	if btn_achievements:
+		_lobby_btn_badges["achievements"] = _create_red_badge_node("AchNotifBadge", btn_achievements, Vector2(-4, -5))
+	if btn_shop:
+		_lobby_btn_badges["shop"] = _create_red_badge_node("ShopNotifBadge", btn_shop, Vector2(-2, -2))
+
+	# 3. Construir Toast deslizable GBA, Centro de Notificaciones y Panel en Ajustes
+	_build_notif_toast_ui()
+	_build_notif_center_modal()
+	_setup_settings_scroll_and_notif_panel()
+	_init_notif_chime_audio()
+
+	# 4. Conectar eventos locales para refrescar badges al instante
+	if not GameData.daily_rewards_changed.is_connected(_on_notif_local_trigger):
+		GameData.daily_rewards_changed.connect(_on_notif_local_trigger)
+	if daily_modal:
+		daily_modal.visibility_changed.connect(func():
+			if is_instance_valid(self) and not daily_modal.visible:
+				_refresh_notifications_from_local_state(false)
+		)
+	if shop_modal:
+		shop_modal.visibility_changed.connect(func():
+			if is_instance_valid(self) and not shop_modal.visible:
+				_refresh_notifications_from_local_state(false)
+		)
+	if login_modal:
+		login_modal.visibility_changed.connect(func():
+			if is_instance_valid(self) and not login_modal.visible:
+				_refresh_notifications_from_local_state(true)
+				_poll_cloud_notifications(true)
+		)
+	for m_block in [settings_modal, collection_modal, shop_modal, daily_modal, friends_modal, team_select_modal, campaign_hub_modal, campaign_modal, online_lobby_modal, profile_modal, achievements_modal]:
+		if m_block and is_instance_valid(m_block):
+			m_block.visibility_changed.connect(func():
+				if is_instance_valid(self) and m_block.visible:
+					_hide_notif_toast(false)
+			)
+
+	# 5. Timer de polling ligero en segundo plano (15s en Lobby)
+	_notif_poll_timer = Timer.new()
+	_notif_poll_timer.name = "NotifPollTimer"
+	_notif_poll_timer.wait_time = 15.0
+	_notif_poll_timer.autostart = true
+	_notif_poll_timer.one_shot = false
+	_notif_poll_timer.timeout.connect(_on_notif_poll_timeout)
+	add_child(_notif_poll_timer)
+
+	# Evaluación inicial local + primer chequeo cloud suave a los 2.2s
+	_refresh_notifications_from_local_state(false)
+	var init_timer = get_tree().create_timer(2.2)
+	init_timer.timeout.connect(func():
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		_refresh_notifications_from_local_state(true)
+		_poll_cloud_notifications(true)
+		_check_update_silently_for_notifications()
+	)
+
+func _on_notif_local_trigger() -> void:
+	_refresh_notifications_from_local_state(false)
+
+func _create_red_badge_node(badge_name: String, parent_ctrl: Control, corner_offset: Vector2 = Vector2(-4, -4)) -> Dictionary:
+	var existing = parent_ctrl.get_node_or_null(badge_name)
+	if existing and existing is PanelContainer:
+		var lbl_ex = existing.get_node_or_null("BadgeLbl") as Label
+		return {"panel": existing, "label": lbl_ex}
+
+	var badge = PanelContainer.new()
+	badge.name = badge_name
+	badge.visible = false
+	badge.z_index = 0
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.custom_minimum_size = Vector2(18, 18)
+	badge.anchor_left = 1.0
+	badge.anchor_right = 1.0
+	badge.anchor_top = 0.0
+	badge.anchor_bottom = 0.0
+	badge.offset_left = -14.0 + corner_offset.x
+	badge.offset_right = 4.0 + corner_offset.x
+	badge.offset_top = corner_offset.y
+	badge.offset_bottom = 18.0 + corner_offset.y
+
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color("#E52530")
+	sb.border_color = Color("#FFF0B0")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(9)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	sb.shadow_size = 2
+	badge.add_theme_stylebox_override("panel", sb)
+
+	var lbl = Label.new()
+	lbl.name = "BadgeLbl"
+	lbl.text = "!"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.02, 0.95))
+	lbl.add_theme_constant_override("outline_size", 3)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(lbl)
+
+	parent_ctrl.add_child(badge)
+	return {"panel": badge, "label": lbl}
+
+func _set_badge_value(badge_dict: Dictionary, count: int, use_exclamation: bool = false) -> void:
+	if badge_dict.is_empty():
+		return
+	var p: PanelContainer = badge_dict.get("panel", null)
+	var l: Label = badge_dict.get("label", null)
+	if not p or not is_instance_valid(p):
+		return
+	if count <= 0:
+		p.visible = false
+		return
+	p.visible = true
+	if l and is_instance_valid(l):
+		if use_exclamation and count == 1:
+			l.text = "!"
+		else:
+			l.text = "9+" if count > 9 else str(count)
+
+func _init_notif_chime_audio() -> void:
+	if _notif_chime_player != null:
+		return
+	_notif_chime_player = AudioStreamPlayer.new()
+	_notif_chime_player.name = "NotifChimePlayer"
+	add_child(_notif_chime_player)
+
+	# Sintetizar un tono retro 8-bit GBA corto de 2 notas (C6 -> E6, 0.14s) en memoria
+	var sample_rate = 22050
+	var dur_sec = 0.14
+	var total_samples = int(sample_rate * dur_sec)
+	var data = PackedByteArray()
+	data.resize(total_samples * 2)
+	var half = total_samples / 2
+	for i in range(total_samples):
+		var t = float(i) / float(sample_rate)
+		var freq = 1046.5 if i < half else 1318.5
+		var local_i = i if i < half else (i - half)
+		var local_len = float(half)
+		var env = 1.0 - (float(local_i) / local_len)
+		env = clampf(env, 0.0, 1.0)
+		# Onda cuadrada suavizada estilo Game Boy Advance
+		var phase = fmod(t * freq, 1.0)
+		var sq = 1.0 if phase < 0.35 else -1.0
+		var sample_f = sq * env * 0.22
+		var sample_i = clampi(int(sample_f * 32767.0), -32767, 32767)
+		data[i * 2] = sample_i & 0xFF
+		data[i * 2 + 1] = (sample_i >> 8) & 0xFF
+
+	_notif_chime_stream = AudioStreamWAV.new()
+	_notif_chime_stream.format = AudioStreamWAV.FORMAT_16_BITS
+	_notif_chime_stream.mix_rate = sample_rate
+	_notif_chime_stream.stereo = false
+	_notif_chime_stream.data = data
+	_notif_chime_player.stream = _notif_chime_stream
+
+func _play_notif_chime() -> void:
+	if not GameData.settings_notif_sound or GameData.settings_sfx_muted:
+		return
+	if _notif_chime_player and is_instance_valid(_notif_chime_player):
+		_notif_chime_player.volume_db = GameData.get_sfx_db() - 4.0
+		_notif_chime_player.play()
+
+func _build_notif_toast_ui() -> void:
+	if _notif_toast_panel != null:
+		return
+	_notif_toast_panel = PanelContainer.new()
+	_notif_toast_panel.name = "NotifToastOverlay"
+	_notif_toast_panel.visible = false
+	_notif_toast_panel.z_index = 120
+	_notif_toast_panel.anchor_left = 0.0
+	_notif_toast_panel.anchor_right = 1.0
+	_notif_toast_panel.anchor_top = 0.0
+	_notif_toast_panel.anchor_bottom = 0.0
+	_notif_toast_panel.offset_left = 12.0
+	_notif_toast_panel.offset_right = -12.0
+	_notif_toast_panel.offset_top = -90.0
+	_notif_toast_panel.offset_bottom = -16.0
+	GameData.apply_gba_frame(_notif_toast_panel, "", 10, 8, 0.98)
+	add_child(_notif_toast_panel)
+
+	var hb = HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_notif_toast_panel.add_child(hb)
+
+	var ball = TextureRect.new()
+	ball.name = "ToastBallIcon"
+	ball.texture = preload("res://assets/ui/menu_pokeball.png")
+	ball.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ball.custom_minimum_size = Vector2(24, 24)
+	ball.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ball.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ball.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(ball)
+
+	var text_vb = VBoxContainer.new()
+	text_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text_vb.add_theme_constant_override("separation", 2)
+	hb.add_child(text_vb)
+
+	_notif_toast_title_lbl = Label.new()
+	_notif_toast_title_lbl.add_theme_font_size_override("font_size", 12)
+	_notif_toast_title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+	_notif_toast_title_lbl.clip_text = true
+	_notif_toast_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	text_vb.add_child(_notif_toast_title_lbl)
+
+	_notif_toast_desc_lbl = Label.new()
+	_notif_toast_desc_lbl.add_theme_font_size_override("font_size", 11)
+	_notif_toast_desc_lbl.add_theme_color_override("font_color", Color(0.94, 0.96, 1.0))
+	_notif_toast_desc_lbl.clip_text = true
+	_notif_toast_desc_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	text_vb.add_child(_notif_toast_desc_lbl)
+
+	_notif_toast_action_btn = Button.new()
+	_notif_toast_action_btn.custom_minimum_size = Vector2(76, 32)
+	_notif_toast_action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_notif_toast_action_btn.add_theme_font_size_override("font_size", 10)
+	_notif_toast_action_btn.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(_notif_toast_action_btn, Color("#1E8855"), Color("#5EF2A5"))
+	_notif_toast_action_btn.pressed.connect(func():
+		var cur = _notif_toast_current.duplicate(true)
+		_hide_notif_toast(true)
+		if not cur.is_empty():
+			_execute_notification_action(cur)
+	)
+	hb.add_child(_notif_toast_action_btn)
+
+	_notif_toast_close_btn = Button.new()
+	_notif_toast_close_btn.custom_minimum_size = Vector2(28, 32)
+	_notif_toast_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_notif_toast_close_btn.add_theme_font_size_override("font_size", 11)
+	_notif_toast_close_btn.text = "✕"
+	_notif_toast_close_btn.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(_notif_toast_close_btn, Color("#88262A"), Color("#F26868"))
+	_notif_toast_close_btn.pressed.connect(func():
+		_hide_notif_toast(false)
+	)
+	hb.add_child(_notif_toast_close_btn)
+
+	_notif_toast_timer = Timer.new()
+	_notif_toast_timer.name = "NotifToastTimer"
+	_notif_toast_timer.wait_time = 4.8
+	_notif_toast_timer.one_shot = true
+	_notif_toast_timer.timeout.connect(func(): _hide_notif_toast(false))
+	add_child(_notif_toast_timer)
+
+func _can_show_notif_toast_now() -> bool:
+	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+		return false
+	var blocking_modals = [
+		login_modal,
+		_notif_center_modal,
+		settings_modal,
+		online_lobby_modal,
+		online_tourney_modal,
+		online_mode_hub_modal,
+		collection_modal,
+		shop_modal,
+		daily_modal,
+		friends_modal,
+		team_select_modal,
+		campaign_hub_modal,
+		campaign_modal,
+		profile_modal,
+		achievements_modal
+	]
+	for m in blocking_modals:
+		if m and is_instance_valid(m) and m.visible:
+			return false
+	return true
+
+func _enqueue_notif_toast(item: Dictionary) -> void:
+	var nid = str(item.get("id", ""))
+	if nid.is_empty() or _notif_toasted_ids.has(nid):
+		return
+	if not _can_show_notif_toast_now():
+		return
+	_notif_toasted_ids[nid] = true
+	# Limitar cola a 3 avisos para no abrumar
+	if _notif_toast_queue.size() >= 3:
+		return
+	_notif_toast_queue.append(item)
+	if not _notif_toast_panel.visible:
+		_show_next_notif_toast()
+
+func _show_next_notif_toast() -> void:
+	if _notif_toast_queue.is_empty() or not _notif_toast_panel:
+		return
+	if not _can_show_notif_toast_now():
+		_notif_toast_queue.clear()
+		return
+	_notif_toast_current = _notif_toast_queue.pop_front()
+	var urgent = bool(_notif_toast_current.get("urgent", false))
+	_notif_toast_frame_key = "gold" if urgent else ""
+	GameData.apply_gba_frame(_notif_toast_panel, _notif_toast_frame_key, 10, 8, 0.98)
+
+	_notif_toast_title_lbl.text = str(_notif_toast_current.get("title", "Notification"))
+	_notif_toast_desc_lbl.text = str(_notif_toast_current.get("desc", ""))
+	var act_lbl = str(_notif_toast_current.get("action_label", ""))
+	_notif_toast_action_btn.visible = not act_lbl.is_empty()
+	_notif_toast_action_btn.text = act_lbl
+	var act_col: Color = _notif_toast_current.get("accent", Color("#22A060"))
+	GameData.apply_gba_button_style(_notif_toast_action_btn, act_col, act_col.lightened(0.32))
+
+	_notif_toast_panel.visible = true
+	_notif_toast_panel.offset_top = -90.0
+	_notif_toast_panel.offset_bottom = -16.0
+	if _notif_toast_tween and _notif_toast_tween.is_valid():
+		_notif_toast_tween.kill()
+	_notif_toast_tween = create_tween().set_parallel(true)
+	_notif_toast_tween.tween_property(_notif_toast_panel, "offset_top", 10.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_notif_toast_tween.tween_property(_notif_toast_panel, "offset_bottom", 84.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_play_notif_chime()
+	_notif_toast_timer.start(4.8)
+
+func _hide_notif_toast(clear_queue: bool = false) -> void:
+	if _notif_toast_timer:
+		_notif_toast_timer.stop()
+	if clear_queue:
+		_notif_toast_queue.clear()
+	if not _notif_toast_panel or not _notif_toast_panel.visible:
+		return
+	if _notif_toast_tween and _notif_toast_tween.is_valid():
+		_notif_toast_tween.kill()
+	_notif_toast_tween = create_tween().set_parallel(true)
+	_notif_toast_tween.tween_property(_notif_toast_panel, "offset_top", -92.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_notif_toast_tween.tween_property(_notif_toast_panel, "offset_bottom", -18.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_notif_toast_tween.chain().tween_callback(func():
+		if is_instance_valid(_notif_toast_panel):
+			_notif_toast_panel.visible = false
+		_notif_toast_current.clear()
+		if not _notif_toast_queue.is_empty():
+			_show_next_notif_toast()
+	)
+
+func _build_notif_center_modal() -> void:
+	if _notif_center_modal != null:
+		return
+	_notif_center_modal = Control.new()
+	_notif_center_modal.name = "NotificationCenterModal"
+	_notif_center_modal.visible = false
+	_notif_center_modal.z_index = 95
+	_notif_center_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_notif_center_modal)
+
+	var dimmer = ColorRect.new()
+	dimmer.color = Color(0.03, 0.05, 0.09, 0.80)
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_notif_center_modal.add_child(dimmer)
+
+	var margin = MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	_notif_center_modal.add_child(margin)
+
+	_notif_center_card = PanelContainer.new()
+	_notif_center_card.name = "NotifCenterCard"
+	_notif_center_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notif_center_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	GameData.apply_gba_frame(_notif_center_card, "", 12, 10, 0.97)
+	margin.add_child(_notif_center_card)
+
+	var root_vb = VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 10)
+	_notif_center_card.add_child(root_vb)
+
+	# Header
+	var hdr = HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	root_vb.add_child(hdr)
+
+	_notif_center_title_lbl = Label.new()
+	_notif_center_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notif_center_title_lbl.add_theme_font_size_override("font_size", 18)
+	_notif_center_title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+	_notif_center_title_lbl.text = "🔔 NOTIFICATIONS"
+	hdr.add_child(_notif_center_title_lbl)
+
+	var btn_refresh = Button.new()
+	btn_refresh.custom_minimum_size = Vector2(36, 32)
+	btn_refresh.text = "🔄"
+	btn_refresh.tooltip_text = GameData.tr_text("Refresh", "Actualizar")
+	btn_refresh.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(btn_refresh, Color("#1E5A8A"), Color("#58B4F8"))
+	btn_refresh.pressed.connect(func():
+		_refresh_notifications_from_local_state(false)
+		_poll_cloud_notifications(false)
+	)
+	hdr.add_child(btn_refresh)
+
+	var btn_close = Button.new()
+	btn_close.custom_minimum_size = Vector2(36, 32)
+	btn_close.text = "✕"
+	btn_close.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(btn_close, Color("#8A262A"), Color("#F26868"))
+	btn_close.pressed.connect(func(): _notif_center_modal.visible = false)
+	hdr.add_child(btn_close)
+
+	# Filtros
+	var filter_row = HBoxContainer.new()
+	filter_row.add_theme_constant_override("separation", 6)
+	root_vb.add_child(filter_row)
+	_notif_filter_btns.clear()
+	for f_key in ["ALL", "ONLINE", "SOCIAL", "REWARDS"]:
+		var fb = Button.new()
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fb.custom_minimum_size = Vector2(0, 28)
+		fb.add_theme_font_size_override("font_size", 10)
+		fb.focus_mode = Control.FOCUS_NONE
+		fb.pressed.connect(func():
+			_notif_active_filter = f_key
+			_render_notification_center()
+		)
+		filter_row.add_child(fb)
+		_notif_filter_btns[f_key] = fb
+
+	# Lista scrollable
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(scroll)
+
+	_notif_center_list_vbox = VBoxContainer.new()
+	_notif_center_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notif_center_list_vbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(_notif_center_list_vbox)
+
+	_notif_center_empty_lbl = Label.new()
+	_notif_center_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notif_center_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_notif_center_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notif_center_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_notif_center_empty_lbl.add_theme_color_override("font_color", Color(0.72, 0.82, 0.92))
+	_notif_center_empty_lbl.custom_minimum_size = Vector2(0, 120)
+	_notif_center_list_vbox.add_child(_notif_center_empty_lbl)
+
+	# Footer: Marcar todo como leído
+	_notif_center_mark_all_btn = Button.new()
+	_notif_center_mark_all_btn.custom_minimum_size = Vector2(0, 38)
+	_notif_center_mark_all_btn.add_theme_font_size_override("font_size", 12)
+	_notif_center_mark_all_btn.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(_notif_center_mark_all_btn, Color("#2E4464"), Color("#78A8D8"))
+	_notif_center_mark_all_btn.pressed.connect(_on_mark_all_notifications_read)
+	root_vb.add_child(_notif_center_mark_all_btn)
+
+func _open_notification_center() -> void:
+	_hide_notif_toast(false)
+	_refresh_notifications_from_local_state(false)
+	_poll_cloud_notifications(false)
+	_render_notification_center()
+	if _notif_center_modal:
+		_notif_center_modal.visible = true
+
+func _on_mark_all_notifications_read() -> void:
+	for it in _notif_items:
+		var nid = str(it.get("id", ""))
+		if not nid.is_empty():
+			_notif_read_ids[nid] = true
+			if str(it.get("type", "")) == "shop_pack":
+				_notif_dismissed_shop_session = true
+	_update_all_notification_badges()
+	_render_notification_center()
+
+func _render_notification_center() -> void:
+	if not _notif_center_list_vbox:
+		return
+	var is_es = GameData.is_spanish()
+	var unread_total = _get_unread_notifications_count()
+	if _notif_center_title_lbl:
+		_notif_center_title_lbl.text = ("🔔 NOTIFICACIONES (%d)" if is_es else "🔔 NOTIFICATIONS (%d)") % _notif_items.size()
+	if _notif_center_mark_all_btn:
+		_notif_center_mark_all_btn.text = "✓ MARCAR TODO COMO LEÍDO" if is_es else "✓ MARK ALL AS READ"
+		_notif_center_mark_all_btn.disabled = (unread_total == 0)
+
+	var filter_meta = {
+		"ALL":     {"en": "ALL",     "es": "TODAS",   "col": Color("#8A3428")},
+		"ONLINE":  {"en": "ONLINE",  "es": "ONLINE",  "col": Color("#1E5A8A")},
+		"SOCIAL":  {"en": "SOCIAL",  "es": "SOCIAL",  "col": Color("#1E7854")},
+		"REWARDS": {"en": "REWARDS", "es": "PREMIOS", "col": Color("#8A621A")}
+	}
+	for f_key in filter_meta.keys():
+		var fb: Button = _notif_filter_btns.get(f_key, null)
+		if not fb:
+			continue
+		var meta = filter_meta[f_key]
+		var cnt = 0
+		for it in _notif_items:
+			if f_key == "ALL" or str(it.get("category", "")) == f_key:
+				cnt += 1
+		var base_lbl = str(meta["es" if is_es else "en"])
+		fb.text = ("%s (%d)" % [base_lbl, cnt]) if cnt > 0 else base_lbl
+		var is_act = (_notif_active_filter == f_key)
+		var col: Color = meta["col"] if is_act else Color("#243248")
+		GameData.apply_gba_button_style(fb, col, col.lightened(0.38 if is_act else 0.16))
+
+	# Limpiar tarjetas previas (conservando _notif_center_empty_lbl)
+	for child in _notif_center_list_vbox.get_children():
+		if child != _notif_center_empty_lbl:
+			child.queue_free()
+
+	var filtered: Array[Dictionary] = []
+	for it in _notif_items:
+		if _notif_active_filter == "ALL" or str(it.get("category", "")) == _notif_active_filter:
+			filtered.append(it)
+
+	if filtered.is_empty():
+		_notif_center_empty_lbl.visible = true
+		_notif_center_empty_lbl.text = (
+			"✨ ¡Todo al día!\nNo tienes notificaciones pendientes en esta categoría." if is_es
+			else "✨ You're all caught up!\nNo pending notifications in this category."
+		)
+		return
+
+	_notif_center_empty_lbl.visible = false
+	for it in filtered:
+		var nid = str(it.get("id", ""))
+		var is_read = _notif_read_ids.has(nid)
+		var accent: Color = it.get("accent", Color("#58B4F8"))
+
+		var card = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var csb = StyleBoxFlat.new()
+		csb.bg_color = accent.darkened(0.76).lerp(Color(0.08, 0.12, 0.18), 0.35)
+		csb.bg_color.a = 0.72 if is_read else 0.96
+		csb.border_color = accent.darkened(0.35) if is_read else accent
+		csb.set_border_width_all(2)
+		csb.set_corner_radius_all(6)
+		csb.content_margin_left = 10
+		csb.content_margin_right = 10
+		csb.content_margin_top = 8
+		csb.content_margin_bottom = 8
+		card.add_theme_stylebox_override("panel", csb)
+
+		var row = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+
+		var left_vb = VBoxContainer.new()
+		left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left_vb.add_theme_constant_override("separation", 3)
+		row.add_child(left_vb)
+
+		var title_row = HBoxContainer.new()
+		title_row.add_theme_constant_override("separation", 6)
+		left_vb.add_child(title_row)
+
+		if not is_read:
+			var dot = Label.new()
+			dot.text = "●"
+			dot.add_theme_font_size_override("font_size", 10)
+			dot.add_theme_color_override("font_color", Color("#FF4048"))
+			title_row.add_child(dot)
+
+		var t_lbl = Label.new()
+		t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t_lbl.add_theme_font_size_override("font_size", 12)
+		t_lbl.add_theme_color_override("font_color", accent.lightened(0.28) if not is_read else Color(0.72, 0.78, 0.86))
+		t_lbl.text = "[%s] %s" % [str(it.get("tag", "INFO")), str(it.get("title", ""))]
+		t_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title_row.add_child(t_lbl)
+
+		var d_lbl = Label.new()
+		d_lbl.add_theme_font_size_override("font_size", 11)
+		d_lbl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98) if not is_read else Color(0.68, 0.74, 0.82))
+		d_lbl.text = str(it.get("desc", ""))
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		left_vb.add_child(d_lbl)
+
+		var act_text = str(it.get("action_label", ""))
+		if not act_text.is_empty():
+			var act_btn = Button.new()
+			act_btn.custom_minimum_size = Vector2(84, 34)
+			act_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			act_btn.add_theme_font_size_override("font_size", 10)
+			act_btn.text = act_text
+			act_btn.focus_mode = Control.FOCUS_NONE
+			GameData.apply_gba_button_style(act_btn, accent, accent.lightened(0.32))
+			var item_copy = it.duplicate(true)
+			act_btn.pressed.connect(func():
+				_execute_notification_action(item_copy)
+			)
+			row.add_child(act_btn)
+
+		_notif_center_list_vbox.add_child(card)
+
+func _setup_settings_scroll_and_notif_panel() -> void:
+	var settings_box = get_node_or_null("SettingsModal/SettingsBox")
+	if not settings_box or settings_box.get_node_or_null("SettingsScroll") != null:
+		return
+
+	# Envolver los paneles centrales en un ScrollContainer para que nunca se recorte en pantallas portrait
+	var scroll = ScrollContainer.new()
+	scroll.name = "SettingsScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var scroll_vb = VBoxContainer.new()
+	scroll_vb.name = "SettingsScrollVBox"
+	scroll_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_vb.add_theme_constant_override("separation", 10)
+	scroll.add_child(scroll_vb)
+
+	var title_node = settings_box.get_node_or_null("SettingsTitle")
+	var close_node = settings_box.get_node_or_null("BtnCloseSettings")
+	var panels_to_move: Array[Node] = []
+	for child in settings_box.get_children():
+		if child != title_node and child != close_node:
+			panels_to_move.append(child)
+
+	settings_box.add_child(scroll)
+	if title_node:
+		settings_box.move_child(scroll, title_node.get_index() + 1)
+	for p in panels_to_move:
+		p.reparent(scroll_vb, false)
+
+	# Crear el panel de Preferencias de Notificaciones debajo de GbaFramePanel
+	_notif_settings_panel = PanelContainer.new()
+	_notif_settings_panel.name = "NotifSettingsPanel"
+	GameData.apply_gba_frame(_notif_settings_panel, "", 12, 8, 0.97)
+
+	var n_vb = VBoxContainer.new()
+	n_vb.add_theme_constant_override("separation", 6)
+	_notif_settings_panel.add_child(n_vb)
+
+	_notif_settings_header_lbl = Label.new()
+	_notif_settings_header_lbl.add_theme_font_size_override("font_size", 12)
+	_notif_settings_header_lbl.add_theme_color_override("font_color", Color(1, 0.85, 0.3, 1))
+	n_vb.add_child(_notif_settings_header_lbl)
+
+	var toggle_specs = [
+		{"key": "invites", "en": "⚔️ Battle Invites", "es": "⚔️ Invitaciones a Combate"},
+		{"key": "friends", "en": "🤝 Friend Requests", "es": "🤝 Solicitudes de Amigos"},
+		{"key": "daily",   "en": "🎁 Daily & Missions", "es": "🎁 Diarias y Misiones"},
+		{"key": "events",  "en": "🏆 Tourney, Achievements & Shop", "es": "🏆 Torneos, Logros y Tienda"},
+		{"key": "sound",   "en": "🔊 GBA Alert Sound", "es": "🔊 Sonido de Alerta GBA"}
+	]
+	_notif_settings_toggles.clear()
+	for spec in toggle_specs:
+		var t_key = str(spec["key"])
+		var row = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		n_vb.add_child(row)
+
+		var lbl = Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99))
+		row.add_child(lbl)
+
+		var t_btn = Button.new()
+		t_btn.custom_minimum_size = Vector2(60, 26)
+		t_btn.add_theme_font_size_override("font_size", 10)
+		t_btn.focus_mode = Control.FOCUS_NONE
+		t_btn.pressed.connect(func():
+			_toggle_notif_pref(t_key)
+		)
+		row.add_child(t_btn)
+		_notif_settings_toggles[t_key] = {"btn": t_btn, "lbl": lbl, "en": spec["en"], "es": spec["es"]}
+
+	scroll_vb.add_child(_notif_settings_panel)
+	var gba_p = scroll_vb.get_node_or_null("GbaFramePanel")
+	if gba_p:
+		scroll_vb.move_child(_notif_settings_panel, gba_p.get_index() + 1)
+	_refresh_notif_settings_ui()
+
+func _get_notif_pref(pref_key: String) -> bool:
+	match pref_key:
+		"invites": return GameData.settings_notif_invites
+		"friends": return GameData.settings_notif_friends
+		"daily":   return GameData.settings_notif_daily
+		"events":  return GameData.settings_notif_events
+		"sound":   return GameData.settings_notif_sound
+	return true
+
+func _toggle_notif_pref(pref_key: String) -> void:
+	match pref_key:
+		"invites": GameData.settings_notif_invites = not GameData.settings_notif_invites
+		"friends": GameData.settings_notif_friends = not GameData.settings_notif_friends
+		"daily":   GameData.settings_notif_daily = not GameData.settings_notif_daily
+		"events":  GameData.settings_notif_events = not GameData.settings_notif_events
+		"sound":
+			GameData.settings_notif_sound = not GameData.settings_notif_sound
+			if GameData.settings_notif_sound:
+				_play_notif_chime()
+	GameData.save_profile(true, false)
+	_refresh_notif_settings_ui()
+	_refresh_notifications_from_local_state(false)
+
+func _refresh_notif_settings_ui() -> void:
+	var is_es = GameData.is_spanish()
+	if _notif_settings_header_lbl and is_instance_valid(_notif_settings_header_lbl):
+		_notif_settings_header_lbl.text = "🔔 NOTIFICACIONES" if is_es else "🔔 NOTIFICATIONS"
+	if btn_notifications and is_instance_valid(btn_notifications):
+		btn_notifications.tooltip_text = "Notificaciones" if is_es else "Notifications"
+	for t_key in _notif_settings_toggles.keys():
+		var info = _notif_settings_toggles[t_key]
+		var lbl: Label = info["lbl"]
+		var btn: Button = info["btn"]
+		if lbl and is_instance_valid(lbl):
+			lbl.text = str(info["es" if is_es else "en"])
+		if btn and is_instance_valid(btn):
+			var is_on = _get_notif_pref(t_key)
+			btn.text = "ON" if is_on else "OFF"
+			if is_on:
+				GameData.apply_gba_button_style(btn, Color("#1E8855"), Color("#5EF2A5"))
+			else:
+				GameData.apply_gba_button_style(btn, Color("#5A2C34"), Color("#B86872"))
+
+func _on_notif_poll_timeout() -> void:
+	if not is_inside_tree():
+		return
+	if login_modal and login_modal.visible:
+		return
+	_refresh_notifications_from_local_state(true)
+	_poll_cloud_notifications(true)
+
+func _poll_cloud_notifications(allow_toast: bool = true) -> void:
+	if _notif_cloud_poll_in_flight:
+		return
+	if not GameData.profile_is_logged_in and GameData.profile_email.strip_edges().is_empty():
+		return
+	if not GameData.settings_notif_invites and not GameData.settings_notif_friends:
+		return
+	_notif_cloud_poll_in_flight = true
+	var my_email = GameData.profile_email if GameData else ""
+
+	# 1. Consultar salas de amigos / retos directos
+	if GameData.settings_notif_invites:
+		CloudSync.fetch_friend_rooms(GameData.player_friends, my_email, func(success: bool, data: Dictionary, _msg: String):
+			_notif_cloud_poll_in_flight = false
+			if not is_instance_valid(self) or not is_inside_tree():
+				return
+			if success:
+				_notif_cloud_invites = data.get("direct_invites", [])
+				_notif_cloud_friend_rooms = data.get("friend_rooms", [])
+				_refresh_notifications_from_local_state(allow_toast)
+		)
+	else:
+		_notif_cloud_poll_in_flight = false
+
+	# 2. Consultar nuevos entrenadores que te agregaron como amigo
+	if GameData.settings_notif_friends:
+		CloudSync.fetch_incoming_friend_additions(func(success: bool, incoming: Array, _msg: String):
+			if not is_instance_valid(self) or not is_inside_tree():
+				return
+			if success:
+				_notif_cloud_incoming_friends.clear()
+				for inc in incoming:
+					var k = str(inc.get("email", inc.get("id", inc.get("alias", "")))).to_lower()
+					var is_already = GameData.is_friend(inc.get("email", "")) or GameData.is_friend(inc.get("id", "")) or GameData.is_friend(inc.get("alias", ""))
+					if not dismissed_friend_notices.has(k) and not is_already:
+						_notif_cloud_incoming_friends.append(inc)
+				_refresh_notifications_from_local_state(allow_toast)
+		)
+
+func _check_update_silently_for_notifications() -> void:
+	if _notif_silent_update_checked or not GameData.settings_notif_events:
+		return
+	_notif_silent_update_checked = true
+	var http = HTTPRequest.new()
+	http.name = "SilentUpdateNotifHTTP"
+	add_child(http)
+	http.request_completed.connect(func(result: int, response_code: int, _h: PackedStringArray, body: PackedByteArray):
+		if is_instance_valid(http):
+			http.queue_free()
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+			return
+		var json = JSON.new()
+		if json.parse(body.get_string_from_utf8()) != OK or not (json.data is Dictionary):
+			return
+		var rel: Dictionary = json.data
+		var tag_name = str(rel.get("tag_name", "")).strip_edges()
+		if not tag_name.is_empty() and _compare_versions(tag_name, GameData.GAME_VERSION) > 0:
+			_notif_update_release_data = rel
+			_refresh_notifications_from_local_state(true)
+	)
+	var url = "https://api.github.com/repos/yodef/PKMN-Battle-Frontier/releases/latest"
+	var headers = ["User-Agent: PKMN-Battle-Frontier-App", "Accept: application/vnd.github.v3+json"]
+	if http.request(url, headers) != OK:
+		http.queue_free()
+
+func _refresh_notifications_from_local_state(allow_toast: bool = false) -> void:
+	var is_es = GameData.is_spanish()
+	var next_items: Array[Dictionary] = []
+
+	# 1. INVITACIONES DIRECTAS A COMBATE (Prioridad máxima)
+	if GameData.settings_notif_invites:
+		for inv in _notif_cloud_invites:
+			var r_code = str(inv.get("room_code", ""))
+			var h_name = str(inv.get("host_name", "Friend"))
+			if r_code.is_empty():
+				continue
+			next_items.append({
+				"id": "invite_" + r_code,
+				"type": "battle_invite",
+				"category": "ONLINE",
+				"tag": "COMBATE" if is_es else "BATTLE",
+				"title": ("¡Invitación de %s!" if is_es else "Battle Invite from %s!") % h_name,
+				"desc": ("Te reta en sala privada #%s" if is_es else "Challenges you in Room #%s") % r_code,
+				"action_label": "UNIRSE" if is_es else "JOIN",
+				"accent": Color("#38B6FF"),
+				"urgent": true,
+				"payload": {"room_code": r_code}
+			})
+
+		for room in _notif_cloud_friend_rooms:
+			var r_code = str(room.get("room_code", ""))
+			var h_name = str(room.get("host_name", "Friend"))
+			if r_code.is_empty():
+				continue
+			# Evitar duplicar si ya está como invitación directa
+			var dup = false
+			for existing in next_items:
+				if str(existing.get("id", "")) == "invite_" + r_code:
+					dup = true
+					break
+			if dup:
+				continue
+			next_items.append({
+				"id": "friend_room_" + r_code,
+				"type": "friend_room",
+				"category": "ONLINE",
+				"tag": "SALA" if is_es else "ROOM",
+				"title": ("%s abrió una sala" if is_es else "%s opened a room") % h_name,
+				"desc": ("Sala #%s esperando rival" if is_es else "Room #%s waiting for rival") % r_code,
+				"action_label": "UNIRSE" if is_es else "JOIN",
+				"accent": Color("#3898E8"),
+				"urgent": false,
+				"payload": {"room_code": r_code}
+			})
+
+	# 2. TORNEO ONLINE ACTIVO / RONDA LISTA
+	if GameData.settings_notif_events and not OnlineManager.tourney_code.is_empty():
+		var t_code = OnlineManager.tourney_code
+		next_items.append({
+			"id": "tourney_active_" + t_code,
+			"type": "tourney_ready",
+			"category": "ONLINE",
+			"tag": "TORNEO" if is_es else "TOURNEY",
+			"title": "Torneo Online activo" if is_es else "Online Tourney Active",
+			"desc": ("Sala #%s en curso — revisa tu ronda" if is_es else "Room #%s live — check your bracket") % t_code,
+			"action_label": "IR A SALA" if is_es else "OPEN",
+			"accent": Color("#B678F5"),
+			"urgent": true,
+			"payload": {"tourney_code": t_code}
+		})
+
+	# 3. SOLICITUDES / TE AGREGARON A AMIGOS
+	if GameData.settings_notif_friends:
+		var merged_friends: Array = []
+		var seen_f: Dictionary = {}
+		for inc in _notif_cloud_incoming_friends:
+			var fk = str(inc.get("email", inc.get("id", inc.get("alias", "")))).to_lower()
+			if not fk.is_empty() and not seen_f.has(fk) and not dismissed_friend_notices.has(fk):
+				seen_f[fk] = true
+				merged_friends.append(inc)
+		for inc in pending_incoming_friends:
+			var fk = str(inc.get("email", inc.get("id", inc.get("alias", "")))).to_lower()
+			if not fk.is_empty() and not seen_f.has(fk) and not dismissed_friend_notices.has(fk):
+				seen_f[fk] = true
+				merged_friends.append(inc)
+		for inc in merged_friends:
+			var alias = str(inc.get("alias", "Trainer"))
+			var fk = str(inc.get("email", inc.get("id", alias))).to_lower()
+			next_items.append({
+				"id": "friend_add_" + fk,
+				"type": "friend_added",
+				"category": "SOCIAL",
+				"tag": "AMIGO" if is_es else "FRIEND",
+				"title": ("%s te agregó" if is_es else "%s added you") % alias,
+				"desc": "¿Quieres agregarlo de vuelta a tus amigos?" if is_es else "Add them back to challenge anytime!",
+				"action_label": "AGREGAR" if is_es else "ADD BACK",
+				"accent": Color("#38C878"),
+				"urgent": false,
+				"payload": inc.duplicate(true)
+			})
+
+	# 4. RECOMPENSA DIARIA, MISIONES Y COFRE BONUS
+	if GameData.settings_notif_daily:
+		GameData.check_and_update_daily_system()
+		if not GameData.daily_login_claimed_today:
+			var streak_day = GameData.daily_login_streak
+			var rew_lbl = "🎁"
+			for entry in GameData.DAILY_LOGIN_CALENDAR:
+				if int(entry.get("day", 0)) == streak_day:
+					rew_lbl = str(entry.get("label", "🎁"))
+					break
+			next_items.append({
+				"id": "daily_login_" + Time.get_date_string_from_system(),
+				"type": "daily_login",
+				"category": "REWARDS",
+				"tag": "DIARIA" if is_es else "DAILY",
+				"title": ("¡Recompensa Día %d lista!" if is_es else "Day %d Login Reward Ready!") % streak_day,
+				"desc": ("Reclama hoy: %s" if is_es else "Claim today: %s") % rew_lbl,
+				"action_label": "RECLAMAR" if is_es else "CLAIM",
+				"accent": Color("#F5C238"),
+				"urgent": false,
+				"payload": {}
+			})
+
+		var uncl_m = GameData.get_unclaimed_daily_missions_count()
+		if uncl_m > 0:
+			next_items.append({
+				"id": "daily_missions_%s_%d" % [GameData.daily_missions_date, uncl_m],
+				"type": "daily_mission",
+				"category": "REWARDS",
+				"tag": "MISIÓN" if is_es else "MISSION",
+				"title": ("¡%d misión(es) completada(s)!" if is_es else "%d Mission(s) Completed!") % uncl_m,
+				"desc": "Cobra tus diamantes en Misiones Diarias." if is_es else "Collect your Diamonds in Daily Missions.",
+				"action_label": "COBRAR" if is_es else "COLLECT",
+				"accent": Color("#F08838"),
+				"urgent": false,
+				"payload": {}
+			})
+
+		if GameData.is_daily_bonus_chest_ready():
+			next_items.append({
+				"id": "daily_chest_" + GameData.daily_missions_date,
+				"type": "daily_chest",
+				"category": "REWARDS",
+				"tag": "COFRE" if is_es else "CHEST",
+				"title": "¡Cofre Bonus Diario listo!" if is_es else "Daily Bonus Chest Ready!",
+				"desc": "Completaste las 3 misiones — abre tu cofre." if is_es else "All 3 missions done — open your bonus chest.",
+				"action_label": "ABRIR" if is_es else "OPEN",
+				"accent": Color("#FFD040"),
+				"urgent": false,
+				"payload": {}
+			})
+
+	# 5. LOGROS DESBLOQUEADOS SIN VER / RECLAMAR
+	if GameData.settings_notif_events and GameData.pending_achievement_notifications.size() > 0:
+		var ach_cnt = GameData.pending_achievement_notifications.size()
+		var first_ach = GameData.get_achievement_def(GameData.pending_achievement_notifications[0])
+		var ach_name = str(first_ach.get("title", "Achievement"))
+		next_items.append({
+			"id": "achievements_pending_%d_%s" % [ach_cnt, GameData.pending_achievement_notifications[0]],
+			"type": "achievement",
+			"category": "REWARDS",
+			"tag": "LOGRO" if is_es else "TROPHY",
+			"title": ("¡Logro desbloqueado! (%d)" if is_es else "Achievement Unlocked! (%d)") % ach_cnt,
+			"desc": ach_name,
+			"action_label": "VER" if is_es else "VIEW",
+			"accent": Color("#F6C238"),
+			"urgent": false,
+			"payload": {}
+		})
+
+	# 6. SOBRE DISPONIBLE EN POKÉMART (1 aviso suave por sesión)
+	if GameData.settings_notif_events and not _notif_dismissed_shop_session and GameData.player_diamonds >= BOOSTER_PACK_COST:
+		next_items.append({
+			"id": "shop_pack_ready",
+			"type": "shop_pack",
+			"category": "REWARDS",
+			"tag": "TIENDA" if is_es else "SHOP",
+			"title": "¡Sobre disponible en PokéMart!" if is_es else "Booster Pack Available!",
+			"desc": ("Tienes 💎 %d Diamantes para abrir sobres." if is_es else "You have 💎 %d Diamonds to open packs.") % GameData.player_diamonds,
+			"action_label": "TIENDA" if is_es else "SHOP",
+			"accent": Color("#40C4FF"),
+			"urgent": false,
+			"payload": {}
+		})
+
+	# 7. NUEVA ACTUALIZACIÓN EN GITHUB
+	if GameData.settings_notif_events and not _notif_update_release_data.is_empty():
+		var tag_v = str(_notif_update_release_data.get("tag_name", ""))
+		next_items.append({
+			"id": "update_available_" + tag_v,
+			"type": "update_available",
+			"category": "ONLINE",
+			"tag": "UPDATE",
+			"title": ("Nueva versión %s disponible" if is_es else "New Update %s Available") % tag_v,
+			"desc": ("Instalada: %s — actualiza para novedades." if is_es else "Installed: %s — tap to view changelog.") % GameData.GAME_VERSION,
+			"action_label": "ACTUALIZAR" if is_es else "UPDATE",
+			"accent": Color("#60D8FF"),
+			"urgent": false,
+			"payload": _notif_update_release_data.duplicate(true)
+		})
+
+	_notif_items = next_items
+	_update_all_notification_badges()
+	if _notif_center_modal and _notif_center_modal.visible:
+		_render_notification_center()
+
+	# Lanzar toasts para avisos nuevos no leídos (priorizando invitaciones y amigos)
+	if allow_toast:
+		for it in _notif_items:
+			var nid = str(it.get("id", ""))
+			if _notif_read_ids.has(nid):
+				continue
+			var it_type = str(it.get("type", ""))
+			# Evitar lanzar toast invasivo por tienda (se queda discreto en bandeja y badge)
+			if it_type == "shop_pack":
+				continue
+			_enqueue_notif_toast(it)
+
+func _get_unread_notifications_count() -> int:
+	var c = 0
+	for it in _notif_items:
+		if not _notif_read_ids.has(str(it.get("id", ""))):
+			c += 1
+	return c
+
+func _update_all_notification_badges() -> void:
+	var unread = _get_unread_notifications_count()
+	_set_badge_value({"panel": _notif_bell_badge, "label": _notif_bell_badge_lbl}, unread, false)
+
+	var daily_cnt = GameData.get_daily_pending_count() if GameData.settings_notif_daily else 0
+	_set_badge_value(_lobby_btn_badges.get("daily", {}), daily_cnt, true)
+
+	var friends_cnt = 0
+	if GameData.settings_notif_friends:
+		for it in _notif_items:
+			if str(it.get("type", "")) == "friend_added" and not _notif_read_ids.has(str(it.get("id", ""))):
+				friends_cnt += 1
+	_set_badge_value(_lobby_btn_badges.get("friends", {}), friends_cnt, false)
+
+	var online_cnt = 0
+	for it in _notif_items:
+		var t = str(it.get("type", ""))
+		if t in ["battle_invite", "friend_room", "tourney_ready"] and not _notif_read_ids.has(str(it.get("id", ""))):
+			online_cnt += 1
+	_set_badge_value(_lobby_btn_badges.get("online", {}), online_cnt, false)
+
+	var ach_cnt = GameData.pending_achievement_notifications.size() if GameData.settings_notif_events else 0
+	_set_badge_value(_lobby_btn_badges.get("achievements", {}), ach_cnt, false)
+
+	var shop_ready = 1 if (GameData.settings_notif_events and not _notif_dismissed_shop_session and GameData.player_diamonds >= BOOSTER_PACK_COST and not _notif_read_ids.has("shop_pack_ready")) else 0
+	_set_badge_value(_lobby_btn_badges.get("shop", {}), shop_ready, true)
+
+func _execute_notification_action(item: Dictionary) -> void:
+	var nid = str(item.get("id", ""))
+	if not nid.is_empty():
+		_notif_read_ids[nid] = true
+	if _notif_center_modal:
+		_notif_center_modal.visible = false
+
+	var it_type = str(item.get("type", ""))
+	var payload: Dictionary = item.get("payload", {})
+	match it_type:
+		"battle_invite", "friend_room":
+			var r_code = str(payload.get("room_code", ""))
+			if not r_code.is_empty():
+				_join_friend_room(r_code)
+		"tourney_ready":
+			_open_online_tourney_modal()
+		"friend_added":
+			var alias = str(payload.get("alias", "Trainer"))
+			var email = str(payload.get("email", ""))
+			var p_id = str(payload.get("id", ""))
+			var act_val = str(payload.get("last_activity_at", ""))
+			GameData.add_friend(alias, email, p_id, act_val)
+			_remove_pending_incoming_friend(email, p_id, alias)
+			var fk = str(payload.get("email", payload.get("id", alias))).to_lower()
+			dismissed_friend_notices[fk] = true
+			_open_friends_modal()
+		"daily_login", "daily_mission", "daily_chest":
+			_on_daily_missions_pressed()
+		"achievement":
+			_open_achievements_modal()
+		"shop_pack":
+			_notif_dismissed_shop_session = true
+			_on_shop_pressed()
+		"update_available":
+			if not payload.is_empty():
+				_show_update_modal(payload)
+	_refresh_notifications_from_local_state(false)

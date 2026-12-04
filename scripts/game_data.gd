@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.3"
+const GAME_VERSION: String = "v0.8.4"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -721,6 +721,11 @@ signal language_changed(new_lang: String)
 signal ui_frame_changed(new_frame: String)
 var settings_language: String = "en" # "en" (English) or "es" (Español)
 var settings_ui_frame: String = "firered" # GBA 9-slice window frame chosen by player in Settings
+var settings_notif_invites: bool = true
+var settings_notif_friends: bool = true
+var settings_notif_daily: bool = true
+var settings_notif_events: bool = true
+var settings_notif_sound: bool = true
 var settings_music_volume: float = 0.8 # 0.0 to 1.0
 var settings_music_muted: bool = false
 
@@ -11705,6 +11710,11 @@ func get_save_dict() -> Dictionary:
 		"settings": {
 			"language": settings_language,
 			"ui_frame": settings_ui_frame,
+			"notif_invites": settings_notif_invites,
+			"notif_friends": settings_notif_friends,
+			"notif_daily": settings_notif_daily,
+			"notif_events": settings_notif_events,
+			"notif_sound": settings_notif_sound,
 			"music_volume": settings_music_volume,
 			"music_muted": settings_music_muted,
 			"sfx_volume": settings_sfx_volume,
@@ -12107,6 +12117,11 @@ func apply_save_dict(data: Dictionary) -> bool:
 	var sett = data.get("settings", {})
 	settings_language = normalize_language_code(str(sett.get("language", settings_language)))
 	settings_ui_frame = str(get_gba_frame_info(str(sett.get("ui_frame", settings_ui_frame)))["key"])
+	settings_notif_invites = bool(sett.get("notif_invites", true))
+	settings_notif_friends = bool(sett.get("notif_friends", true))
+	settings_notif_daily = bool(sett.get("notif_daily", true))
+	settings_notif_events = bool(sett.get("notif_events", true))
+	settings_notif_sound = bool(sett.get("notif_sound", true))
 	settings_music_volume = float(sett.get("music_volume", 0.8))
 	settings_music_muted = bool(sett.get("music_muted", false))
 	settings_sfx_volume = float(sett.get("sfx_volume", 0.9))
@@ -12326,6 +12341,11 @@ func erase_profile() -> void:
 	daily_bonus_chest_claimed = false
 	settings_language = "en"
 	settings_ui_frame = "firered"
+	settings_notif_invites = true
+	settings_notif_friends = true
+	settings_notif_daily = true
+	settings_notif_events = true
+	settings_notif_sound = true
 	settings_music_volume = 0.8
 	settings_music_muted = false
 	settings_sfx_volume = 0.9
@@ -12347,3 +12367,32 @@ func get_avatar_texture(avatar_id: String = "") -> Texture2D:
 	if ResourceLoader.exists(path):
 		return load(path)
 	return load("res://assets/ui/avatars/avatar_leaf.png")
+
+func get_unclaimed_daily_missions_count() -> int:
+	var cnt = 0
+	for m in daily_missions:
+		if m is Dictionary:
+			var cur = int(m.get("current", 0))
+			var tgt = int(m.get("target", 1))
+			var claimed = bool(m.get("claimed", false))
+			if cur >= tgt and not claimed:
+				cnt += 1
+	return cnt
+
+func is_daily_bonus_chest_ready() -> bool:
+	if daily_bonus_chest_claimed or daily_missions.is_empty():
+		return false
+	for m in daily_missions:
+		if m is Dictionary:
+			if int(m.get("current", 0)) < int(m.get("target", 1)):
+				return false
+	return true
+
+func get_daily_pending_count() -> int:
+	var total = 0
+	if not daily_login_claimed_today:
+		total += 1
+	total += get_unclaimed_daily_missions_count()
+	if is_daily_bonus_chest_ready():
+		total += 1
+	return total
