@@ -18314,6 +18314,8 @@ func _refresh_achievements_ui() -> void:
 					emoji_lbl.text = "🪙"
 				elif rew_id == "diamonds":
 					emoji_lbl.text = "💎"
+				elif rew_id == "rare_candies":
+					emoji_lbl.text = "🍬"
 				else:
 					emoji_lbl.text = "🏆"
 				hbox.add_child(emoji_lbl)

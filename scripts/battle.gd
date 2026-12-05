@@ -46,6 +46,8 @@ var combat_earned_diamonds: int = 0
 var defeated_rewards_summary: Array[Dictionary] = []
 var enemy_super_potions: int = 0
 var boss_damage_taken_total: int = 0
+var _used_item_in_this_battle: bool = false
+var _online_tourney_ach_recorded: bool = false
 var last_enemy_switch_round: int = -1
 var _vfx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _pending_online_state_sync: Dictionary = {}
@@ -1562,6 +1564,8 @@ func start_new_game() -> void:
 	combat_earned_gold = 0
 	combat_earned_diamonds = 0
 	boss_damage_taken_total = 0
+	_used_item_in_this_battle = false
+	_online_tourney_ach_recorded = false
 	last_enemy_switch_round = -1
 	defeated_rewards_summary.clear()
 	sandstorm_turns = 0
@@ -1981,37 +1985,38 @@ func get_effective_move_cost(move, attacker = null, defender = null) -> int:
 			cost += 1
 	return cost
 
-func _get_boost_dmg_type_bonus(move, defender) -> int:
-	if not move or not defender or move.effect_type != "BOOST_DMG_TYPE":
+func _scale_pct_bonus(base_val: int, pct: float) -> int:
+	if base_val <= 0 or pct <= 0.0:
 		return 0
-	var desc_u = move.description.to_upper()
-	var bonus_val = 2
-	if "+5" in desc_u:
-		bonus_val = 5
-	elif "+4" in desc_u:
-		bonus_val = 4
-	elif "+3" in desc_u:
-		bonus_val = 3
-	if "NON-NORMAL" in desc_u:
-		return bonus_val if defender.type != "NORMAL" else 0
-	if "FIGHTING" in desc_u and defender.type == "FIGHTING":
-		return bonus_val
-	if "GRASS" in desc_u and defender.type == "GRASS":
-		return bonus_val
-	if "NORMAL" in desc_u and defender.type == "NORMAL":
-		return bonus_val
-	return 0
+	return max(1, int(round(float(base_val) * pct)))
 
-func _get_snowball_bonus(move) -> int:
+func _get_boost_dmg_type_pct(move, defender) -> float:
+	if not move or not defender or move.effect_type != "BOOST_DMG_TYPE":
+		return 0.0
+	var desc_u = move.description.to_upper()
+	if "NON-NORMAL" in desc_u:
+		return 0.25 if defender.type != "NORMAL" else 0.0
+	if "FIGHTING" in desc_u and defender.type == "FIGHTING":
+		return 0.45
+	if "GRASS" in desc_u and defender.type == "GRASS":
+		return 0.45
+	if "NORMAL" in desc_u and defender.type == "NORMAL":
+		return 0.45
+	return 0.0
+
+func _get_boost_dmg_type_bonus(move, defender, cur_dmg: int = -1) -> int:
+	var pct = _get_boost_dmg_type_pct(move, defender)
+	if pct <= 0.0:
+		return 0
+	var ref_dmg = cur_dmg if cur_dmg > 0 else (int(move.base_damage) if ("base_damage" in move) else 10)
+	return _scale_pct_bonus(ref_dmg, pct)
+
+func _get_snowball_pct(move) -> float:
 	if not move:
-		return 4
-	if "+6" in move.description:
-		return 6
-	elif "+3" in move.description:
-		return 3
-	elif "+2" in move.description:
-		return 2
-	return 4
+		return 0.25
+	if move.name == "Fire Spin":
+		return 0.30
+	return 0.25
 
 func calculate_move_damage(move, energy_spent: int, eff_cost: int = -1, attacker = null, defender = null, is_charged_release: bool = false) -> int:
 	if move.effect_type == "MULTI_ATTACK":
@@ -2263,7 +2268,8 @@ func _serialize_online_pokemon_state(p) -> Dictionary:
 		"sbs": int(p.speed_boost_stacks),
 		"ffb": bool(p.flash_fire_boosted),
 		"ccg": bool(p.color_change_guard),
-		"ipd": float(p.intimidate_pct_debuff)
+		"ipd": float(p.intimidate_pct_debuff),
+		"sbb": int(p.shield_breaker_bonus)
 	}
 
 func _apply_online_pokemon_state(p, snap: Dictionary) -> bool:
@@ -2332,6 +2338,7 @@ func _apply_online_pokemon_state(p, snap: Dictionary) -> bool:
 	if snap.has("ffb"): p.flash_fire_boosted = bool(snap["ffb"])
 	if snap.has("ccg"): p.color_change_guard = bool(snap["ccg"])
 	if snap.has("ipd"): p.intimidate_pct_debuff = float(snap["ipd"])
+	if snap.has("sbb"): p.shield_breaker_bonus = int(snap["sbb"])
 	return changed
 
 func _build_online_state_sync() -> Dictionary:
@@ -3574,8 +3581,9 @@ func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_t
 			dmg = max(1, int(round(float(dmg) * (1.0 - int_pct))))
 			note += " [color=orange](Intimidate -25%%)[/color]"
 		if attacker.foe_damage_debuff > 0:
-			dmg = max(1, dmg - attacker.foe_damage_debuff)
-			note += " [color=gray](-%d)[/color]" % attacker.foe_damage_debuff
+			var debuff_pct = clampf(float(attacker.foe_damage_debuff) / 100.0, 0.05, 0.60)
+			dmg = max(1, int(round(float(dmg) * (1.0 - debuff_pct))))
+			note += " [color=gray](-%d%%)[/color]" % attacker.foe_damage_debuff
 	if not defender.has_passive:
 		return {"dmg": dmg, "note": note}
 	var dpn = defender.passive_name
@@ -3844,100 +3852,122 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	raw_damage = int(off_res["dmg"])
 	note_text += str(off_res["note"])
 		
-	# Flash Cannon bono cargado
-	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER":
-		raw_damage += attacker.shield_breaker_bonus
-		note_text += " [color=yellow](+%d)[/color]" % attacker.shield_breaker_bonus
+	# Flash Cannon bono cargado (% del siguiente ataque)
+	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER" and raw_damage > 0:
+		var fc_pct = float(attacker.shield_breaker_bonus) / 100.0
+		var fc_add = _scale_pct_bonus(raw_damage, fc_pct)
+		raw_damage += fc_add
+		note_text += " [color=yellow](+%d%% / +%d)[/color]" % [attacker.shield_breaker_bonus, fc_add]
 		attacker.shield_breaker_bonus = 0
 
-	# Bufos de daño acumulados (ignorados si el defensor tiene Unaware)
+	# Bufos de daño acumulados (% entero, ignorados si el defensor tiene Unaware)
 	var def_is_unaware = (defender.has_passive and defender.passive_name == "Unaware")
 	if attacker.damage_buff != 0 and raw_damage > 0 and not def_is_unaware:
-		raw_damage = max(1, raw_damage + attacker.damage_buff)
-		note_text += " [color=cyan](%+d Buff)[/color]" % attacker.damage_buff
+		var buff_pct = float(attacker.damage_buff) / 100.0
+		var buff_delta = int(round(float(raw_damage) * buff_pct))
+		if buff_delta == 0:
+			buff_delta = 1 if attacker.damage_buff > 0 else -1
+		raw_damage = max(1, raw_damage + buff_delta)
+		note_text += " [color=cyan](%+d%% Buff)[/color]" % attacker.damage_buff
 		if move.effect_type not in ["DMG_BOOST", "RELAXED", "GROWING", "COVER", "METAMORPHOSIS"] and attacker.damage_buff_turns > 0 and attacker.damage_buff_turns < 50:
 			attacker.damage_buff_turns -= 1
 			if attacker.damage_buff_turns <= 0:
 				attacker.damage_buff = 0
 
 	# Terreno y efectos de campo (omitidos si Air Lock está activo)
-	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS":
-		raw_damage += 4
-		note_text += " [color=green](+4 Grass)[/color]"
-	if attacker.ground_boost_turns > 0 and move.type == "GROUND":
-		raw_damage += 4
-		note_text += " [color=orange](+4 Ground)[/color]"
+	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS" and raw_damage > 0:
+		var gt_add = _scale_pct_bonus(raw_damage, 0.25)
+		raw_damage += gt_add
+		note_text += " [color=green](+25%% Grass)[/color]"
+	if attacker.ground_boost_turns > 0 and move.type == "GROUND" and raw_damage > 0:
+		var gb_add = _scale_pct_bonus(raw_damage, 0.30)
+		raw_damage += gb_add
+		note_text += " [color=orange](+30%% Ground)[/color]"
 
 	# Snowball / Rolling (uso consecutivo del mismo movimiento)
 	if attacker.last_move_used == move.name:
 		if move.effect_type == "ROLLING":
 			raw_damage *= 2
 			note_text += " [color=cyan]Rolling Momentum (x2 DMG)![/color]"
-		elif move.effect_type == "SNOWBALL":
+		elif move.effect_type == "SNOWBALL" and raw_damage > 0:
 			var allows_partial = ("even if not used at full energy" in move.description.to_lower())
 			if is_full_energy or allows_partial:
-				var sb_bonus = _get_snowball_bonus(move)
+				var sb_pct = _get_snowball_pct(move)
+				var sb_bonus = _scale_pct_bonus(raw_damage, sb_pct)
 				raw_damage += sb_bonus
-				note_text += " [color=cyan]Snowball Boost (+%d DMG)![/color]" % sb_bonus
+				note_text += " [color=cyan]Snowball (+%d%% / +%d DMG)![/color]" % [int(round(sb_pct * 100.0)), sb_bonus]
 
 	# Revenge y Rage (daño recibido el turno anterior o actuar después del rival con Payback)
-	if move.effect_type == "REVENGE":
-		var is_payback = (move.name == "Payback" or "+6" in move.description)
+	if move.effect_type == "REVENGE" and raw_damage > 0:
+		var is_payback = (move.name == "Payback")
 		var acted_second = (att_spd < def_spd)
 		if attacker.took_damage_last_turn or (is_payback and acted_second):
-			var rev_bonus = 6 if is_payback else (4 if "+4" in move.description else 3)
+			var rev_pct = 0.45 if is_payback else 0.35
+			var rev_bonus = _scale_pct_bonus(raw_damage, rev_pct)
 			raw_damage += rev_bonus
-			note_text += " [color=orange]Revenge (+%d DMG)![/color]" % rev_bonus
-	elif move.effect_type == "RAGE" and attacker.took_damage_last_turn:
-		raw_damage += 6
+			note_text += " [color=orange]Revenge (+%d%% / +%d DMG)![/color]" % [int(round(rev_pct * 100.0)), rev_bonus]
+	elif move.effect_type == "RAGE" and attacker.took_damage_last_turn and raw_damage > 0:
+		var rage_bonus = _scale_pct_bonus(raw_damage, 0.20)
+		raw_damage += rage_bonus
 		attacker.temp_speed_mod += 1
-		note_text += " [color=orange]Outrage (+6 DMG & +1 Speed)![/color]"
+		note_text += " [color=orange]Outrage (+20%% / +%d DMG & +1 Speed)![/color]" % rage_bonus
 
 	# Aerial Ace y similares (BOOST_IF_FASTER)
-	if move.effect_type == "BOOST_IF_FASTER" and move.name != "Quick Attack" and is_full_energy and att_spd > def_spd:
-		var bonus = 6 if move.name == "Extreme Speed" else (4 if "+4" in move.description else 3)
+	if move.effect_type == "BOOST_IF_FASTER" and move.name != "Quick Attack" and is_full_energy and att_spd > def_spd and raw_damage > 0:
+		var spd_pct = 0.30 if move.name in ["Extreme Speed", "Acrobatics", "Sky Uppercut"] else 0.25
+		var bonus = _scale_pct_bonus(raw_damage, spd_pct)
 		raw_damage += bonus
-		note_text += " [color=cyan]" + (GameData.tr_text("Speed Advantage (+%d DMG)!", "¡Ventaja de Velocidad (+%d DMG)!") % bonus) + "[/color]"
+		note_text += " [color=cyan]" + (GameData.tr_text("Speed Advantage (+%d%% / +%d DMG)!", "¡Ventaja de Velocidad (+%d%% / +%d DMG)!") % [int(round(spd_pct * 100.0)), bonus]) + "[/color]"
 
 	# Gyro Ball (BOOST_IF_SLOWER)
-	if (move.effect_type == "BOOST_IF_SLOWER" or move.name == "Gyro Ball") and is_full_energy and att_spd < def_spd:
-		raw_damage += 5
-		note_text += " [color=cyan]" + GameData.tr_text("Gyro Ball Momentum (+5 DMG for lower Speed)!", "¡Inercia Giro Bola (+5 DMG por menor Velocidad)!") + "[/color]"
+	if (move.effect_type == "BOOST_IF_SLOWER" or move.name == "Gyro Ball") and is_full_energy and att_spd < def_spd and raw_damage > 0:
+		var gyro_b = _scale_pct_bonus(raw_damage, 0.45)
+		raw_damage += gyro_b
+		note_text += " [color=cyan]" + (GameData.tr_text("Gyro Ball Momentum (+45%% / +%d DMG)!", "¡Inercia Giro Bola (+45%% / +%d DMG)!") % gyro_b) + "[/color]"
 
 	# Brine / Execution (EXECUTE)
-	if (move.effect_type == "EXECUTE" or move.name == "Brine") and is_full_energy:
+	if (move.effect_type == "EXECUTE" or move.name == "Brine") and is_full_energy and raw_damage > 0:
 		if float(defender.current_hp) < (float(defender.max_hp) * 0.50):
-			raw_damage += 6
-			note_text += " [color=cyan]" + GameData.tr_text("Brine Execution (+6 DMG for foe HP < 50%)!", "¡Ejecución Salmuera (+6 DMG por rival con HP < 50%)!") + "[/color]"
+			var exec_b = _scale_pct_bonus(raw_damage, 0.50)
+			raw_damage += exec_b
+			note_text += " [color=cyan]" + (GameData.tr_text("Brine Execution (+50%% / +%d DMG vs HP < 50%%)!", "¡Ejecución Salmuera (+50%% / +%d DMG vs HP < 50%%)!") % exec_b) + "[/color]"
 
-	# Eruption / Water Spout (FULL_HP_POWER)
-	if (move.effect_type == "FULL_HP_POWER" or move.name in ["Eruption", "Water Spout"]) and is_full_energy:
+	# Eruption / Water Spout (FULL_HP_POWER — calibrado seguro junto a Drought/Drizzle)
+	if (move.effect_type == "FULL_HP_POWER" or move.name in ["Eruption", "Water Spout"]) and is_full_energy and raw_damage > 0:
 		var hp_ratio = float(attacker.current_hp) / float(attacker.max_hp)
 		if hp_ratio >= 0.80:
-			raw_damage += 4
-			note_text += " [color=cyan]" + GameData.tr_text("Full HP Surge (+4 DMG for HP >= 80%)!", "¡Poder a Plena Salud (+4 DMG por HP >= 80%)!") + "[/color]"
+			var surge_b = _scale_pct_bonus(raw_damage, 0.15)
+			raw_damage += surge_b
+			note_text += " [color=cyan]" + (GameData.tr_text("Full HP Surge (+15%% / +%d DMG)!", "¡Poder a Plena Salud (+15%% / +%d DMG)!") % surge_b) + "[/color]"
 		elif hp_ratio < 0.50:
-			raw_damage = max(1, raw_damage - 4)
-			note_text += " [color=orange]" + GameData.tr_text("Low HP Exhaustion (-4 DMG for HP < 50%)!", "¡Agotamiento por Bajo HP (-4 DMG por HP < 50%)!") + "[/color]"
+			var exh_loss = _scale_pct_bonus(raw_damage, 0.20)
+			raw_damage = max(1, raw_damage - exh_loss)
+			note_text += " [color=orange]" + (GameData.tr_text("Low HP Exhaustion (-20%% / -%d DMG)!", "¡Agotamiento por Bajo HP (-20%% / -%d DMG)!") % exh_loss) + "[/color]"
 
-	# Flail / Desperation (Si este PKMN tiene menos del 50% de su HP)
-	if move.effect_type == "DESPERATION" or move.name == "Flail":
-		if float(attacker.current_hp) < (float(attacker.max_hp) * 0.50):
-			var bonus_dmg = 6 if "+6" in move.description else (4 if "+4" in move.description else (3 if "+3" in move.description else 2))
+	# Flail / Last Resort (DESPERATION)
+	if (move.effect_type == "DESPERATION" or move.name in ["Flail", "Last Resort"]) and raw_damage > 0:
+		var is_last_resort = (move.name == "Last Resort")
+		var hp_thresh = 0.35 if is_last_resort else 0.50
+		if float(attacker.current_hp) < (float(attacker.max_hp) * hp_thresh):
+			var desp_pct = 0.35 if is_last_resort else 0.50
+			var bonus_dmg = _scale_pct_bonus(raw_damage, desp_pct)
 			raw_damage += bonus_dmg
-			note_text += " [color=orange]" + (GameData.tr_text("Desperation (+%d DMG for HP < 50%)!", "¡Desesperación (+%d DMG por HP < 50%)!") % bonus_dmg) + "[/color]"
+			note_text += " [color=orange]" + (GameData.tr_text("Desperation (+%d%% / +%d DMG)!", "¡Desesperación (+%d%% / +%d DMG)!") % [int(round(desp_pct * 100.0)), bonus_dmg]) + "[/color]"
 
 	# Sinergias con estados negativos del rival
-	if move.effect_type == "BLAZE" and defender.burn_turns > 0:
-		var blaze_bonus = 6 if "+6" in move.description else 3
+	if move.effect_type == "BLAZE" and defender.burn_turns > 0 and raw_damage > 0:
+		var blaze_pct = 0.35 if move.name == "Heat Wave" else 0.45
+		var blaze_bonus = _scale_pct_bonus(raw_damage, blaze_pct)
 		raw_damage += blaze_bonus
-		note_text += " [color=orange]" + (GameData.tr_text("Blaze vs Burn (+%d DMG)!", "¡Llamarada vs Quemadura (+%d DMG)!") % blaze_bonus) + "[/color]"
-	if move.effect_type == "BOOST_IF_PARALYZED" and defender.is_paralyzed:
-		raw_damage += 4
-		note_text += " [color=yellow]" + GameData.tr_text("Bonus vs Paralyzed (+4 DMG)!", "¡Bono vs Paralizado (+4 DMG)!") + "[/color]"
-	if move.effect_type == "OVERCHARGE" and defender.is_paralyzed:
-		raw_damage += 6
-		note_text += " [color=yellow]" + GameData.tr_text("Overcharge (+6 DMG vs Paralyzed)!", "¡Sobrecarga (+6 DMG vs Paralizado)!") + "[/color]"
+		note_text += " [color=orange]" + (GameData.tr_text("Blaze vs Burn (+%d%% / +%d DMG)!", "¡Llamarada vs Quemadura (+%d%% / +%d DMG)!") % [int(round(blaze_pct * 100.0)), blaze_bonus]) + "[/color]"
+	if move.effect_type == "BOOST_IF_PARALYZED" and defender.is_paralyzed and raw_damage > 0:
+		var par_b = _scale_pct_bonus(raw_damage, 0.35)
+		raw_damage += par_b
+		note_text += " [color=yellow]" + (GameData.tr_text("Bonus vs Paralyzed (+35%% / +%d DMG)!", "¡Bono vs Paralizado (+35%% / +%d DMG)!") % par_b) + "[/color]"
+	if move.effect_type == "OVERCHARGE" and defender.is_paralyzed and raw_damage > 0:
+		var ov_b = _scale_pct_bonus(raw_damage, 0.40)
+		raw_damage += ov_b
+		note_text += " [color=yellow]" + (GameData.tr_text("Overcharge (+40%% / +%d DMG vs Paralyzed)!", "¡Sobrecarga (+40%% / +%d DMG vs Paralizado)!") % ov_b) + "[/color]"
 	if move.effect_type == "DOUBLE_DMG" and "extra energy" in move.description.to_lower():
 		if boosted:
 			raw_damage *= 2
@@ -3946,34 +3976,40 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		if move.effect_type in ["DOUBLE_DMG", "SHOCK"]:
 			raw_damage *= 2
 			note_text += " [color=purple]" + GameData.tr_text("Poison Synergy (x2 DMG)!", "¡Sinergia Veneno (x2 DMG)!") + "[/color]"
-		elif move.effect_type == "DROWN":
-			raw_damage += 4
-			note_text += " [color=purple]" + GameData.tr_text("Drown vs Poison (+4 DMG)!", "¡Ahogo vs Veneno (+4 DMG)!") + "[/color]"
-	if move.effect_type == "BOOST_CONFUSED" and defender.is_confused:
-		var conf_bonus = 4 if "+4" in move.description else 3
+		elif move.effect_type == "DROWN" and raw_damage > 0:
+			var dr_b = _scale_pct_bonus(raw_damage, 0.45)
+			raw_damage += dr_b
+			note_text += " [color=purple]" + (GameData.tr_text("Drown vs Poison (+45%% / +%d DMG)!", "¡Ahogo vs Veneno (+45%% / +%d DMG)!") % dr_b) + "[/color]"
+	if move.effect_type == "BOOST_CONFUSED" and defender.is_confused and raw_damage > 0:
+		var conf_pct = 0.35 if move.name == "High Confusion" else 0.45
+		var conf_bonus = _scale_pct_bonus(raw_damage, conf_pct)
 		raw_damage += conf_bonus
-		note_text += " [color=magenta]Bonus vs Confused (+%d DMG)![/color]" % conf_bonus
-	if defender.is_asleep_turns > 0 and move.name == "Dream Eater":
-		raw_damage += 4
-		note_text += " [color=purple]Dream Eater vs Asleep (+4 DMG)![/color]"
+		note_text += " [color=magenta]Bonus vs Confused (+%d%% / +%d DMG)![/color]" % [int(round(conf_pct * 100.0)), conf_bonus]
+	if defender.is_asleep_turns > 0 and move.name == "Dream Eater" and raw_damage > 0:
+		var de_b = _scale_pct_bonus(raw_damage, 0.25)
+		raw_damage += de_b
+		note_text += " [color=purple]Dream Eater vs Asleep (+25%% / +%d DMG)![/color]" % de_b
 
 	# Bono de daño por tipo objetivo (BOOST_DMG_TYPE)
-	if move.effect_type == "BOOST_DMG_TYPE" and is_full_energy:
-		var type_b = _get_boost_dmg_type_bonus(move, defender)
-		if type_b > 0:
+	if move.effect_type == "BOOST_DMG_TYPE" and is_full_energy and raw_damage > 0:
+		var type_pct = _get_boost_dmg_type_pct(move, defender)
+		if type_pct > 0.0:
+			var type_b = _scale_pct_bonus(raw_damage, type_pct)
 			raw_damage += type_b
-			note_text += " [color=orange]Type Bonus (+%d DMG)![/color]" % type_b
+			note_text += " [color=orange]Type Bonus (+%d%% / +%d DMG)![/color]" % [int(round(type_pct * 100.0)), type_b]
 
 	# Weather Ball (WEATHER_BALL)
-	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy:
+	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy and raw_damage > 0:
 		if sandstorm_turns > 0:
-			raw_damage += 6
+			var wb_b = _scale_pct_bonus(raw_damage, 0.45)
+			raw_damage += wb_b
 			attack_type = "GROUND"
-			note_text += " [color=orange]Sandstorm Weather Ball (+6 DMG & Ground Element)![/color]"
+			note_text += " [color=orange]Sandstorm Weather Ball (+45%% / +%d DMG & Ground)![/color]" % wb_b
 		elif grassy_terrain_turns > 0:
-			raw_damage += 6
+			var wb_b = _scale_pct_bonus(raw_damage, 0.45)
+			raw_damage += wb_b
 			attack_type = "GRASS"
-			note_text += " [color=green]Grassy Terrain Weather Ball (+6 DMG & Grass Element)![/color]"
+			note_text += " [color=green]Grassy Terrain Weather Ball (+45%% / +%d DMG & Grass)![/color]" % wb_b
 
 	# Earthquake extra vs Dig
 	if defender.is_digging and move.name == "Earthquake":
@@ -4077,10 +4113,12 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			if defender.has_passive and defender.passive_name == "Color Change":
 				defender.set("color_change_guard", false)
 				
-			# Escudo / Velo / Bloqueo
+			# Escudo / Velo / Bloqueo (% entero de mitigación)
 			if defender.shield_reduction > 0:
-				final_damage = max(0, final_damage - defender.shield_reduction)
-				note_text += " [color=blue](Shield -%d)[/color]" % defender.shield_reduction
+				var sh_pct = clampf(float(defender.shield_reduction) / 100.0, 0.05, 0.60)
+				var sh_blocked = max(1, int(round(float(final_damage) * sh_pct)))
+				final_damage = max(0, final_damage - sh_blocked)
+				note_text += " [color=blue](Shield -%d%% / -%d)[/color]" % [defender.shield_reduction, sh_blocked]
 				if defender.shield_turns == -1:
 					defender.shield_reduction = 0
 					defender.shield_turns = 0
@@ -4094,10 +4132,11 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				else:
 					final_damage -= defender.wall_hp
 					defender.wall_hp = 0
-					attacker.current_hp = max(0, attacker.current_hp - 4)
-					note_text += " [color=cyan](Wall -4!)[/color]"
-					spawn_floating_combat_number(attacker_visual, -4, false)
-					play_damage_hit(attacker_visual, "PSYCHIC", 4)
+					var wall_counter = max(10, int(round(float(defender.max_hp) * 0.15)))
+					attacker.current_hp = max(0, attacker.current_hp - wall_counter)
+					note_text += " [color=cyan](Wall Counter -%d!)[/color]" % wall_counter
+					spawn_floating_combat_number(attacker_visual, -wall_counter, false)
+					play_damage_hit(attacker_visual, "PSYCHIC", wall_counter)
 
 	# 11. Aplicar daño y secuelas
 	var defender_prev_hp: int = defender.current_hp
@@ -4126,13 +4165,14 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	if (move.name == "Crystal Blast" or move.effect_type == "BENCH_DAMAGE") and final_damage > 0:
 		var target_bench = get_benched_player_indices() if attacker == get_active_enemy() else get_benched_enemy_indices()
 		var target_team = player_team if attacker == get_active_enemy() else enemy_team
+		var splash_dmg = max(6, int(round(float(final_damage) * 0.25)))
 		var splash_names: Array[String] = []
 		for b_idx in target_bench:
 			if b_idx < target_team.size() and target_team[b_idx].current_hp > 0:
-				target_team[b_idx].current_hp = max(0, target_team[b_idx].current_hp - 6)
+				target_team[b_idx].current_hp = max(0, target_team[b_idx].current_hp - splash_dmg)
 				splash_names.append(target_team[b_idx].name)
 		if not splash_names.is_empty():
-			note_text += " [color=cyan]%s splashed the bench (-6 DMG to %s)![/color]" % [move.name, ", ".join(splash_names)]
+			note_text += " [color=cyan]%s splashed the bench (-%d DMG to %s)![/color]" % [move.name, splash_dmg, ", ".join(splash_names)]
 	
 	# Descongelación por daño de Fuego
 	if defender.is_frozen and (move.type == "FIRE" or move.effect_type == "BURN" or (boosted and ("boost_applies_burn" in move and move.boost_applies_burn))):
@@ -4225,10 +4265,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		GameData.add_active_campaign_gold(3)
 		note_text += " [color=gold]Pay Day earned +3 G![/color]"
 
-	# Flash Cannon (SHIELD_BREAKER con carga para siguiente movimiento)
+	# Flash Cannon (SHIELD_BREAKER con carga +25% para siguiente movimiento)
 	if move.effect_type == "SHIELD_BREAKER" and final_damage > 0 and is_full_energy and "next move" in move.description.to_lower():
-		attacker.shield_breaker_bonus = 4
-		note_text += " [color=yellow]Flash Cannon charged +4 DMG for next attack![/color]"
+		attacker.shield_breaker_bonus = 25
+		note_text += " [color=yellow]Flash Cannon charged +25%% DMG for next attack![/color]"
 
 	# Hurto de Energía (STEAL_ENERGY e.g. Covet / Thief)
 	if (move.effect_type == "STEAL_ENERGY" or move.name in ["Covet", "Thief"]) and not effect_annulled and is_full_energy:
@@ -4277,8 +4317,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				spawn_floating_combat_text(defender_visual, "Already Burned!", Color("#f97316"))
 			else:
 				defender.burn_turns = 2
-				defender.burn_dmg = 4 if ("3 DMG" in move.description or move.name == "Inferno") else (3 if ("2 DMG" in move.description or move.name in ["Burn Up", "Fire Fang", "Fire Blast"]) else 2)
-				note_text += " [color=orange]+🔥" + GameData.tr_text("Burn", "Quemado") + "[/color]"
+				var is_heavy_burn = ("10%" in move.description or "3 DMG" in move.description or "2 DMG" in move.description or move.name in ["Inferno", "Burn Up", "Fire Fang", "Fire Blast", "Sacred Fire", "Flamethrower"])
+				var burn_pct = 0.10 if is_heavy_burn else 0.08
+				defender.burn_dmg = max(4, int(round(float(defender.max_hp) * burn_pct)))
+				note_text += " [color=orange]+🔥" + GameData.tr_text("Burn", "Quemado") + " (-%d/rd)[/color]" % defender.burn_dmg
 				var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 				if def_overlay:
 					def_overlay.trigger_burn_effect()
@@ -4442,20 +4484,20 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 
 		# Debilitamiento al rival (WEAKEN)
 		if move.effect_type == "WEAKEN" and _roll_status_proc(move, attacker):
-			defender.foe_damage_debuff = 2
+			defender.foe_damage_debuff = 25
 			defender.foe_damage_debuff_turns = 2
-			note_text += " [color=purple]Weakened foe: -2 DMG on next 2 rounds![/color]"
+			note_text += " [color=purple]Weakened foe: -25%% DMG on next 2 rounds![/color]"
 
 		# Shell Smash (SHELL_SMASH)
 		if move.effect_type == "SHELL_SMASH" or move.name == "Shell Smash":
-			var recoil = 2
+			var recoil = max(4, int(round(float(attacker.max_hp) * 0.10)))
 			attacker.current_hp = max(1, attacker.current_hp - recoil)
 			play_damage_hit(attacker_visual, "NORMAL", recoil)
 			spawn_floating_combat_number(attacker_visual, -recoil, false)
-			attacker.damage_buff += 4
+			attacker.damage_buff = min(70, attacker.damage_buff + 35)
 			attacker.damage_buff_turns = 99
 			attacker.speed += 3
-			note_text += " [color=yellow]Shell Smash: took 2 self-DMG, gained +4 permanent DMG and +3 permanent Speed![/color]"
+			note_text += " [color=yellow]Shell Smash: took %d self-DMG, gained +35%% permanent DMG and +3 Speed![/color]" % recoil
 
 		# Purga de Bufos y Escudos (BUFF_PURGE e.g. Knock Off)
 		if (move.effect_type == "BUFF_PURGE" or move.name == "Knock Off") and final_damage > 0:
@@ -4477,9 +4519,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		# Bono de Daño Probabilístico (DMG_BOOST_CHANCE e.g. Meteor Mash)
 		if (move.effect_type == "DMG_BOOST_CHANCE" or move.name == "Meteor Mash"):
 			if randf() < 0.35:
-				attacker.damage_buff = max(attacker.damage_buff, 3)
+				attacker.damage_buff = max(attacker.damage_buff, 25)
 				attacker.damage_buff_turns = 2
-				note_text += " [color=yellow]Meteor Mash boosted user: +3 DMG on next attacks (2 rounds)![/color]"
+				note_text += " [color=yellow]Meteor Mash boosted user: +25%% DMG on next attacks (2 rounds)![/color]"
 
 		# Descanso forzado tras hiperataque (REST e.g. Hyper Beam / Giga Impact / Mind Bending)
 		if move.effect_type == "REST":
@@ -4488,8 +4530,8 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 
 		# Pantalla de Luz (WALL / Light Screen)
 		if move.effect_type == "WALL":
-			attacker.wall_hp = 4
-			note_text += " [color=cyan]Light Screen Wall active (absorbs 4 DMG & counters)![/color]"
+			attacker.wall_hp = max(18, int(round(float(attacker.max_hp) * 0.30)))
+			note_text += " [color=cyan]Light Screen Wall active (absorbs %d DMG & counters)![/color]" % attacker.wall_hp
 
 		# Evasión / Reflejo (EVASIVE / MIRAGE / PROTECT e.g. Reflect / Teleport / Primal Coat / Protect)
 		if move.effect_type in ["EVASIVE", "MIRAGE", "PROTECT"]:
@@ -4576,21 +4618,28 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				note_text += " [color=orange]Crunch crushed foe's defense (-%d DEF) for 5 rounds![/color]" % def_loss
 				spawn_floating_combat_text(defender_visual, "-%d DEF" % def_loss, Color("#f97316"))
 
-		# Escudo defensivo (SHIELD / BLOCK / VEIL)
+		# Escudo defensivo (SHIELD / BLOCK / VEIL — % de mitigación)
 		if move.effect_type in ["SHIELD", "BLOCK", "VEIL"]:
-			attacker.shield_reduction = 2 if "-2 DMG" in move.description else 1
+			attacker.shield_reduction = 30 if move.effect_type == "VEIL" else 25
 			if move.effect_type == "BLOCK":
 				attacker.shield_turns = -1
-				note_text += " [color=blue]Activated Block: -%d DMG on next attack![/color]" % attacker.shield_reduction
+				note_text += " [color=blue]Activated Block: -%d%% DMG on next attack![/color]" % attacker.shield_reduction
 			else:
 				attacker.shield_turns = 4 if "4 rounds" in move.description else (3 if "3 rounds" in move.description else 2)
-				note_text += " [color=blue]Activated Shield: -%d DMG for %d rounds![/color]" % [attacker.shield_reduction, attacker.shield_turns]
+				note_text += " [color=blue]Activated Shield: -%d%% DMG for %d rounds![/color]" % [attacker.shield_reduction, attacker.shield_turns]
 
-		# Aumento de ataque propio (DMG_BOOST / RELAXED / GROWING e.g. Belly Drum / Calm Mind / Growth / Charge)
+		# Aumento de ataque propio (DMG_BOOST / RELAXED / GROWING — % entero de daño)
 		if move.effect_type in ["DMG_BOOST", "RELAXED", "GROWING"]:
-			attacker.damage_buff = 8 if "+8" in move.description else (6 if "+6" in move.description else (5 if "+5" in move.description else 2))
-			attacker.damage_buff_turns = 2 if "2 Moves" in move.description else 1
-			note_text += " [color=yellow]Boosted attack power: +%d DMG! [/color]" % attacker.damage_buff
+			var pct_buff = 25
+			if move.name == "Belly Drum" or "+50%" in move.description:
+				pct_buff = 50
+			elif move.name == "Charge" or "+40%" in move.description:
+				pct_buff = 40
+			elif move.effect_type == "RELAXED" or move.name == "Calm Mind" or "+30%" in move.description:
+				pct_buff = 30
+			attacker.damage_buff = max(attacker.damage_buff, pct_buff)
+			attacker.damage_buff_turns = 2 if ("2 Moves" in move.description or move.effect_type == "RELAXED") else 1
+			note_text += " [color=yellow]Boosted attack power: +%d%% DMG! [/color]" % attacker.damage_buff
 
 		# Aumento de velocidad propio (RUSH / SPEED_UP e.g. Agility / Bullet Punch)
 		if move.effect_type == "RUSH":
@@ -4610,7 +4659,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		# Campo de Hierba (TERRAIN_SET)
 		if move.effect_type == "TERRAIN_SET":
 			grassy_terrain_turns = 2
-			note_text += " [color=green]Grassy Terrain active (+4 GRASS DMG x 2 rounds)![/color]"
+			note_text += " [color=green]Grassy Terrain active (+25%% GRASS DMG x 2 rounds)![/color]"
 
 		# Espacio Raro (TRICK_ROOM)
 		if move.effect_type == "TRICK_ROOM" or move.name == "Trick Room":
@@ -4625,7 +4674,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		# Pulimento de Roca (BOOST_GROUND_TYPE)
 		if move.effect_type == "BOOST_GROUND_TYPE":
 			attacker.ground_boost_turns = 2
-			note_text += " [color=orange]+4 DMG to GROUND moves for 2 rounds![/color]"
+			note_text += " [color=orange]+30%% DMG to GROUND moves for 2 rounds![/color]"
 
 		# Rencor (LOCK e.g. Spite)
 		if move.effect_type == "LOCK":
@@ -4656,7 +4705,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			attacker.foe_damage_debuff = 0
 			attacker.foe_damage_debuff_turns = 0
 			if move.effect_type == "COVER":
-				attacker.damage_buff = 2
+				attacker.damage_buff = max(attacker.damage_buff, 25)
 				attacker.damage_buff_turns = 1
 			note_text += " [color=green]Rapid Spin/Mist cleansed all negative status conditions![/color]"
 
@@ -4665,23 +4714,18 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			GameData.add_campaign_item("potion", 1)
 			note_text += " [color=green]Recycled and recovered 1 Potion in bag![/color]"
 
-		# Curación Directa (HEAL e.g. Recover / Milk Drink / Soft-Boiled)
+		# Curación Directa (HEAL e.g. Recover 35% / Milk Drink 40% / Soft-Boiled 45% HP máx.)
 		if move.effect_type == "HEAL":
-			var heal_amt = 8
+			var heal_pct = 0.35
 			if move.name == "Soft-Boiled":
-				heal_amt = 12
+				heal_pct = 0.45
 			elif move.name == "Milk Drink":
-				heal_amt = 10
-			elif "12 HP" in move.description:
-				heal_amt = 12
-			elif "10 HP" in move.description:
-				heal_amt = 10
-			elif "8 HP" in move.description:
-				heal_amt = 8
+				heal_pct = 0.40
+			var heal_amt = max(12, int(round(float(attacker.max_hp) * heal_pct)))
 			
 			var actual_heal = min(heal_amt, attacker.max_hp - attacker.current_hp)
 			attacker.current_hp += actual_heal
-			note_text += " [color=green]Restored +%d HP! (HP %d/%d)[/color]" % [actual_heal, attacker.current_hp, attacker.max_hp]
+			note_text += " [color=green]Restored +%d HP (%d%%)! (HP %d/%d)[/color]" % [actual_heal, int(round(heal_pct * 100.0)), attacker.current_hp, attacker.max_hp]
 			if actual_heal > 0:
 				spawn_floating_combat_number(attacker_visual, actual_heal, true)
 				GameData.play_combat_sfx("heal")
@@ -4703,9 +4747,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				var fallback_move = GameData.get_move_data("Tackle")
 				if fallback_move != null and not fallback_move.is_empty():
 					attacker.moves.append(fallback_move)
-			attacker.damage_buff = -2
+			attacker.damage_buff = -20
 			attacker.damage_buff_turns = 99
-			note_text += " [color=pink]Transformed into %s (-2 DMG penalty)![/color]" % defender.name
+			note_text += " [color=pink]Transformed into %s (-20%% DMG penalty)![/color]" % defender.name
 
 	# Registrar último movimiento usado
 	attacker.last_move_used = move.name
@@ -4837,8 +4881,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			spawn_floating_combat_number(defender_visual, -final_damage, false, single_hit_crit or is_weakness, false, single_text)
 		if is_weakness:
 			GameData.play_combat_sfx("hit_super")
-			if attacker == get_active_player() and GameData.is_campaign_mode:
-				GameData.add_daily_mission_progress("super_effective", 1)
+			if attacker == get_active_player():
+				GameData.record_super_effective_hit()
+				if GameData.is_campaign_mode:
+					GameData.add_daily_mission_progress("super_effective", 1)
 		elif is_resist:
 			GameData.play_combat_sfx("hit_weak")
 		else:
@@ -5097,6 +5143,10 @@ func _resolve_battle_victory() -> void:
 	is_victory = true
 	GameData.stats_battles_total += 1
 	GameData.stats_battles_won += 1
+	if not GameData.is_tutorial_mode:
+		if GameData.is_campaign_mode and not _used_item_in_this_battle:
+			GameData.record_campaign_no_item_win()
+		GameData.check_all_achievements()
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		if GameData.tutorial_completed:
 			GameData.is_tutorial_mode = false
@@ -5783,6 +5833,9 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 	is_battle_over = true
 	is_victory = false
 	GameData.stats_battles_total += 1
+	if not GameData.is_tutorial_mode:
+		GameData.check_all_achievements()
+		GameData.save_profile()
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		if GameData.tutorial_completed:
 			GameData.is_tutorial_mode = false
@@ -6279,88 +6332,94 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 	# Bonos del atacante (pasivas unificadas)
 	var pred_off = _apply_offensive_passives(dmg, attacker, defender, move, att_spd, def_spd)
 	dmg = int(pred_off["dmg"])
-	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER":
-		dmg += attacker.shield_breaker_bonus
+	if attacker.shield_breaker_bonus > 0 and move.effect_type != "SHIELD_BREAKER" and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, float(attacker.shield_breaker_bonus) / 100.0)
 	var def_unaware_p = (defender.has_passive and defender.passive_name == "Unaware")
 	if attacker.damage_buff != 0 and dmg > 0 and not def_unaware_p:
-		dmg = max(1, dmg + attacker.damage_buff)
-	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS":
-		dmg += 4
-	if attacker.ground_boost_turns > 0 and move.type == "GROUND":
-		dmg += 4
+		var pb_delta = int(round(float(dmg) * (float(attacker.damage_buff) / 100.0)))
+		if pb_delta == 0:
+			pb_delta = 1 if attacker.damage_buff > 0 else -1
+		dmg = max(1, dmg + pb_delta)
+	if grassy_terrain_turns > 0 and not _is_air_lock_active() and move.type == "GRASS" and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.25)
+	if attacker.ground_boost_turns > 0 and move.type == "GROUND" and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.30)
 
 	# Momentum / Consecutivos
 	if attacker.last_move_used == move.name:
 		if move.effect_type == "ROLLING":
 			dmg *= 2
-		elif move.effect_type == "SNOWBALL":
+		elif move.effect_type == "SNOWBALL" and dmg > 0:
 			var allows_partial = ("even if not used at full energy" in move.description.to_lower())
 			if is_full_energy or allows_partial:
-				dmg += _get_snowball_bonus(move)
+				dmg += _scale_pct_bonus(dmg, _get_snowball_pct(move))
 
 	# Venganza / Furia (o actuar segundo con Payback)
-	if move.effect_type == "REVENGE":
-		var is_payback = (move.name == "Payback" or "+6" in move.description)
+	if move.effect_type == "REVENGE" and dmg > 0:
+		var is_payback = (move.name == "Payback")
 		var acted_second = (att_spd < def_spd)
 		if attacker.took_damage_last_turn or (is_payback and acted_second):
-			dmg += (6 if is_payback else (4 if "+4" in move.description else 3))
-	elif move.effect_type == "RAGE" and attacker.took_damage_last_turn:
-		dmg += 4
+			dmg += _scale_pct_bonus(dmg, 0.45 if is_payback else 0.35)
+	elif move.effect_type == "RAGE" and attacker.took_damage_last_turn and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.20)
 
 	# Velocidad superior
-	if move.effect_type == "BOOST_IF_FASTER" and move.name != "Quick Attack" and is_full_energy and att_spd > def_spd:
-		dmg += 3
+	if move.effect_type == "BOOST_IF_FASTER" and move.name != "Quick Attack" and is_full_energy and att_spd > def_spd and dmg > 0:
+		var spd_pct = 0.30 if move.name in ["Extreme Speed", "Acrobatics", "Sky Uppercut"] else 0.25
+		dmg += _scale_pct_bonus(dmg, spd_pct)
 
 	# Gyro Ball (slower than foe)
-	if (move.effect_type == "BOOST_IF_SLOWER" or move.name == "Gyro Ball") and is_full_energy and att_spd < def_spd:
-		dmg += 5
+	if (move.effect_type == "BOOST_IF_SLOWER" or move.name == "Gyro Ball") and is_full_energy and att_spd < def_spd and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.45)
 
 	# Brine / Execution (HP < 50%)
-	if (move.effect_type == "EXECUTE" or move.name == "Brine") and is_full_energy:
+	if (move.effect_type == "EXECUTE" or move.name == "Brine") and is_full_energy and dmg > 0:
 		if float(defender.current_hp) < (float(defender.max_hp) * 0.50):
-			dmg += 6
+			dmg += _scale_pct_bonus(dmg, 0.50)
 
 	# Eruption / Water Spout (FULL_HP_POWER)
-	if (move.effect_type == "FULL_HP_POWER" or move.name in ["Eruption", "Water Spout"]) and is_full_energy:
+	if (move.effect_type == "FULL_HP_POWER" or move.name in ["Eruption", "Water Spout"]) and is_full_energy and dmg > 0:
 		var hp_ratio = float(attacker.current_hp) / float(attacker.max_hp)
 		if hp_ratio >= 0.80:
-			dmg += 4
+			dmg += _scale_pct_bonus(dmg, 0.15)
 		elif hp_ratio < 0.50:
-			dmg = max(1, dmg - 4)
+			dmg = max(1, dmg - _scale_pct_bonus(dmg, 0.20))
 
-	# Flail / Desperation (HP < 50%)
-	if move.effect_type == "DESPERATION" or move.name == "Flail":
-		if float(attacker.current_hp) < (float(attacker.max_hp) * 0.50):
-			dmg += (6 if "+6" in move.description else (4 if "+4" in move.description else (3 if "+3" in move.description else 2)))
+	# Flail / Last Resort (DESPERATION)
+	if (move.effect_type == "DESPERATION" or move.name in ["Flail", "Last Resort"]) and dmg > 0:
+		var is_lr = (move.name == "Last Resort")
+		var hp_thr = 0.35 if is_lr else 0.50
+		if float(attacker.current_hp) < (float(attacker.max_hp) * hp_thr):
+			dmg += _scale_pct_bonus(dmg, 0.35 if is_lr else 0.50)
 
 	# Sinergias de estado
-	if move.effect_type == "BLAZE" and defender.burn_turns > 0:
-		dmg += (6 if "+6" in move.description else 3)
-	if move.effect_type == "BOOST_IF_PARALYZED" and defender.is_paralyzed:
-		dmg += 4
-	if move.effect_type == "OVERCHARGE" and defender.is_paralyzed:
-		dmg += 6
+	if move.effect_type == "BLAZE" and defender.burn_turns > 0 and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.35 if move.name == "Heat Wave" else 0.45)
+	if move.effect_type == "BOOST_IF_PARALYZED" and defender.is_paralyzed and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.35)
+	if move.effect_type == "OVERCHARGE" and defender.is_paralyzed and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.40)
 	if move.effect_type == "DOUBLE_DMG" and "extra energy" in move.description.to_lower():
 		if boosted:
 			dmg *= 2
 	elif defender.is_poisoned:
 		if move.effect_type in ["DOUBLE_DMG", "SHOCK"]:
 			dmg *= 2
-		elif move.effect_type == "DROWN":
-			dmg += 4
-	if move.effect_type == "BOOST_CONFUSED" and defender.is_confused:
-		dmg += (4 if "+4" in move.description else 3)
-	if defender.is_asleep_turns > 0 and move.name == "Dream Eater":
-		dmg += 4
+		elif move.effect_type == "DROWN" and dmg > 0:
+			dmg += _scale_pct_bonus(dmg, 0.45)
+	if move.effect_type == "BOOST_CONFUSED" and defender.is_confused and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.35 if move.name == "High Confusion" else 0.45)
+	if defender.is_asleep_turns > 0 and move.name == "Dream Eater" and dmg > 0:
+		dmg += _scale_pct_bonus(dmg, 0.25)
 
 	# Weather Ball
 	var attack_type = move.type
-	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy:
+	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy and dmg > 0:
 		if sandstorm_turns > 0:
-			dmg += 6
+			dmg += _scale_pct_bonus(dmg, 0.45)
 			attack_type = "GROUND"
 		elif grassy_terrain_turns > 0:
-			dmg += 6
+			dmg += _scale_pct_bonus(dmg, 0.45)
 			attack_type = "GRASS"
 
 	# Inmunidades defensivas por Pasiva
@@ -6382,8 +6441,8 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 		dmg *= 2
 
 	# Bono de daño por tipo objetivo
-	if move.effect_type == "BOOST_DMG_TYPE" and is_full_energy:
-		dmg += _get_boost_dmg_type_bonus(move, defender)
+	if move.effect_type == "BOOST_DMG_TYPE" and is_full_energy and dmg > 0:
+		dmg += _get_boost_dmg_type_bonus(move, defender, dmg)
 
 	# Wise Glasses & Twisted Spoon
 	if attacker.held_item in ["wise_glasses", "lentes_especiales", "gafas_especiales"] and dmg > 0:
@@ -6435,7 +6494,8 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 		dmg = int(pred_def["dmg"])
 		var ignore_shield = (move.effect_type == "SHIELD_BREAKER" and is_full_energy and ("shatter" in move.description.to_lower() or "shield" in move.description.to_lower()))
 		if defender.shield_reduction > 0 and not ignore_shield:
-			dmg = max(0, dmg - defender.shield_reduction)
+			var p_sh_pct = clampf(float(defender.shield_reduction) / 100.0, 0.05, 0.60)
+			dmg = max(0, dmg - max(1, int(round(float(dmg) * p_sh_pct))))
 
 	return max(0, dmg)
 
@@ -7135,6 +7195,9 @@ func _execute_opponent_action(action: Dictionary) -> void:
 func _finalize_online_tourney_battle(won: bool) -> String:
 	if GameData.is_online_pvp:
 		OnlineManager.stop_polling()
+	if not _online_tourney_ach_recorded:
+		_online_tourney_ach_recorded = true
+		GameData.record_online_tourney_battle()
 	process_defeated_enemies()
 	var g_gain = combat_earned_gold
 	var d_gain = combat_earned_diamonds
@@ -7166,9 +7229,14 @@ func _on_online_opponent_surrender() -> void:
 	if is_battle_over:
 		return
 	is_battle_over = true
+	is_victory = true
 	_online_ended_by_forfeit = true
 	GameData.online_return_to_rematch_lobby = false
 	OnlineManager.stop_polling()
+	GameData.stats_battles_total += 1
+	GameData.stats_battles_won += 1
+	GameData.check_all_achievements()
+	GameData.save_profile()
 	if GameData.is_online_tourney_mode:
 		var loot_txt = _finalize_online_tourney_battle(true)
 		show_game_over(
@@ -7858,57 +7926,64 @@ func get_move_effect_summary(move, boosted: bool) -> String:
 			return "30% Recoil (0% vs Burn)"
 		return "No Recoil" if boosted else "25% Recoil DMG"
 	elif eff == "SNOWBALL":
-		return "+%d DMG consecutive" % _get_snowball_bonus(move)
+		return "+%d%% DMG consecutive" % int(round(_get_snowball_pct(move) * 100.0))
 	elif eff == "ROLLING":
 		return "x2 DMG consecutive"
-	elif eff in ["REVENGE", "RAGE"]:
-		return "+6 DMG if moved 2nd" if move.name == "Payback" else "Bonus DMG if took hit"
+	elif eff == "REVENGE":
+		return "+45% DMG if 2nd/hit" if move.name == "Payback" else "+35% DMG if took hit"
+	elif eff == "RAGE":
+		return "+20% DMG & +1 Spd if hit"
 	elif eff == "FULL_HP_POWER":
-		return "+4 DMG if HP >= 80%"
+		return "+15% HP≥80% / -20% <50%"
 	elif eff == "SHELL_SMASH":
-		return "+4 DMG & +2 Spd (-2 HP)"
+		return "+35% DMG & +3 Spd (-10% HP)"
 	elif eff == "BUFF_PURGE":
 		return "Purges shields & buffs"
 	elif eff == "WEATHER_BALL":
-		return "+6 DMG in Weather"
+		return "+45% DMG in Weather"
 	elif eff == "CANNOT_MISS":
 		return "Never misses evasion"
 	elif eff == "THUNDER":
 		return "33% Miss / 35% Paralyze"
 	elif eff == "BENCH_DAMAGE":
-		return "6 splash DMG to bench"
+		return "25% splash DMG to bench"
 	elif eff == "DMG_BOOST_CHANCE":
-		return "35% chance +3 DMG"
+		return "35% chance +25% DMG"
 	elif eff == "BOOST_IF_FASTER":
-		return "-1⚡ cost if faster" if move.name == "Quick Attack" else "+3 DMG if faster"
+		if move.name == "Quick Attack":
+			return "-1⚡ cost if faster"
+		var f_pct = 30 if move.name in ["Extreme Speed", "Acrobatics", "Sky Uppercut"] else 25
+		return "+%d%% DMG if faster" % f_pct
 	elif eff == "BLAZE":
-		return "+%d DMG vs Burn" % (6 if "+6" in desc else 3)
+		return "+%d%% DMG vs Burn" % (35 if move.name == "Heat Wave" else 45)
 	elif eff == "BOOST_IF_PARALYZED":
-		return "+4 DMG vs Paralyzed"
+		return "+35% DMG vs Paralyzed"
 	elif eff == "OVERCHARGE":
-		return "+6 DMG vs Paralyzed"
+		return "+40% DMG vs Paralyzed"
 	elif eff in ["DOUBLE_DMG", "SHOCK"]:
 		return "x2 DMG if Boosted" if "extra energy" in desc.to_lower() else "x2 DMG vs Poison"
 	elif eff == "DROWN":
-		return "+4 DMG vs Poison"
+		return "+45% DMG vs Poison"
 	elif eff == "BOOST_CONFUSED":
-		return "+%d DMG vs Confused" % (4 if "+4" in desc else 3)
+		return "+%d%% DMG vs Confused" % (35 if move.name == "High Confusion" else 45)
 	elif eff == "BOOST_DMG_TYPE":
 		var du = desc.to_upper()
-		if "NON-NORMAL" in du: return "+4 vs non-Normal"
-		elif "FIGHTING" in du and "GRASS" in du: return "+3 vs Grass/Fighting"
-		elif "FIGHTING" in du: return "+3 vs Fighting"
-		elif "GRASS" in du: return "+%d vs Grass" % (5 if "+5" in du else 2)
-		elif "NORMAL" in du: return "+2 vs Normal"
-		return "Bonus vs Type"
+		if "NON-NORMAL" in du: return "+25% vs non-Normal"
+		elif "FIGHTING" in du and "GRASS" in du: return "+45% vs Grass/Fighting"
+		elif "FIGHTING" in du: return "+45% vs Fighting"
+		elif "GRASS" in du: return "+45% vs Grass"
+		elif "NORMAL" in du: return "+45% vs Normal"
+		return "+45% Bonus vs Type"
 	elif eff == "MISS":
 		return "33% chance to miss"
 	elif eff == "SHIELD_BREAKER":
-		return "Charges +4 DMG next turn" if "next move" in desc.to_lower() else "Shatters foe's shield"
-	elif eff in ["SHIELD", "BLOCK", "VEIL"]:
-		return "Reduces incoming DMG"
+		return "Charges +25% DMG next turn" if "next move" in desc.to_lower() else "Shatters foe's shield"
+	elif eff == "VEIL":
+		return "-30% incoming DMG"
+	elif eff in ["SHIELD", "BLOCK"]:
+		return "-25% incoming DMG"
 	elif eff == "WALL":
-		return "Absorbs 4 DMG & counters"
+		return "Absorbs 30% HP & counters"
 	elif eff in ["EVASIVE", "MIRAGE"]:
 		return "Evades next attack"
 	elif eff == "DIG":
@@ -7919,30 +7994,36 @@ func get_move_effect_summary(move, boosted: bool) -> String:
 		return "2-Turn: Fly & crash"
 	elif eff == "REST":
 		return "Must rest next round"
-	elif eff in ["DMG_BOOST", "RELAXED", "GROWING"]:
-		return "Buffs attack DMG"
+	elif eff == "DMG_BOOST":
+		return "+50% next DMG" if move.name == "Belly Drum" else "+40% next DMG"
+	elif eff == "RELAXED":
+		return "+30% DMG (2 Moves)"
+	elif eff == "GROWING":
+		return "+25% next DMG"
 	elif eff in ["RUSH", "SPEED_UP"]:
-		return "+2 Speed"
+		return "+3 Speed"
 	elif eff in ["SLOW_FOE", "BLIND"]:
 		return "Reduces foe's Speed"
 	elif eff == "WEAKEN":
-		return "Reduces foe's DMG"
+		return "-25% foe's DMG (2 rds)"
 	elif eff == "SLOW_USER":
-		return "-2 Speed next round"
-	elif eff in ["SUPPORT_BOOST", "COVER"]:
+		return "-3 Speed next round"
+	elif eff == "COVER":
+		return "Cures status & +25% DMG"
+	elif eff == "SUPPORT_BOOST":
 		return "Cures all status effects"
 	elif eff == "TERRAIN_SET":
-		return "+4 Grass DMG (2 rds)"
+		return "+25% Grass DMG (2 rds)"
 	elif eff == "SANDSTORM":
 		return "2 DMG/rd to non-ground"
 	elif eff == "BOOST_GROUND_TYPE":
-		return "+4 Ground DMG (2 rds)"
+		return "+30% Ground DMG (2 rds)"
 	elif eff == "EARNINGS":
 		return "+3 G in Campaign"
 	elif eff == "RECYCLE":
 		return "Restores bag item"
 	elif eff == "METAMORPHOSIS":
-		return "Transforms into foe"
+		return "Transforms (-20% DMG)"
 	elif eff == "LOCK":
 		return "Locks foe's last move"
 	elif eff == "MEMORY_FADE":
@@ -7950,9 +8031,9 @@ func get_move_effect_summary(move, boosted: bool) -> String:
 	elif eff == "PICHU_SHOCK":
 		return "50% Recoil/Recharge"
 	elif eff == "EXECUTE":
-		return "+6 DMG if foe < 50% HP"
+		return "+50% DMG if foe < 50% HP"
 	elif eff == "BOOST_IF_SLOWER":
-		return "+5 DMG if slower"
+		return "+45% DMG if slower"
 	elif eff == "STEAL_ENERGY":
 		return "Steals 1⚡ Energy"
 	elif eff == "FORCE_SWITCH":
@@ -7964,9 +8045,9 @@ func get_move_effect_summary(move, boosted: bool) -> String:
 	elif eff == "FALSE_SWIPE":
 		return "Spares 1 HP (+2 G)"
 	elif eff == "DESPERATION":
-		return "+6 DMG if HP < 50%"
+		return "+35% DMG if HP < 35%" if move.name == "Last Resort" else "+50% DMG if HP < 50%"
 	elif eff == "BOOST_DMG":
-		return "+%d extra DMG" % move.boost_damage
+		return "+%d extra DMG" % move.boost_damage if move.boost_damage > 0 else ""
 	elif desc != "":
 		return desc.substr(0, 28)
 	return ""
@@ -9665,6 +9746,7 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 	play_heal_flash(target_idx)
 	GameData.play_combat_sfx("use")
 	if GameData.is_campaign_mode:
+		_used_item_in_this_battle = true
 		GameData.add_daily_mission_progress("use_camp_items", 1)
 		if not GameData.is_tutorial_mode:
 			GameData.record_campaign_item_used()

@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.4"
+const GAME_VERSION: String = "v0.8.5"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -714,6 +714,9 @@ var stats_campaign_battles: int = 0
 var stats_campaign_faints: int = 0
 var stats_campaign_items_used: int = 0
 var stats_stadium_tournaments_completed: int = 0
+var stats_campaign_no_item_wins: int = 0
+var stats_online_tourney_battles: int = 0
+var stats_super_effective_hits: int = 0
 
 # Ajustes de configuración
 const GameLocalizationScript = preload("res://scripts/localization.gd")
@@ -1703,6 +1706,366 @@ const ACHIEVEMENTS_DEF: Array[Dictionary] = [
 		"reward_name_en": "500 Diamonds",
 		"reward_desc": "El tesoro supremo del Campeón de la Frontera.",
 		"reward_desc_en": "The supreme treasure of the Frontier Champion."
+	},
+
+	# CADENA E: ESTRATEGA PURO (Completa combates en Campaña sin usar objetos -> Oro)
+	{
+		"id": "camp_no_items_1", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 1,
+		"title": "Estratega Puro I", "title_en": "Pure Tactician I",
+		"desc": "Gana 1 combate en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 1 Campaign battle without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 1,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 30,
+		"reward_name": "30 Monedas de Oro", "reward_name_en": "30 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_3", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 2,
+		"title": "Estratega Puro II", "title_en": "Pure Tactician II",
+		"desc": "Gana 3 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 3 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 3,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 60,
+		"reward_name": "60 Monedas de Oro", "reward_name_en": "60 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_5", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 3,
+		"title": "Estratega Puro III", "title_en": "Pure Tactician III",
+		"desc": "Gana 5 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 5 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 5,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 100,
+		"reward_name": "100 Monedas de Oro", "reward_name_en": "100 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_10", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 4,
+		"title": "Estratega Puro IV", "title_en": "Pure Tactician IV",
+		"desc": "Gana 10 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 10 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 10,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 180,
+		"reward_name": "180 Monedas de Oro", "reward_name_en": "180 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_25", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 5,
+		"title": "Estratega Puro V", "title_en": "Pure Tactician V",
+		"desc": "Gana 25 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 25 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 25,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 320,
+		"reward_name": "320 Monedas de Oro", "reward_name_en": "320 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_50", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 6,
+		"title": "Estratega Puro VI", "title_en": "Pure Tactician VI",
+		"desc": "Gana 50 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 50 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 50,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 550,
+		"reward_name": "550 Monedas de Oro", "reward_name_en": "550 Gold Coins",
+		"reward_desc": "Oro extra por vencer con pura estrategia.", "reward_desc_en": "Bonus gold for winning with pure strategy."
+	},
+	{
+		"id": "camp_no_items_100", "category": "campaign_no_item_wins", "chain_id": "campaign_no_item_wins", "tier": 7,
+		"title": "Estratega Puro VII", "title_en": "Pure Tactician VII",
+		"desc": "Gana 100 combates en Campaña sin usar objetos durante la pelea.",
+		"desc_en": "Win 100 Campaign battles without using any bag items during combat.",
+		"type": "campaign_no_item_wins", "target": 100,
+		"reward_type": "gold", "reward_id": "gold", "reward_amount": 1000,
+		"reward_name": "1000 Monedas de Oro", "reward_name_en": "1000 Gold Coins",
+		"reward_desc": "Botín legendario para un verdadero estratega.", "reward_desc_en": "Legendary gold haul for a true tactician."
+	},
+
+	# CADENA F: GLADIADOR DE TORNEO ONLINE (Participa en combates de Torneo Online -> Diamantes)
+	{
+		"id": "online_tourney_1", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 1,
+		"title": "Gladiador de Torneo I", "title_en": "Tourney Gladiator I",
+		"desc": "Participa en 1 combate de Torneo Online.",
+		"desc_en": "Participate in 1 Online Tourney battle.",
+		"type": "online_tourney_battles", "target": 1,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 5,
+		"reward_name": "5 Diamantes", "reward_name_en": "5 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_3", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 2,
+		"title": "Gladiador de Torneo II", "title_en": "Tourney Gladiator II",
+		"desc": "Participa en 3 combates de Torneo Online.",
+		"desc_en": "Participate in 3 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 3,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 10,
+		"reward_name": "10 Diamantes", "reward_name_en": "10 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_5", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 3,
+		"title": "Gladiador de Torneo III", "title_en": "Tourney Gladiator III",
+		"desc": "Participa en 5 combates de Torneo Online.",
+		"desc_en": "Participate in 5 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 5,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 15,
+		"reward_name": "15 Diamantes", "reward_name_en": "15 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_10", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 4,
+		"title": "Gladiador de Torneo IV", "title_en": "Tourney Gladiator IV",
+		"desc": "Participa en 10 combates de Torneo Online.",
+		"desc_en": "Participate in 10 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 10,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 25,
+		"reward_name": "25 Diamantes", "reward_name_en": "25 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_20", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 5,
+		"title": "Gladiador de Torneo V", "title_en": "Tourney Gladiator V",
+		"desc": "Participa en 20 combates de Torneo Online.",
+		"desc_en": "Participate in 20 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 20,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 45,
+		"reward_name": "45 Diamantes", "reward_name_en": "45 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_40", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 6,
+		"title": "Gladiador de Torneo VI", "title_en": "Tourney Gladiator VI",
+		"desc": "Participa en 40 combates de Torneo Online.",
+		"desc_en": "Participate in 40 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 40,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 80,
+		"reward_name": "80 Diamantes", "reward_name_en": "80 Diamonds",
+		"reward_desc": "Premio por competir en Torneo Online.", "reward_desc_en": "Reward for competing in Online Tourneys."
+	},
+	{
+		"id": "online_tourney_75", "category": "online_tourney_battles", "chain_id": "online_tourney_battles", "tier": 7,
+		"title": "Gladiador de Torneo VII", "title_en": "Tourney Gladiator VII",
+		"desc": "Participa en 75 combates de Torneo Online.",
+		"desc_en": "Participate in 75 Online Tourney battles.",
+		"type": "online_tourney_battles", "target": 75,
+		"reward_type": "diamonds", "reward_id": "diamonds", "reward_amount": 150,
+		"reward_name": "150 Diamantes", "reward_name_en": "150 Diamonds",
+		"reward_desc": "Tesoro de leyenda en el circuito Online.", "reward_desc_en": "Legendary treasure of the Online Tourney circuit."
+	},
+
+	# CADENA G: ENTRENADOR INCANSABLE (Juega combates totales en cualquier modo -> Caramelos Raros)
+	{
+		"id": "total_battles_3", "category": "total_battles", "chain_id": "total_battles", "tier": 1,
+		"title": "Entrenador Incansable I", "title_en": "Relentless Trainer I",
+		"desc": "Completa 3 combates en cualquier modo de juego.",
+		"desc_en": "Complete 3 battles in any game mode.",
+		"type": "total_battles", "target": 3,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 10,
+		"reward_name": "10 Caramelos Raros 🍬", "reward_name_en": "10 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_10", "category": "total_battles", "chain_id": "total_battles", "tier": 2,
+		"title": "Entrenador Incansable II", "title_en": "Relentless Trainer II",
+		"desc": "Completa 10 combates en cualquier modo de juego.",
+		"desc_en": "Complete 10 battles in any game mode.",
+		"type": "total_battles", "target": 10,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 20,
+		"reward_name": "20 Caramelos Raros 🍬", "reward_name_en": "20 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_25", "category": "total_battles", "chain_id": "total_battles", "tier": 3,
+		"title": "Entrenador Incansable III", "title_en": "Relentless Trainer III",
+		"desc": "Completa 25 combates en cualquier modo de juego.",
+		"desc_en": "Complete 25 battles in any game mode.",
+		"type": "total_battles", "target": 25,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 35,
+		"reward_name": "35 Caramelos Raros 🍬", "reward_name_en": "35 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_50", "category": "total_battles", "chain_id": "total_battles", "tier": 4,
+		"title": "Entrenador Incansable IV", "title_en": "Relentless Trainer IV",
+		"desc": "Completa 50 combates en cualquier modo de juego.",
+		"desc_en": "Complete 50 battles in any game mode.",
+		"type": "total_battles", "target": 50,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 55,
+		"reward_name": "55 Caramelos Raros 🍬", "reward_name_en": "55 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_100", "category": "total_battles", "chain_id": "total_battles", "tier": 5,
+		"title": "Entrenador Incansable V", "title_en": "Relentless Trainer V",
+		"desc": "Completa 100 combates en cualquier modo de juego.",
+		"desc_en": "Complete 100 battles in any game mode.",
+		"type": "total_battles", "target": 100,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 85,
+		"reward_name": "85 Caramelos Raros 🍬", "reward_name_en": "85 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_200", "category": "total_battles", "chain_id": "total_battles", "tier": 6,
+		"title": "Entrenador Incansable VI", "title_en": "Relentless Trainer VI",
+		"desc": "Completa 200 combates en cualquier modo de juego.",
+		"desc_en": "Complete 200 battles in any game mode.",
+		"type": "total_battles", "target": 200,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 130,
+		"reward_name": "130 Caramelos Raros 🍬", "reward_name_en": "130 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros para mejorar tus líneas Pokémon.", "reward_desc_en": "Rare Candies to upgrade your Pokémon lines."
+	},
+	{
+		"id": "total_battles_350", "category": "total_battles", "chain_id": "total_battles", "tier": 7,
+		"title": "Entrenador Incansable VII", "title_en": "Relentless Trainer VII",
+		"desc": "Completa 350 combates en cualquier modo de juego.",
+		"desc_en": "Complete 350 battles in any game mode.",
+		"type": "total_battles", "target": 350,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 200,
+		"reward_name": "200 Caramelos Raros 🍬", "reward_name_en": "200 Rare Candies 🍬",
+		"reward_desc": "Reserva maestra de Caramelos Raros.", "reward_desc_en": "Master stash of Rare Candies."
+	},
+
+	# CADENA H: RACHA VICTORIOSA (Gana combates totales -> Caramelos Raros)
+	{
+		"id": "battles_won_3", "category": "battles_won", "chain_id": "battles_won", "tier": 1,
+		"title": "Racha Victoriosa I", "title_en": "Victory Streak I",
+		"desc": "Gana 3 combates en cualquier modo de juego.",
+		"desc_en": "Win 3 battles in any game mode.",
+		"type": "battles_won", "target": 3,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 12,
+		"reward_name": "12 Caramelos Raros 🍬", "reward_name_en": "12 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_10", "category": "battles_won", "chain_id": "battles_won", "tier": 2,
+		"title": "Racha Victoriosa II", "title_en": "Victory Streak II",
+		"desc": "Gana 10 combates en cualquier modo de juego.",
+		"desc_en": "Win 10 battles in any game mode.",
+		"type": "battles_won", "target": 10,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 25,
+		"reward_name": "25 Caramelos Raros 🍬", "reward_name_en": "25 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_20", "category": "battles_won", "chain_id": "battles_won", "tier": 3,
+		"title": "Racha Victoriosa III", "title_en": "Victory Streak III",
+		"desc": "Gana 20 combates en cualquier modo de juego.",
+		"desc_en": "Win 20 battles in any game mode.",
+		"type": "battles_won", "target": 20,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 40,
+		"reward_name": "40 Caramelos Raros 🍬", "reward_name_en": "40 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_40", "category": "battles_won", "chain_id": "battles_won", "tier": 4,
+		"title": "Racha Victoriosa IV", "title_en": "Victory Streak IV",
+		"desc": "Gana 40 combates en cualquier modo de juego.",
+		"desc_en": "Win 40 battles in any game mode.",
+		"type": "battles_won", "target": 40,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 65,
+		"reward_name": "65 Caramelos Raros 🍬", "reward_name_en": "65 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_75", "category": "battles_won", "chain_id": "battles_won", "tier": 5,
+		"title": "Racha Victoriosa V", "title_en": "Victory Streak V",
+		"desc": "Gana 75 combates en cualquier modo de juego.",
+		"desc_en": "Win 75 battles in any game mode.",
+		"type": "battles_won", "target": 75,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 100,
+		"reward_name": "100 Caramelos Raros 🍬", "reward_name_en": "100 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_125", "category": "battles_won", "chain_id": "battles_won", "tier": 6,
+		"title": "Racha Victoriosa VI", "title_en": "Victory Streak VI",
+		"desc": "Gana 125 combates en cualquier modo de juego.",
+		"desc_en": "Win 125 battles in any game mode.",
+		"type": "battles_won", "target": 125,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 150,
+		"reward_name": "150 Caramelos Raros 🍬", "reward_name_en": "150 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por tus victorias.", "reward_desc_en": "Rare Candies for your victories."
+	},
+	{
+		"id": "battles_won_200", "category": "battles_won", "chain_id": "battles_won", "tier": 7,
+		"title": "Racha Victoriosa VII", "title_en": "Victory Streak VII",
+		"desc": "Gana 200 combates en cualquier modo de juego.",
+		"desc_en": "Win 200 battles in any game mode.",
+		"type": "battles_won", "target": 200,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 250,
+		"reward_name": "250 Caramelos Raros 🍬", "reward_name_en": "250 Rare Candies 🍬",
+		"reward_desc": "Tesoro de Caramelos Raros del Campeón.", "reward_desc_en": "Champion's Rare Candy hoard."
+	},
+
+	# CADENA I: MAESTRO ELEMENTAL (Acierta golpes Súper Eficaces x2 -> Caramelos Raros)
+	{
+		"id": "super_eff_5", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 1,
+		"title": "Maestro Elemental I", "title_en": "Elemental Master I",
+		"desc": "Acierta 5 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 5 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 5,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 10,
+		"reward_name": "10 Caramelos Raros 🍬", "reward_name_en": "10 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_15", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 2,
+		"title": "Maestro Elemental II", "title_en": "Elemental Master II",
+		"desc": "Acierta 15 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 15 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 15,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 20,
+		"reward_name": "20 Caramelos Raros 🍬", "reward_name_en": "20 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_35", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 3,
+		"title": "Maestro Elemental III", "title_en": "Elemental Master III",
+		"desc": "Acierta 35 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 35 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 35,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 35,
+		"reward_name": "35 Caramelos Raros 🍬", "reward_name_en": "35 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_75", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 4,
+		"title": "Maestro Elemental IV", "title_en": "Elemental Master IV",
+		"desc": "Acierta 75 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 75 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 75,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 60,
+		"reward_name": "60 Caramelos Raros 🍬", "reward_name_en": "60 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_150", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 5,
+		"title": "Maestro Elemental V", "title_en": "Elemental Master V",
+		"desc": "Acierta 150 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 150 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 150,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 95,
+		"reward_name": "95 Caramelos Raros 🍬", "reward_name_en": "95 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_300", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 6,
+		"title": "Maestro Elemental VI", "title_en": "Elemental Master VI",
+		"desc": "Acierta 300 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 300 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 300,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 145,
+		"reward_name": "145 Caramelos Raros 🍬", "reward_name_en": "145 Rare Candies 🍬",
+		"reward_desc": "Caramelos Raros por dominar la tabla de tipos.", "reward_desc_en": "Rare Candies for mastering type matchups."
+	},
+	{
+		"id": "super_eff_500", "category": "super_effective_hits", "chain_id": "super_effective_hits", "tier": 7,
+		"title": "Maestro Elemental VII", "title_en": "Elemental Master VII",
+		"desc": "Acierta 500 ataques Súper Eficaces (x2) en combate.",
+		"desc_en": "Land 500 Super Effective (x2) attacks in battle.",
+		"type": "super_effective_hits", "target": 500,
+		"reward_type": "rare_candies", "reward_id": "rare_candies", "reward_amount": 220,
+		"reward_name": "220 Caramelos Raros 🍬", "reward_name_en": "220 Rare Candies 🍬",
+		"reward_desc": "Dominio absoluto de los elementos.", "reward_desc_en": "Absolute mastery of the elements."
 	}
 ]
 
@@ -5555,6 +5918,16 @@ func get_achievement_progress(ach_id: String) -> Dictionary:
 		current = stats_campaign_items_used
 	elif a_type == "stadium_tournaments":
 		current = stats_stadium_tournaments_completed
+	elif a_type == "campaign_no_item_wins":
+		current = stats_campaign_no_item_wins
+	elif a_type == "online_tourney_battles":
+		current = stats_online_tourney_battles
+	elif a_type == "total_battles":
+		current = stats_battles_total
+	elif a_type == "battles_won":
+		current = stats_battles_won
+	elif a_type == "super_effective_hits":
+		current = stats_super_effective_hits
 	var completed = is_achievement_unlocked(ach_id) or (current >= target)
 	var pct = clampf(float(current) / float(max(1, target)), 0.0, 1.0)
 	return {
@@ -5588,6 +5961,9 @@ func unlock_achievement(ach_id: String) -> bool:
 	elif rew_type == "diamonds":
 		player_diamonds += rew_amount
 		diamonds_changed.emit(player_diamonds)
+	elif rew_type == "rare_candies":
+		player_rare_candies += rew_amount
+		rare_candies_changed.emit(player_rare_candies)
 		
 	save_profile()
 	return true
@@ -5611,6 +5987,16 @@ func check_all_achievements() -> Array[String]:
 			is_met = (stats_campaign_items_used >= target)
 		elif a_type == "stadium_tournaments":
 			is_met = (stats_stadium_tournaments_completed >= target)
+		elif a_type == "campaign_no_item_wins":
+			is_met = (stats_campaign_no_item_wins >= target)
+		elif a_type == "online_tourney_battles":
+			is_met = (stats_online_tourney_battles >= target)
+		elif a_type == "total_battles":
+			is_met = (stats_battles_total >= target)
+		elif a_type == "battles_won":
+			is_met = (stats_battles_won >= target)
+		elif a_type == "super_effective_hits":
+			is_met = (stats_super_effective_hits >= target)
 			
 		if is_met:
 			if unlock_achievement(ach_id):
@@ -5643,6 +6029,26 @@ func record_stadium_tournament_completed() -> void:
 		return
 	stats_stadium_tournaments_completed += 1
 	save_profile()
+	check_all_achievements()
+
+func record_campaign_no_item_win() -> void:
+	if is_tutorial_mode:
+		return
+	stats_campaign_no_item_wins += 1
+	save_profile()
+	check_all_achievements()
+
+func record_online_tourney_battle() -> void:
+	if is_tutorial_mode:
+		return
+	stats_online_tourney_battles += 1
+	save_profile()
+	check_all_achievements()
+
+func record_super_effective_hit() -> void:
+	if is_tutorial_mode:
+		return
+	stats_super_effective_hits += 1
 	check_all_achievements()
 
 func has_pending_achievement_notifications() -> bool:
@@ -11477,6 +11883,9 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_campaign_faints = 0
 	stats_campaign_items_used = 0
 	stats_stadium_tournaments_completed = 0
+	stats_campaign_no_item_wins = 0
+	stats_online_tourney_battles = 0
+	stats_super_effective_hits = 0
 	player_diamonds = 25
 	player_rare_candies = 0
 	set_active_campaign_gold(0)
@@ -11604,7 +12013,10 @@ func get_save_dict() -> Dictionary:
 			"campaign_battles": stats_campaign_battles,
 			"campaign_faints": stats_campaign_faints,
 			"campaign_items_used": stats_campaign_items_used,
-			"stadium_tournaments_completed": stats_stadium_tournaments_completed
+			"stadium_tournaments_completed": stats_stadium_tournaments_completed,
+			"campaign_no_item_wins": stats_campaign_no_item_wins,
+			"online_tourney_battles": stats_online_tourney_battles,
+			"super_effective_hits": stats_super_effective_hits
 		},
 		"economy": {
 			"diamonds": player_diamonds,
@@ -11807,6 +12219,9 @@ func apply_save_dict(data: Dictionary) -> bool:
 	stats_campaign_faints = maxi(stats_campaign_faints, int(st.get("campaign_faints", 0)))
 	stats_campaign_items_used = maxi(stats_campaign_items_used, int(st.get("campaign_items_used", 0)))
 	stats_stadium_tournaments_completed = maxi(stats_stadium_tournaments_completed, int(st.get("stadium_tournaments_completed", stats_tournaments_won)))
+	stats_campaign_no_item_wins = maxi(stats_campaign_no_item_wins, int(st.get("campaign_no_item_wins", 0)))
+	stats_online_tourney_battles = maxi(stats_online_tourney_battles, int(st.get("online_tourney_battles", 0)))
+	stats_super_effective_hits = maxi(stats_super_effective_hits, int(st.get("super_effective_hits", 0)))
 	
 	# Cargar economía directa de la partida (sin sobreescribir ni resetear si el jugador tiene 0)
 	var econ = data.get("economy", {})
@@ -12264,6 +12679,9 @@ func erase_profile() -> void:
 	stats_campaign_faints = 0
 	stats_campaign_items_used = 0
 	stats_stadium_tournaments_completed = 0
+	stats_campaign_no_item_wins = 0
+	stats_online_tourney_battles = 0
+	stats_super_effective_hits = 0
 	player_diamonds = 0
 	player_rare_candies = 0
 	player_mints = 0
