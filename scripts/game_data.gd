@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.5"
+const GAME_VERSION: String = "v0.8.6"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -9719,6 +9719,8 @@ func is_psychic_duel_completed() -> bool:
 
 func complete_psychic_duel() -> void:
 	psychic_duel_completed = true
+	psychic_duel_current_round = 4
+	psychic_duel_player_team_state.clear()
 	if not psychic_duel_first_clear_claimed:
 		psychic_duel_first_clear_claimed = true
 		has_unlocked_twisted_spoon = true
@@ -9825,6 +9827,8 @@ func is_celestial_flight_completed() -> bool:
 
 func complete_celestial_flight() -> void:
 	celestial_flight_completed = true
+	celestial_flight_current_round = 4
+	celestial_flight_player_team_state.clear()
 	if not celestial_flight_first_clear_claimed:
 		celestial_flight_first_clear_claimed = true
 		has_unlocked_quick_claw = true
@@ -9913,6 +9917,8 @@ func is_primal_call_completed() -> bool:
 
 func complete_primal_call() -> void:
 	primal_call_completed = true
+	primal_call_current_round = 5
+	primal_call_player_team_state.clear()
 	if not primal_call_first_clear_claimed:
 		primal_call_first_clear_claimed = true
 		has_unlocked_wise_glasses = true

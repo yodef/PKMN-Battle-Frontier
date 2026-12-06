@@ -1322,7 +1322,7 @@ func _ready() -> void:
 				if p.get("current_hp", 0) > 0:
 					any_alive = true
 					break
-			if GameData.psychic_duel_completed or not any_alive or active_state.is_empty():
+			if GameData.psychic_duel_current_round > 3 or not any_alive or active_state.is_empty():
 				GameData.is_campaign_mode = false
 				GameData.campaign_submode = "ADVENTURE"
 				update_adventure_episodes_ui()
@@ -1337,7 +1337,7 @@ func _ready() -> void:
 				if p.get("current_hp", 0) > 0:
 					any_alive = true
 					break
-			if GameData.celestial_flight_completed or not any_alive or active_state.is_empty():
+			if GameData.celestial_flight_current_round > 3 or not any_alive or active_state.is_empty():
 				GameData.is_campaign_mode = false
 				GameData.campaign_submode = "ADVENTURE"
 				_open_johto_episodes_modal()
@@ -1351,7 +1351,7 @@ func _ready() -> void:
 				if p.get("current_hp", 0) > 0:
 					any_alive = true
 					break
-			if GameData.primal_call_completed or not any_alive or active_state.is_empty():
+			if GameData.primal_call_current_round > 4 or not any_alive or active_state.is_empty():
 				GameData.is_campaign_mode = false
 				GameData.campaign_submode = "ADVENTURE"
 				_open_hoenn_episodes_modal()
@@ -3412,7 +3412,7 @@ func _setup_johto_episodes_modal() -> void:
 	lake_vbox.add_child(lake_title)
 	
 	var lake_desc = Label.new()
-	lake_desc.text = "¡Un Gyarados Rojo colosal ha despertado enfurecido! Desafía al poderoso jefe (600 HP) con tus mejores Pokémon (¡incluyendo Legendarios y Evoluciones!)."
+	lake_desc.text = "¡Un Gyarados Rojo colosal ha despertado enfurecido! Desafía al poderoso jefe (260 HP) con tus mejores Pokémon (¡incluyendo Legendarios y Evoluciones!)."
 	lake_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lake_desc.add_theme_font_size_override("font_size", 11)
 	lake_desc.add_theme_color_override("font_color", Color(0.85, 0.8, 0.85))
@@ -3627,7 +3627,7 @@ func _refresh_johto_episodes_ui() -> void:
 			_apply_retro_button_style(l_btn, Color(0.25, 0.35, 0.30), Color(0.35, 0.45, 0.40), false)
 		else:
 			l_panel.modulate = Color(1, 1, 1, 1)
-			l_status.text = "⚡ Boss 600 HP • 💎 50 + Carta"
+			l_status.text = "⚡ Boss 260 HP • 💎 50 + Carta"
 			l_status.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 			l_btn.text = "🌊 Desafiar Boss ➜" if is_sp else "🌊 Challenge Boss ➜"
 			l_btn.disabled = false
@@ -6227,7 +6227,7 @@ func update_campaign_ui() -> void:
 		var round_names = {
 			1: "Ronda 1/3: Iniciales Clonados (Charizard, Blastoise, Venusaur)",
 			2: "Ronda 2/3: Mew Místico (Mew)",
-			3: "Ronda 3/3: Mewtwo Enfurecido (HP 65 - Escalada Furiosa)"
+			3: "Ronda 3/3: Mewtwo Enfurecido (280 HP - Escalada Furiosa)"
 		}
 		campaign_match_lbl.text = "🔮 " + round_names.get(cur_rnd, "Ronda %d/3" % cur_rnd)
 		match cur_rnd:

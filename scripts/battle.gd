@@ -1616,7 +1616,7 @@ func start_new_game() -> void:
 			var red_gya = GameData.create_pokemon_instance(GameData.RED_GYARADOS_BOSS_ID)
 			enemy_team = [red_gya] if red_gya else []
 			enemy_super_potions = 0
-			battle_title_lbl.text = "🌊 EVENT BOSS: GYARADOS ROJO ENFURECIDO (600 HP)"
+			battle_title_lbl.text = "🌊 EVENT BOSS: GYARADOS ROJO ENFURECIDO (260 HP)"
 		else:
 			var team_state = GameData.get_active_campaign_team_state()
 			if GameData.campaign_submode in ["TOURNAMENT", "ADVENTURE"] and not team_state.is_empty():
@@ -1732,7 +1732,7 @@ func start_new_game() -> void:
 					2:
 						battle_title_lbl.text = "🔮 DUELO PSÍQUICO: RONDA 2/3 (vs Mew Místico)"
 					3:
-						battle_title_lbl.text = "🔮 DUELO PSÍQUICO: BOSS FINAL (vs Mewtwo Enfurecido - 65 HP)"
+						battle_title_lbl.text = "🔮 DUELO PSÍQUICO: BOSS FINAL (vs Mewtwo Enfurecido - 280 HP)"
 					_:
 						battle_title_lbl.text = "🔮 DUELO PSÍQUICO"
 			elif GameData.campaign_submode == "CELESTIAL_FLIGHT":
@@ -5545,6 +5545,10 @@ func _resolve_battle_victory() -> void:
 					]
 				)
 		elif GameData.campaign_submode == "LAKE_OF_RAGE":
+			if combat_earned_gold > 0:
+				GameData.add_active_campaign_gold(combat_earned_gold)
+			if combat_earned_diamonds > 0:
+				GameData.player_diamonds += combat_earned_diamonds
 			GameData.complete_lake_of_rage()
 			var lake_diamonds = GameData.LAKE_OF_RAGE_REWARD_DIAMONDS
 			GameData.player_diamonds += lake_diamonds
@@ -5554,6 +5558,10 @@ func _resolve_battle_victory() -> void:
 				"¡Has derrotado al colosal Gyarados Rojo Enfurecido en una batalla legendaria!\n\n👑 RECOMPENSA EXCLUSIVA: ¡Carta de Gyarados Rojo (Legendary ⭐) añadida a tu colección!\n💎 +%d Diamantes de bonificación.\n\nEl evento ha quedado completado permanentemente." % lake_diamonds
 			)
 		elif GameData.campaign_submode == "PSYCHIC_DUEL":
+			if combat_earned_gold > 0:
+				GameData.add_active_campaign_gold(combat_earned_gold)
+			if combat_earned_diamonds > 0:
+				GameData.player_diamonds += combat_earned_diamonds
 			var cur_round = GameData.psychic_duel_current_round
 			if cur_round >= 3:
 				var was_first_clear = not GameData.psychic_duel_first_clear_claimed
@@ -5583,24 +5591,32 @@ func _resolve_battle_victory() -> void:
 						"texture_path": p.texture_path,
 						"current_hp": max(0, p.current_hp),
 						"max_hp": p.max_hp,
-						"current_exp": int(p.get("current_exp", 0)),
+						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.get("burn_turns", 0)),
-						"is_poisoned": bool(p.get("is_poisoned", false)),
+						"burn_turns": int(p.burn_turns),
+						"is_poisoned": bool(p.is_poisoned),
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
 				GameData.psychic_duel_current_round += 1
 				GameData.save_profile()
-				var next_enemy_desc = "Mew Místico" if cur_round == 1 else "Mewtwo Enfurecido (Boss 65 HP)"
+				var next_enemy_desc = "Mew Místico" if cur_round == 1 else "Mewtwo Enfurecido (Boss 280 HP)"
+				var pd_loot = ("\n💰 Botín de combate: +%d G" % combat_earned_gold) if combat_earned_gold > 0 else ""
+				if combat_earned_diamonds > 0:
+					pd_loot += " & 💎 +%d" % combat_earned_diamonds
 				show_game_over(
 					"🔮 ¡RONDA %d SUPERADA!" % cur_round,
-					"¡Has vencido en la Ronda %d del Duelo Psíquico!\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
+					"¡Has vencido en la Ronda %d del Duelo Psíquico!%s\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
 						cur_round,
+						pd_loot,
 						next_enemy_desc
 					]
 				)
 		elif GameData.campaign_submode == "CELESTIAL_FLIGHT":
+			if combat_earned_gold > 0:
+				GameData.add_active_campaign_gold(combat_earned_gold)
+			if combat_earned_diamonds > 0:
+				GameData.player_diamonds += combat_earned_diamonds
 			var cur_round = GameData.celestial_flight_current_round
 			if cur_round >= 3:
 				var was_first_clear = not GameData.celestial_flight_first_clear_claimed
@@ -5630,24 +5646,32 @@ func _resolve_battle_victory() -> void:
 						"texture_path": p.texture_path,
 						"current_hp": max(0, p.current_hp),
 						"max_hp": p.max_hp,
-						"current_exp": int(p.get("current_exp", 0)),
+						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.get("burn_turns", 0)),
-						"is_poisoned": bool(p.get("is_poisoned", false)),
+						"burn_turns": int(p.burn_turns),
+						"is_poisoned": bool(p.is_poisoned),
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
 				GameData.celestial_flight_current_round += 1
 				GameData.save_profile()
 				var next_enemy_desc = "Trío de Aves Legendarias (Articuno, Zapdos y Moltres)" if cur_round == 1 else "Señores Celestiales: Lugia & Ho-Oh (Bosses)"
+				var cf_loot = ("\n💰 Botín de combate: +%d G" % combat_earned_gold) if combat_earned_gold > 0 else ""
+				if combat_earned_diamonds > 0:
+					cf_loot += " & 💎 +%d" % combat_earned_diamonds
 				show_game_over(
 					"🪽 ¡RONDA %d SUPERADA!" % cur_round,
-					"¡Has vencido en la Ronda %d de El Vuelo Celestial!\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
+					"¡Has vencido en la Ronda %d de El Vuelo Celestial!%s\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
 						cur_round,
+						cf_loot,
 						next_enemy_desc
 					]
 				)
 		elif GameData.campaign_submode == "PRIMAL_CALL":
+			if combat_earned_gold > 0:
+				GameData.add_active_campaign_gold(combat_earned_gold)
+			if combat_earned_diamonds > 0:
+				GameData.player_diamonds += combat_earned_diamonds
 			var cur_round = GameData.primal_call_current_round
 			if cur_round >= 4:
 				var was_first_clear = not GameData.primal_call_first_clear_claimed
@@ -5677,20 +5701,24 @@ func _resolve_battle_victory() -> void:
 						"texture_path": p.texture_path,
 						"current_hp": max(0, p.current_hp),
 						"max_hp": p.max_hp,
-						"current_exp": int(p.get("current_exp", 0)),
+						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.get("burn_turns", 0)),
-						"is_poisoned": bool(p.get("is_poisoned", false)),
+						"burn_turns": int(p.burn_turns),
+						"is_poisoned": bool(p.is_poisoned),
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
 				GameData.primal_call_current_round += 1
 				GameData.save_profile()
 				var next_enemy_desc = "Team Aqua" if cur_round == 1 else ("Dúo Primigenio: Kyogre & Groudon" if cur_round == 2 else "Señores del Cosmos: Rayquaza & Deoxys (Boss Final)")
+				var pc_loot = ("\n💰 Botín de combate: +%d G" % combat_earned_gold) if combat_earned_gold > 0 else ""
+				if combat_earned_diamonds > 0:
+					pc_loot += " & 💎 +%d" % combat_earned_diamonds
 				show_game_over(
 					"🌋 ¡RONDA %d SUPERADA!" % cur_round,
-					"¡Has vencido en la Ronda %d de El Llamado Primigenio!\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
+					"¡Has vencido en la Ronda %d de El Llamado Primigenio!%s\n\nTu equipo mantiene su vitalidad para el siguiente combate.\nPuedes usar objetos curativos en el campamento o continuar al combate contra: %s." % [
 						cur_round,
+						pc_loot,
 						next_enemy_desc
 					]
 				)
@@ -8697,10 +8725,37 @@ func show_game_over(title: String, subtitle: String) -> void:
 	if is_enemy_fainting or is_player_fainting:
 		var t = get_tree().create_timer(0.65)
 		t.timeout.connect(func():
-			_show_game_over_internal(title, subtitle)
+			if is_instance_valid(self):
+				_show_game_over_internal(title, subtitle)
 		)
 		return
 	_show_game_over_internal(title, subtitle)
+
+func _is_game_over_title_victory(title: String) -> bool:
+	var title_upper = title.to_upper()
+	var is_defeat = (
+		"DEFEAT" in title_upper or
+		"DERROTA" in title_upper or
+		"ELIMINAT" in title_upper or
+		"💀" in title
+	)
+	if is_defeat:
+		return false
+	var title_is_victory = (
+		"VICTOR" in title_upper or
+		"WIN" in title_upper or
+		"CHAMPION" in title_upper or
+		"CAMPEÓN" in title_upper or
+		"CAMPEON" in title_upper or
+		"CONQUERED" in title_upper or
+		"CONQUISTAD" in title_upper or
+		"COMPLETE" in title_upper or
+		"COMPLETAD" in title_upper or
+		"SUPERAD" in title_upper or
+		"PACIFICAD" in title_upper or
+		"🏆" in title or "🎉" in title or "🌟" in title or "👑" in title
+	)
+	return is_victory or title_is_victory
 
 func _show_game_over_internal(title: String, subtitle: String) -> void:
 	set_controls_enabled(false)
@@ -8722,17 +8777,9 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 	game_over_subtitle.text = subtitle
 	game_over_panel.visible = true
 	
-	_apply_game_over_banner_styling(title)
-	
 	var title_upper = title.to_upper()
-	is_victory = (
-		"VICTOR" in title_upper or 
-		"WIN" in title_upper or 
-		"CHAMPION" in title_upper or 
-		"CONQUERED" in title_upper or 
-		"COMPLETE" in title_upper or
-		"🏆" in title or "🎉" in title or "🌟" in title
-	)
+	is_victory = _is_game_over_title_victory(title)
+	_apply_game_over_banner_styling(title)
 	
 	if GameData.is_tutorial_mode or GameData.just_completed_tutorial_combat1 or GameData.just_completed_tutorial:
 		btn_restart.visible = (is_battle_over and not is_victory and (not GameData.tutorial_completed or GameData.tutorial_combat_phase == 1))
@@ -8818,14 +8865,7 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 
 func _apply_game_over_banner_styling(title: String) -> void:
 	var title_upper = title.to_upper()
-	is_victory = (
-		"VICTOR" in title_upper or 
-		"WIN" in title_upper or 
-		"CHAMPION" in title_upper or 
-		"CONQUERED" in title_upper or 
-		"COMPLETE" in title_upper or
-		"🏆" in title or "🎉" in title or "🌟" in title
-	)
+	is_victory = _is_game_over_title_victory(title)
 	var is_defeat = (
 		"DEFEAT" in title_upper or 
 		"DERROTA" in title_upper or 
