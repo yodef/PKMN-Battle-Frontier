@@ -1774,7 +1774,12 @@ func start_new_game() -> void:
 				enemy_super_potions = 0
 				rival_ids = GameData.get_campaign_rival_team(GameData.campaign_match_number)
 				var match_info = GameData.get_tournament_match_info(GameData.campaign_match_number)
-				battle_title_lbl.text = "🏆 %s - Battle %d / %d" % [match_info["phase_name"], GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
+				var raw_p_name = str(match_info.get("phase_name", "Tournament"))
+				var phase_lbl = raw_p_name
+				if GameData.is_spanish():
+					var p_map = {"Classification": "Clasificación", "Elimination": "Eliminatoria", "Grand Finale": "Gran Final"}
+					phase_lbl = p_map.get(raw_p_name, raw_p_name)
+				battle_title_lbl.text = ("🏆 %s - Combate %d / %d" if GameData.is_spanish() else "🏆 %s - Battle %d / %d") % [phase_lbl, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
 				GameData.enemy_team_ids = rival_ids.duplicate()
 				
 			enemy_team = []
@@ -1916,7 +1921,12 @@ func start_new_game() -> void:
 				mode_str = "ADVENTURE EP. %d: %s (%d/%d)" % [GameData.adventure_current_episode, trainer_name.to_upper(), GameData.adventure_current_stage, total_stages]
 		else:
 			var match_info_start = GameData.get_tournament_match_info(GameData.campaign_match_number)
-			mode_str = "%s (Battle %d/%d)" % [match_info_start.get("phase_name", "Tournament").to_upper(), GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
+			var raw_ps = str(match_info_start.get("phase_name", "Tournament"))
+			var ps_disp = raw_ps.to_upper()
+			if GameData.is_spanish():
+				var ps_map = {"Classification": "CLASIFICACIÓN", "Elimination": "ELIMINATORIA", "Grand Finale": "GRAN FINAL"}
+				ps_disp = ps_map.get(raw_ps, raw_ps.to_upper())
+			mode_str = ("%s (Combate %d/%d)" if GameData.is_spanish() else "%s (Battle %d/%d)") % [ps_disp, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
 	_update_combat_log_headers()
 	var p_tname = get_player_trainer_name()
 	var e_tname = get_enemy_trainer_name()
@@ -3109,27 +3119,71 @@ func _finish_round() -> void:
 	var timer = get_tree().create_timer(1.2)
 	timer.timeout.connect(start_new_round)
 
-func _is_status_move_redundant(move_data, target) -> bool:
+func _is_status_move_redundant(move_data, target, attacker = null) -> bool:
 	if not move_data or not target:
 		return false
-	if move_data.effect_type == "SLEEP":
+	var eff = move_data.effect_type
+	# Nunca repetir exactamente el mismo movimiento de 0 DMG dos turnos seguidos (evita loops infinitos)
+	if attacker and move_data.base_damage == 0 and attacker.last_move_used == move_data.name:
+		return true
+	if eff == "SLEEP":
 		return (target.is_asleep_turns > 0 or target.immune_sleep_rounds > 0)
-	if move_data.effect_type == "PARALYZE":
+	if eff == "PARALYZE":
 		return (target.is_paralyzed or target.paralyze_turns > 0 or target.immune_paralyze_rounds > 0)
-	if move_data.effect_type == "BURN" or move_data.boost_applies_burn:
+	if eff == "BURN" or move_data.boost_applies_burn:
 		return (target.burn_turns > 0)
-	if move_data.effect_type == "POISON" or move_data.causes_poison:
+	if eff == "POISON" or move_data.causes_poison:
 		return target.is_poisoned
-	if move_data.effect_type == "CONFUSION":
+	if eff == "CONFUSION":
 		return (target.is_confused or target.confused_turns > 0)
-	if move_data.effect_type == "FREEZE":
+	if eff == "FREEZE":
 		return (target.is_frozen or target.frozen_turns > 0)
-	if move_data.effect_type == "CONSTRICT":
+	if eff == "CONSTRICT":
 		return (target.constricted_turns > 0)
-	if move_data.effect_type == "SEEDED":
+	if eff == "SEEDED":
 		return (target.is_seeded_turns > 0)
-	if move_data.effect_type == "ENVENOM":
+	if eff == "ENVENOM":
 		return (target.toxic_envenomed or not target.is_poisoned)
+	if eff in ["RELAXED", "DMG_BOOST", "GROWING"]:
+		return (attacker != null and attacker.damage_buff > 0 and attacker.damage_buff_turns > 0)
+	if eff in ["SHIELD", "BLOCK", "VEIL", "COVER"]:
+		return (attacker != null and (attacker.shield_reduction > 0 and attacker.shield_turns > 0))
+	if eff == "RAISE_DEF":
+		return (attacker != null and (attacker.temp_defense_mod >= 10 or (attacker.shield_reduction > 0 and attacker.shield_turns > 0)))
+	if eff == "LOWER_DEF":
+		return (target.temp_defense_mod <= -12)
+	if eff == "WEAKEN":
+		return (target.foe_damage_debuff > 0 and target.foe_damage_debuff_turns > 0)
+	if eff == "EVASIVE":
+		return (attacker != null and (attacker.is_evasive or attacker.temp_evasion_mod >= 20))
+	if eff == "RUSH":
+		return (attacker != null and attacker.temp_speed_mod >= 8)
+	if eff == "TRICK_ROOM":
+		return (trick_room_turns > 0)
+	if eff == "MEMORY_FADE":
+		return (attacker != null and attacker.amnesia_active)
+	if eff == "LOCK":
+		return (target.lock_foe_move != "")
+	if eff in ["HEAL", "REST_HEAL"]:
+		return (attacker != null and attacker.current_hp >= int(round(float(attacker.max_hp) * 0.80)))
+	if eff == "WEATHER":
+		var m_low = move_data.name.to_lower()
+		if "sand" in m_low and sandstorm_turns > 0:
+			return true
+		if "grass" in m_low and grassy_terrain_turns > 0:
+			return true
+		if "hail" in m_low and hail_turns > 0:
+			return true
+	if eff in ["CHEERS", "SUPPORT_BOOST", "REVENGE"] and move_data.base_damage == 0:
+		if eff in ["CHEERS", "SUPPORT_BOOST"]:
+			var has_bench_ally = false
+			for b_i in get_benched_enemy_indices():
+				if b_i < enemy_team.size() and enemy_team[b_i].current_hp > 0:
+					has_bench_ally = true
+					break
+			if not has_bench_ally:
+				return true
+		return (attacker != null and attacker.damage_buff > 0 and attacker.damage_buff_turns > 0)
 	return false
 
 func is_pokemon_at_elemental_disadvantage(defender, attacker) -> bool:
@@ -3271,50 +3325,88 @@ func execute_enemy_ai() -> void:
 		)
 		return
 
-	# Cambio táctico por desventaja elemental:
-	if not GameData.is_pvp_mode and not GameData.is_online_pvp and e.is_constricted_dmg == 0 and last_enemy_switch_round != round_number:
-		if is_pokemon_at_elemental_disadvantage(e, p):
-			# Verificar si 'e' puede derrotar a 'p' en este turno antes de decidir cambiar
-			var can_ko_now = false
-			for m in e.moves:
-				if m and e.current_energy >= m.min_energy_req:
-					var est_dmg = m.base_damage
-					if GameData.types_match(p.weakness, m.type):
-						est_dmg = int(round(float(est_dmg) * WEAKNESS_MULTIPLIER))
-					if p.current_hp <= est_dmg:
-						can_ko_now = true
-						break
-			
-			if not can_ko_now:
-				var benched = get_benched_enemy_indices()
-				var safe_candidates: Array[int] = []
-				for b_idx in benched:
-					if b_idx < enemy_team.size():
-						var bp = enemy_team[b_idx]
-						if bp.current_hp > 0 and not is_pokemon_weak_to(bp, p):
-							safe_candidates.append(b_idx)
-				
-				if not safe_candidates.is_empty():
-					var best_idx = safe_candidates[0]
-					var best_score = -99
-					for c_idx in safe_candidates:
-						var bp = enemy_team[c_idx]
-						var score = 0
-						for m in bp.moves:
-							if m and GameData.types_match(p.weakness, m.type):
-								score += 5
-								break
-						for pm in p.moves:
-							if pm and GameData.is_attack_resisted(bp.type, bp.resistant, pm.type):
-								score += 2
-								break
-						score += int(bp.current_hp / 10)
-						if score > best_score:
-							best_score = score
-							best_idx = c_idx
-					
-					enemy_do_switch(best_idx)
-					return
+	# Evaluar daño potencial actual de 'e' contra 'p' (para decidir cambio táctico y mejor jugada)
+	var active_max_potential_dmg: int = 0
+	var active_can_ko_now: bool = false
+	for m in e.moves:
+		if not m or m.base_damage <= 0:
+			continue
+		var m_eff_cost = get_effective_move_cost(m, e, p)
+		var m_pot_dmg = calculate_predicted_damage(e, p, m, m_eff_cost, false)
+		if m_pot_dmg > active_max_potential_dmg:
+			active_max_potential_dmg = m_pot_dmg
+		if e.current_energy >= m.min_energy_req:
+			var m_spend = min(e.current_energy, m_eff_cost)
+			var m_now_dmg = calculate_predicted_damage(e, p, m, m_spend, false)
+			if m_now_dmg >= p.current_hp:
+				active_can_ko_now = true
+
+	# Cambio táctico por desventaja elemental O cuando el activo no puede hacer daño significativo (ej. bloqueado/absorbido/resistido)
+	var can_tactical_switch = (
+		not GameData.is_pvp_mode
+		and not GameData.is_online_pvp
+		and e.is_constricted_dmg == 0
+		and (last_enemy_switch_round < 0 or (round_number - last_enemy_switch_round) >= 2)
+		and not active_can_ko_now
+	)
+	if can_tactical_switch:
+		var is_disadvantaged = is_pokemon_at_elemental_disadvantage(e, p)
+		var is_blocked_or_ineffective = (active_max_potential_dmg <= 0)
+		var all_dmg_resisted = true
+		var has_any_dmg_move = false
+		for m in e.moves:
+			if m and m.base_damage > 0:
+				has_any_dmg_move = true
+				var res_m = GameData.is_attack_resisted(p.type, p.resistant, m.type) or (p.has_passive and p.passive_name == "Levitate" and m.type == "GROUND")
+				if not res_m:
+					all_dmg_resisted = false
+					break
+		if not has_any_dmg_move:
+			all_dmg_resisted = false
+
+		if is_disadvantaged or is_blocked_or_ineffective or all_dmg_resisted:
+			var benched = get_benched_enemy_indices()
+			var best_idx = -1
+			var best_score = -999
+			for b_idx in benched:
+				if b_idx < enemy_team.size():
+					var bp = enemy_team[b_idx]
+					if bp.current_hp <= 0:
+						continue
+					var bp_weak = is_pokemon_weak_to(bp, p)
+					if is_disadvantaged and bp_weak and not is_blocked_or_ineffective:
+						continue
+					var bp_best_dmg = 0
+					for bm in bp.moves:
+						if bm and bm.base_damage > 0:
+							var bm_cost = get_effective_move_cost(bm, bp, p)
+							var bm_dmg = calculate_predicted_damage(bp, p, bm, bm_cost, false)
+							if bm_dmg > bp_best_dmg:
+								bp_best_dmg = bm_dmg
+					# Si solo estamos resistidos (no bloqueados ni en debilidad), cambiar solo si el de banca ofrece una mejora real de daño y seguridad
+					if not is_disadvantaged and not is_blocked_or_ineffective:
+						if bp_weak or bp_best_dmg < max(18, int(round(float(active_max_potential_dmg) * 1.5))):
+							continue
+					if is_blocked_or_ineffective and bp_best_dmg <= 0:
+						continue
+					var score = bp_best_dmg
+					if not bp_weak:
+						score += 20
+					for bm in bp.moves:
+						if bm and bm.base_damage > 0 and GameData.types_match(p.weakness, bm.type):
+							score += 18
+							break
+					for pm in p.moves:
+						if pm and pm.base_damage > 0 and GameData.is_attack_resisted(bp.type, bp.resistant, pm.type):
+							score += 10
+							break
+					score += int(bp.current_hp / 8)
+					if score > best_score:
+						best_score = score
+						best_idx = b_idx
+			if best_idx != -1:
+				enemy_do_switch(best_idx)
+				return
 	
 	# Verificación de estados alterados (Sleep, Paralysis, Freeze, Confusion) al intentar actuar
 	if not _check_action_impeding_status(e, false):
@@ -3329,75 +3421,118 @@ func execute_enemy_ai() -> void:
 	var move1 = e.moves[0]
 	var move2 = e.moves[1]
 	
-	# Detectar si alguno de los movimientos es puramente de estado (0 DMG) y redundante contra el rival
-	var m2_redundant = (move2.base_damage == 0 and _is_status_move_redundant(move2, p))
-	var m1_redundant = (move1.base_damage == 0 and _is_status_move_redundant(move1, p))
-	
-	# 1. Pichu Thunder Shock
-	if move2.is_pichu_shock and e.current_energy >= move2.cost:
-		perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	# 2. Bite con Flinch (Rattata)
-	elif move2.effect_type == "FLINCH" and e.current_energy >= move2.cost and not p.was_flinched_last_round and not p.is_flinched:
-		perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	# 3. Ember con Burn (Charmander)
-	elif (move2.effect_type == "BURN" or move2.name == "Ember") and e.current_energy >= move2.cost and p.burn_turns == 0:
-		perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	# 4. Poison Sting con veneno si es más veloz (Weedle)
-	elif move2.causes_poison and not p.is_poisoned and get_pokemon_effective_speed(e, p) > get_pokemon_effective_speed(p, e) and e.current_energy >= move2.cost:
-		perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	# 5. Ataque múltiple Fury Attack (Spearow)
-	elif move2.effect_type == "MULTI_ATTACK" and e.current_energy >= 1:
-		var spent = min(e.current_energy, move2.cost)
-		perform_attack(e, p, move2, false, spent, enemy_card_img, player_card_img)
-	# 6. Bono de daño por tipo (Gust / Peck)
-	elif move2.effect_type == "BOOST_DMG_TYPE" and e.current_energy >= move2.cost:
-		var bonus = false
-		if move2.name == "Gust" and (p.type == "GRASS" or p.type == "FIGHTING"):
-			bonus = true
-		elif move2.name == "Peck" and (p.type == "GRASS" or p.type == "NORMAL"):
-			bonus = true
-		if bonus or randf() < 0.7 or energy_pct > 0.30:
-			perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-		elif e.current_energy >= move1.min_energy_req and not m1_redundant:
-			perform_attack(e, p, move1, false, move1.cost, enemy_card_img, player_card_img)
-		elif energy_pct <= 0.30:
-			enemy_do_recover()
-			return
+	# Costos efectivos (considera Pressure) y daño predicho real con la energía disponible
+	var eff_c1 = get_effective_move_cost(move1, e, p)
+	var eff_c2 = get_effective_move_cost(move2, e, p)
+	var spend1 = min(e.current_energy, eff_c1)
+	var spend2 = min(e.current_energy, eff_c2)
+	var can_m1 = (e.current_energy >= move1.min_energy_req)
+	var can_m2 = (e.current_energy >= move2.min_energy_req)
+	var full_m1 = (e.current_energy >= eff_c1)
+	var full_m2 = (e.current_energy >= eff_c2)
+	var pred1 = calculate_predicted_damage(e, p, move1, spend1, false) if (can_m1 and move1.base_damage > 0) else 0
+	var pred2 = calculate_predicted_damage(e, p, move2, spend2, false) if (can_m2 and move2.base_damage > 0) else 0
+
+	# Bloqueo por inmunidad/absorción (ej. Water Absorb, Volt Absorb, Flash Fire, Wonder Guard)
+	var m1_blocked = (move1.base_damage > 0 and can_m1 and pred1 <= 0)
+	var m2_blocked = (move2.base_damage > 0 and can_m2 and pred2 <= 0)
+
+	# Redundancia de movimientos de 0 DMG (estados, buffs como Calm Mind, escudos, curación innecesaria o repetición)
+	var m1_redundant = (move1.base_damage == 0 and _is_status_move_redundant(move1, p, e))
+	var m2_redundant = (move2.base_damage == 0 and _is_status_move_redundant(move2, p, e))
+
+	var m1_usable = can_m1 and not m1_redundant and not m1_blocked
+	var m2_usable = can_m2 and not m2_redundant and not m2_blocked
+
+	var chosen_move = null
+	var chosen_spend: int = 0
+
+	# Prioridad 1: KO inmediato disponible
+	if m2_usable and pred2 >= p.current_hp and pred2 > 0:
+		chosen_move = move2
+		chosen_spend = spend2
+	elif m1_usable and pred1 >= p.current_hp and pred1 > 0:
+		chosen_move = move1
+		chosen_spend = spend1
+	# Prioridad 2: Curación urgente (HP < 55%) si tiene un movimiento de curación usable
+	elif m2_usable and full_m2 and move2.effect_type in ["HEAL", "REST_HEAL"] and e.current_hp < int(float(e.max_hp) * 0.55):
+		chosen_move = move2
+		chosen_spend = eff_c2
+	elif m1_usable and full_m1 and move1.effect_type in ["HEAL", "REST_HEAL"] and e.current_hp < int(float(e.max_hp) * 0.55):
+		chosen_move = move1
+		chosen_spend = eff_c1
+	# Prioridad 3: Movimientos tácticos de estado/buff (0 DMG) solo si NO son redundantes y realmente aportan valor
+	elif m2_usable and full_m2 and move2.base_damage == 0 and (not m1_usable or (e.current_energy >= eff_c2 + move1.min_energy_req or randf() < 0.55)):
+		chosen_move = move2
+		chosen_spend = eff_c2
+	elif m1_usable and full_m1 and move1.base_damage == 0 and (not m2_usable or (e.current_energy >= eff_c1 + move2.min_energy_req or randf() < 0.50)):
+		chosen_move = move1
+		chosen_spend = eff_c1
+	# Prioridad 4: Comparar ambos ataques dañinos para elegir la jugada óptima (evita spamear moves resistidos o débiles)
+	elif m1_usable and m2_usable and move1.base_damage > 0 and move2.base_damage > 0:
+		var score1: float = float(pred1)
+		var score2: float = float(pred2)
+		if move1.effect_type == "FLINCH" and full_m1 and not p.was_flinched_last_round and not p.is_flinched:
+			score1 += 12.0
+		if move2.effect_type == "FLINCH" and full_m2 and not p.was_flinched_last_round and not p.is_flinched:
+			score2 += 12.0
+		if (move1.effect_type == "BURN" or move1.name == "Ember") and full_m1 and p.burn_turns == 0:
+			score1 += 10.0
+		if (move2.effect_type == "BURN" or move2.name == "Ember") and full_m2 and p.burn_turns == 0:
+			score2 += 10.0
+		if move2.causes_poison and full_m2 and not p.is_poisoned and get_pokemon_effective_speed(e, p) > get_pokemon_effective_speed(p, e):
+			score2 += 10.0
+		if not full_m2 and eff_c2 > 1:
+			score2 *= 0.85
+		if score2 >= score1:
+			chosen_move = move2
+			chosen_spend = spend2
 		else:
-			perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	# 7. Comportamiento general
-	elif not m2_redundant and e.current_energy >= move2.cost:
-		var rng = randf()
-		if (rng < 0.70 or m1_redundant or energy_pct > 0.30):
-			perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-		elif rng < 0.90 and e.current_energy >= move1.min_energy_req and not m1_redundant:
-			perform_attack(e, p, move1, false, move1.cost, enemy_card_img, player_card_img)
-		elif m1_redundant:
-			perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-		elif energy_pct <= 0.30:
-			enemy_do_recover()
-			return
-		else:
-			perform_attack(e, p, move2, false, move2.cost, enemy_card_img, player_card_img)
-	elif not m2_redundant and e.current_energy >= move2.min_energy_req and move2.cost > 1 and (randf() < 0.4 or m1_redundant or energy_pct > 0.30):
-		var spent = min(e.current_energy, move2.cost)
-		perform_attack(e, p, move2, false, spent, enemy_card_img, player_card_img)
-	elif not m1_redundant and e.current_energy >= move1.min_energy_req:
-		perform_attack(e, p, move1, false, move1.cost, enemy_card_img, player_card_img)
-	elif not m2_redundant and e.current_energy >= move2.min_energy_req:
-		var spent = min(e.current_energy, move2.cost)
-		perform_attack(e, p, move2, false, spent, enemy_card_img, player_card_img)
+			chosen_move = move1
+			chosen_spend = spend1
+	elif m2_usable and move2.base_damage > 0:
+		if full_m2 or energy_pct > 0.30 or not can_m1:
+			chosen_move = move2
+			chosen_spend = spend2
+	elif m1_usable and move1.base_damage > 0:
+		chosen_move = move1
+		chosen_spend = spend1
 	elif energy_pct <= 0.30:
 		enemy_do_recover()
 		return
-	elif e.current_energy >= move1.min_energy_req:
-		perform_attack(e, p, move1, false, move1.cost, enemy_card_img, player_card_img)
-	elif e.current_energy >= move2.min_energy_req:
-		var spent = min(e.current_energy, move2.cost)
-		perform_attack(e, p, move2, false, spent, enemy_card_img, player_card_img)
+	elif m2_usable:
+		chosen_move = move2
+		chosen_spend = spend2
+	elif m1_usable:
+		chosen_move = move1
+		chosen_spend = spend1
 	else:
+		# Si ningún movimiento es útil (ej. ambos bloqueados o redundantes), intentar recargar energía si no está al máximo
+		if e.current_energy < e.max_energy:
+			enemy_do_recover(true)
+			return
+		# Último recurso (energía llena y 1 solo Pokémon sin moves efectivos): usar el menos malo para no congelar el turno
+		if can_m1 and not m1_blocked:
+			chosen_move = move1
+			chosen_spend = spend1
+		elif can_m2 and not m2_blocked:
+			chosen_move = move2
+			chosen_spend = spend2
+		elif can_m1:
+			chosen_move = move1
+			chosen_spend = spend1
+		elif can_m2:
+			chosen_move = move2
+			chosen_spend = spend2
+		else:
+			enemy_do_recover(true)
+			return
+
+	if chosen_move == null:
 		enemy_do_recover()
 		return
+
+	perform_attack(e, p, chosen_move, false, chosen_spend, enemy_card_img, player_card_img)
 		
 	var next_timer = get_tree().create_timer(2.4)
 	next_timer.timeout.connect(func():
@@ -3406,25 +3541,28 @@ func execute_enemy_ai() -> void:
 		end_enemy_turn()
 	)
 
-func enemy_do_recover() -> void:
+func enemy_do_recover(force_recover: bool = false) -> void:
 	var e = get_active_enemy()
 	var energy_pct: float = float(e.current_energy) / float(max(1, e.max_energy))
-	if energy_pct > 0.30:
-		# Regla del usuario: No recargar energía cuando se tiene más del 30%
+	if not force_recover and energy_pct > 0.30:
+		# Regla del usuario: No recargar energía cuando se tiene más del 30% si hay un ataque efectivo disponible
 		var p = get_active_player()
 		var move1 = e.moves[0]
 		var move2 = e.moves[1]
-		if e.current_energy >= move2.min_energy_req and move2.base_damage > 0:
-			var spent = min(e.current_energy, move2.cost)
-			perform_attack(e, p, move2, false, spent, enemy_card_img, player_card_img)
+		var eff_c1 = get_effective_move_cost(move1, e, p)
+		var eff_c2 = get_effective_move_cost(move2, e, p)
+		var pred1 = calculate_predicted_damage(e, p, move1, min(e.current_energy, eff_c1), false) if (e.current_energy >= move1.min_energy_req and move1.base_damage > 0) else 0
+		var pred2 = calculate_predicted_damage(e, p, move2, min(e.current_energy, eff_c2), false) if (e.current_energy >= move2.min_energy_req and move2.base_damage > 0) else 0
+		if pred2 >= pred1 and pred2 > 0:
+			perform_attack(e, p, move2, false, min(e.current_energy, eff_c2), enemy_card_img, player_card_img)
 			var next_timer = get_tree().create_timer(2.4)
 			next_timer.timeout.connect(func():
 				if is_battle_over: return
 				end_enemy_turn()
 			)
 			return
-		elif e.current_energy >= move1.min_energy_req:
-			perform_attack(e, p, move1, false, move1.cost, enemy_card_img, player_card_img)
+		elif pred1 > 0:
+			perform_attack(e, p, move1, false, min(e.current_energy, eff_c1), enemy_card_img, player_card_img)
 			var next_timer = get_tree().create_timer(2.4)
 			next_timer.timeout.connect(func():
 				if is_battle_over: return
@@ -3588,6 +3726,10 @@ func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_t
 		return {"dmg": dmg, "note": note}
 	var dpn = defender.passive_name
 	match dpn:
+		"Levitate":
+			if attack_type == "GROUND":
+				dmg = max(1, int(round(float(dmg) * 0.50)))
+				note += " [color=cyan](Levitate -50%%)[/color]"
 		"Charm":
 			if move and move.type == "NORMAL":
 				dmg = max(1, int(round(float(dmg) * 0.70)))
@@ -3692,18 +3834,21 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			check_active_faint()
 			return
 
-	# Tipo dinámico (Weather Ball) e Inmunidades Pasivas (Levitate, Water Absorb, Volt Absorb, Flash Fire, Wonder Guard)
+	# Tipo dinámico (Weather Ball, Metronome) e Inmunidades Pasivas (Water Absorb, Volt Absorb, Flash Fire, Wonder Guard)
 	var attack_type = move.type
 	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy:
 		if sandstorm_turns > 0: attack_type = "GROUND"
 		elif grassy_terrain_turns > 0: attack_type = "GRASS"
-	if defender.has_passive and defender.passive_name == "Levitate" and (attack_type == "GROUND" or move.type == "GROUND"):
-		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=cyan]%s[/color]" % [attacker.name, move.name, GameData.tr_text("Immune (Levitate)!", "¡Inmune (Levitación)!")], move_side)
-		spawn_floating_combat_text(defender_visual, "Levitate!", Color("#38bdf8"))
-		shake_node(defender_visual)
-		update_ui()
-		return
-	if defender.has_passive and defender.passive_name == "Water Absorb" and (attack_type == "WATER" or move.type == "WATER"):
+	elif move.effect_type == "RANDOM_TYPE" or move.name == "Metronome":
+		var met_types: Array[String] = ["FIRE", "WATER", "GRASS", "ELECTRIC", "GROUND", "FIGHTING", "PSYCHIC", "DARK"]
+		attack_type = met_types[randi() % met_types.size()]
+		var type_es_map = {
+			"FIRE": "FUEGO", "WATER": "AGUA", "GRASS": "PLANTA", "ELECTRIC": "ELÉCTRICO",
+			"GROUND": "TIERRA", "FIGHTING": "LUCHA", "PSYCHIC": "PSÍQUICO", "DARK": "SINIESTRO"
+		}
+		var type_disp = type_es_map.get(attack_type, attack_type) if GameData.is_spanish() else attack_type
+		note_text += " [color=#38bdf8]🎲 %s[/color]" % type_disp
+	if defender.has_passive and defender.passive_name == "Water Absorb" and attack_type == "WATER":
 		var wa_heal = max(6, int(round(float(defender.max_hp) * 0.20)))
 		var act_wa = min(wa_heal, defender.max_hp - defender.current_hp)
 		defender.current_hp += act_wa
@@ -3712,7 +3857,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		GameData.play_combat_sfx("heal")
 		update_ui()
 		return
-	if defender.has_passive and defender.passive_name == "Volt Absorb" and (attack_type == "ELECTRIC" or move.type == "ELECTRIC"):
+	if defender.has_passive and defender.passive_name == "Volt Absorb" and attack_type == "ELECTRIC":
 		var va_heal = max(6, int(round(float(defender.max_hp) * 0.20)))
 		var act_va = min(va_heal, defender.max_hp - defender.current_hp)
 		defender.current_hp += act_va
@@ -3721,7 +3866,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		GameData.play_combat_sfx("heal")
 		update_ui()
 		return
-	if defender.has_passive and defender.passive_name == "Flash Fire" and (attack_type == "FIRE" or move.type == "FIRE"):
+	if defender.has_passive and defender.passive_name == "Flash Fire" and attack_type == "FIRE":
 		defender.set("flash_fire_boosted", true)
 		log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=orange]Flash Fire (+30%% Fire!)[/color]" % [attacker.name, move.name], move_side)
 		spawn_floating_combat_text(defender_visual, "Flash Fire!", Color("#fb923c"))
@@ -5227,19 +5372,20 @@ func _resolve_battle_victory() -> void:
 			active_team[i]["held_item"] = player_team[i].held_item
 			
 		# Las evoluciones ocurren ahora en el Campamento!
+		var is_es_global = GameData.is_spanish()
 		var pending_evos = GameData.get_pending_campaign_evolutions()
 		var evo_msg = ""
 		if not pending_evos.is_empty():
-			evo_msg = "\n\n⛺ CAMP EVOLUTION READY!\n"
+			evo_msg = "\n\n⛺ ¡EVOLUCIÓN LISTA EN CAMPAMENTO!\n" if is_es_global else "\n\n⛺ CAMP EVOLUTION READY!\n"
 			for pe in pending_evos:
-				evo_msg += "• %s is ready to evolve in Camp! 🎉\n" % pe["from_name"]
+				evo_msg += ("• ¡%s está listo para evolucionar en el Campamento! 🎉\n" if is_es_global else "• %s is ready to evolve in Camp! 🎉\n") % pe["from_name"]
 		else:
 			for p in active_team:
 				var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
 				var cur_exp = int(p.get("current_exp", 0))
 				var cur_hp = int(p.get("current_hp", 0))
 				if req_exp > 0 and cur_exp >= req_exp and cur_hp <= 0:
-					evo_msg = "\n\n💀 %s is KO! Use a Revive in Camp to allow evolution.\n" % p["name"]
+					evo_msg = ("\n\n💀 ¡%s está KO! Usa un Revivir en el Campamento para evolucionarlo.\n" if is_es_global else "\n\n💀 %s is KO! Use a Revive in Camp to allow evolution.\n") % p["name"]
 					break
 			
 		if GameData.campaign_submode == "ADVENTURE":
@@ -5248,7 +5394,7 @@ func _resolve_battle_victory() -> void:
 			var cur_stage = GameData.adventure_current_stage
 			var total_stages = GameData.get_adventure_total_stages(ep_id)
 			var stage_info = GameData.get_adventure_stage_info(ep_id, cur_stage)
-			var is_es = (GameData.settings_language == "es")
+			var is_es = GameData.is_spanish()
 			var trainer_name = str(stage_info.get("trainer_name_es" if is_es else "trainer_name", stage_info.get("trainer_name", "Trainer")))
 			var outro_text = str(stage_info.get("outro_es" if is_es else "outro", stage_info.get("outro", "")))
 			
@@ -5258,120 +5404,120 @@ func _resolve_battle_victory() -> void:
 			if total_diamonds_won > 0:
 				GameData.player_diamonds += total_diamonds_won
 				
-			var loot_details = "\n💰 Combat Loot: +%d G" % combat_earned_gold
+			var loot_details = ("\n💰 Botín de combate: +%d G" if is_es else "\n💰 Combat Loot: +%d G") % combat_earned_gold
 			if combat_earned_diamonds > 0:
-				loot_details += " & 💎 +%d Diamonds" % combat_earned_diamonds
+				loot_details += (" & 💎 +%d Diamantes" if is_es else " & 💎 +%d Diamonds") % combat_earned_diamonds
 				
 			var outro_msg = "\n💬 %s: \"%s\"" % [trainer_name, outro_text] if outro_text != "" else ""
 			
 			if cur_stage >= total_stages:
 				# Final boss cleared! (Brock in Ep I, Misty in Ep II, etc.)
 				var bonus_diamonds = GameData.complete_adventure_episode(ep_id)
-				var badge_str = stage_info.get("badge_name", "Badge")
+				var badge_str = stage_info.get("badge_name_es" if is_es else "badge_name", stage_info.get("badge_name", "Medalla" if is_es else "Badge"))
 				var ep_info = GameData.get_adventure_episode_info(ep_id)
 				var next_ep_id = ep_id + 1
 				var first_clear_text = ""
-				var victory_title = "🎉 EPISODE CONQUERED! %s WON!" % badge_str.to_upper()
-				var ep_title_display = ep_info.get("title", "Episode %d" % ep_id)
+				var victory_title = ("🎉 ¡EPISODIO CONQUISTADO! ¡%s OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! %s WON!") % badge_str.to_upper()
+				var ep_title_display = str(ep_info.get("title_es" if is_es else "title", ep_info.get("title", ("Episodio %d" if is_es else "Episode %d") % ep_id)))
 				
 				if ep_id == 5:
 					var cur_route = GameData.adventure_ep5_selected_route
 					var r_info = GameData.get_adventure_route_info(5, cur_route)
-					ep_title_display = "Episode V - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = ("Episodio V - %s" if is_es else "Episode V - %s") % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "rocket_hideout":
-							victory_title = "🎉 TEAM ROCKET HIDEOUT INFILTRATED!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Pokémon Tower & Fuchsia Gym Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡GUARIDA DEL TEAM ROCKET INFILTRADA!" if is_es else "🎉 TEAM ROCKET HIDEOUT INFILTRATED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Torre Pokémon y Gimnasio Fucsia desbloqueados!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Pokémon Tower & Fuchsia Gym Unlocked!") % bonus_diamonds
 						elif cur_route == "pokemon_tower":
-							victory_title = "🎉 POKÉMON TOWER PURIFIED!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🎶 Poké Flute (Permanent Reusable Item)!" % bonus_diamonds
+							victory_title = "🎉 ¡TORRE POKÉMON PURIFICADA!" if is_es else "🎉 POKÉMON TOWER PURIFIED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🎶 Poké Flauta (Objeto Permanente)!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🎶 Poké Flute (Permanent Reusable Item)!") % bonus_diamonds
 						elif cur_route == "fuchsia_gym":
-							victory_title = "🎉 EPISODE CONQUERED! SOUL BADGE WON!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 Soul Badge!\n🔓 Episode VI Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡EPISODIO CONQUISTADO! ¡MEDALLA ALMA OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! SOUL BADGE WON!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 Medalla Alma!\n🔓 ¡Episodio VI desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 Soul Badge!\n🔓 Episode VI Unlocked!") % bonus_diamonds
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 6:
 					var cur_route = GameData.adventure_ep6_selected_route
 					var r_info = GameData.get_adventure_route_info(6, cur_route)
-					ep_title_display = "Episode VI - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = ("Episodio VI - %s" if is_es else "Episode VI - %s") % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "silph_co":
-							victory_title = "🎉 SILPH CO. LIBERATED!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Gimnasio de Sabrina & PokéDojo Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡SILPH S.A. LIBERADA!" if is_es else "🎉 SILPH CO. LIBERATED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Gimnasio de Sabrina y PokéDojo desbloqueados!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Sabrina's Gym & PokéDojo Unlocked!") % bonus_diamonds
 						elif cur_route == "fighting_dojo":
-							victory_title = "🎉 POKÉDOJO CONQUERED!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🥋 RECOMPENSA ÚNICA: ¡Cartas de Hitmonlee y Hitmonchan obtenidas para tu colección!" % bonus_diamonds
+							victory_title = "🎉 ¡POKÉDOJO CONQUISTADO!" if is_es else "🎉 POKÉDOJO CONQUERED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🥋 RECOMPENSA ÚNICA: ¡Cartas de Hitmonlee y Hitmonchan obtenidas para tu colección!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🥋 UNIQUE REWARD: Hitmonlee & Hitmonchan cards added to your collection!") % bonus_diamonds
 						elif cur_route == "saffron_gym":
-							victory_title = "🎉 EPISODE CONQUERED! %s WON!" % badge_str.to_upper()
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VII Unlocked!" % [bonus_diamonds, badge_str]
+							victory_title = ("🎉 ¡EPISODIO CONQUISTADO! ¡%s OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! %s WON!") % badge_str.to_upper()
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n🔓 ¡Episodio VII desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VII Unlocked!") % [bonus_diamonds, badge_str]
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 7:
 					var cur_route = GameData.adventure_ep7_selected_route
 					var r_info = GameData.get_adventure_route_info(7, cur_route)
-					ep_title_display = "Episode VII - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = ("Episodio VII - %s" if is_es else "Episode VII - %s") % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "pokemon_mansion":
-							victory_title = "🎉 POKÉMON MANSION EXPLORED!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Gimnasio de Blaine Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡MANSIÓN POKÉMON EXPLORADA!" if is_es else "🎉 POKÉMON MANSION EXPLORED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Gimnasio de Blaine desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Blaine's Gym Unlocked!") % bonus_diamonds
 						elif cur_route == "blaine_gym":
 							var b_name = stage_info.get("badge_name_es" if is_es else "badge_name", badge_str)
 							victory_title = ("🎉 ¡EPISODIO CONQUISTADO! ¡%s OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! %s WON!") % b_name.to_upper()
-							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes & 🏅 %s!\n🔓 ¡Episodio VIII (Gimnasio Verde) Desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VIII (Viridian Gym) Unlocked!") % [bonus_diamonds, b_name]
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n🔓 ¡Episodio VIII (Gimnasio Verde) Desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VIII (Viridian Gym) Unlocked!") % [bonus_diamonds, b_name]
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 8:
 					var b_name = stage_info.get("badge_name_es" if is_es else "badge_name", badge_str)
 					if bonus_diamonds > 0:
 						victory_title = ("🏆 ¡CAMPAÑA KANTO CONQUISTADA! ¡%s OBTENIDA!" if is_es else "🏆 CAMPAIGN KANTO CONQUERED! %s WON!") % b_name.to_upper()
-						first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes & 🏅 %s!\n👑 ¡HAS CONQUISTADO TODAS LAS MEDALLAS DE KANTO!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n👑 YOU HAVE CONQUERED ALL KANTO BADGES!") % [bonus_diamonds, b_name]
+						first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n👑 ¡HAS CONQUISTADO TODAS LAS MEDALLAS DE KANTO!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n👑 YOU HAVE CONQUERED ALL KANTO BADGES!") % [bonus_diamonds, b_name]
 					else:
-						first_clear_text = "\n(Replay completed!)" if not is_es else "\n(¡Rejugado completado!)"
+						first_clear_text = "\n(¡Rejugado completado!)" if is_es else "\n(Replay completed!)"
 				elif ep_id == 106:
 					var cur_route = GameData.adventure_ep106_selected_route
 					var r_info = GameData.get_adventure_route_info(106, cur_route)
-					ep_title_display = "Johto Ep. VI - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = "Johto Ep. VI - %s" % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "subway":
-							victory_title = "🎉 SUBTERRÁNEO DE TRIGAL INVESTIGADO!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Torre de Radio de Trigal Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡SUBTERRÁNEO DE TRIGAL INVESTIGADO!" if is_es else "🎉 GOLDENROD TUNNEL CLEARED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Torre de Radio de Trigal desbloqueada!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Goldenrod Radio Tower Unlocked!") % bonus_diamonds
 						elif cur_route == "radio_tower":
-							victory_title = "🎉 TORRE DE RADIO LIBERADA!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Gimnasio Olivo Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡TORRE DE RADIO LIBERADA!" if is_es else "🎉 RADIO TOWER LIBERATED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Gimnasio Olivo desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Olivine Gym Unlocked!") % bonus_diamonds
 						elif cur_route == "olivine_gym":
-							victory_title = "🎉 EPISODE CONQUERED! %s WON!" % badge_str.to_upper()
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VII (Pryce) Unlocked!" % [bonus_diamonds, badge_str]
+							victory_title = ("🎉 ¡EPISODIO CONQUISTADO! ¡%s OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! %s WON!") % badge_str.to_upper()
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n🔓 ¡Episodio VII (Fredo) desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VII (Pryce) Unlocked!") % [bonus_diamonds, badge_str]
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 107:
 					var cur_route = GameData.adventure_ep107_selected_route
 					var r_info = GameData.get_adventure_route_info(107, cur_route)
-					ep_title_display = "Johto Ep. VII - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = "Johto Ep. VII - %s" % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "rocket_hideout":
-							victory_title = "🎉 GUARIDA TEAM ROCKET INFILTRADA JUNTO A LANCE!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Gimnasio Caoba Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡GUARIDA TEAM ROCKET INFILTRADA JUNTO A LANCE!" if is_es else "🎉 TEAM ROCKET HQ INFILTRATED WITH LANCE!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Gimnasio Caoba desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Mahogany Gym Unlocked!") % bonus_diamonds
 						elif cur_route == "mahogany_gym":
-							victory_title = "🎉 EPISODE CONQUERED! %s WON!" % badge_str.to_upper()
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VIII (Ciudad Endrino) Unlocked!" % [bonus_diamonds, badge_str]
+							victory_title = ("🎉 ¡EPISODIO CONQUISTADO! ¡%s OBTENIDA!" if is_es else "🎉 EPISODE CONQUERED! %s WON!") % badge_str.to_upper()
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n🔓 ¡Episodio VIII (Ciudad Endrino) desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n🔓 Episode VIII (Blackthorn City) Unlocked!") % [bonus_diamonds, badge_str]
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 108:
 					var cur_route = GameData.adventure_ep108_selected_route
 					var r_info = GameData.get_adventure_route_info(108, cur_route)
-					ep_title_display = "Johto Ep. VIII - %s" % str(r_info.get("name_es", r_info.get("name", "Route")))
+					ep_title_display = "Johto Ep. VIII - %s" % str(r_info.get("name_es" if is_es else "name", r_info.get("name", "Route")))
 					if bonus_diamonds > 0:
 						if cur_route == "ice_path":
-							victory_title = "🎉 RUTA HELADA ATRAVESADA!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Gimnasio Endrino Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡RUTA HELADA ATRAVESADA!" if is_es else "🎉 ICE PATH CONQUERED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Gimnasio Endrino desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Blackthorn Gym Unlocked!") % bonus_diamonds
 						elif cur_route == "blackthorn_gym":
-							victory_title = "🎉 GIMNASIO ENDRINO SUPERADO!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Santuario de la Guarida Dragón Unlocked!" % bonus_diamonds
+							victory_title = "🎉 ¡GIMNASIO ENDRINO SUPERADO!" if is_es else "🎉 BLACKTHORN GYM CONQUERED!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Santuario de la Guarida Dragón desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Dragon's Den Shrine Unlocked!") % bonus_diamonds
 						elif cur_route == "dragon_den":
-							victory_title = "🏆 CAMPAIGN JOHTO CONQUERED! RISING BADGE WON!"
-							first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n👑 ¡HAS CONQUISTADO TODAS LAS MEDALLAS DE JOHTO!\n🌊 ¡El evento especial 'El Lago de la Furia' ahora está disponible!" % [bonus_diamonds, badge_str]
+							victory_title = "🏆 ¡CAMPAÑA JOHTO CONQUISTADA! ¡MEDALLA DRAGÓN OBTENIDA!" if is_es else "🏆 CAMPAIGN JOHTO CONQUERED! RISING BADGE WON!"
+							first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes y 🏅 %s!\n👑 ¡HAS CONQUISTADO TODAS LAS MEDALLAS DE JOHTO!\n🌊 ¡El evento especial 'El Lago de la Furia' ahora está disponible!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds & 🏅 %s!\n👑 YOU HAVE CONQUERED ALL JOHTO BADGES!\n🌊 Special event 'Lake of Rage' is now available!") % [bonus_diamonds, badge_str]
 					else:
-						first_clear_text = "\n(Route already cleared - replay completed!)"
+						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				elif ep_id == 204:
 					var cur_route = GameData.adventure_ep204_selected_route
 					var r_info = GameData.get_adventure_route_info(204, cur_route)
@@ -5461,9 +5607,9 @@ func _resolve_battle_victory() -> void:
 						first_clear_text = "\n(Ruta ya superada - ¡Rejugado completado!)" if is_es else "\n(Route already cleared - replay completed!)"
 				else:
 					if bonus_diamonds > 0:
-						first_clear_text = "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Episode %d Unlocked!" % [bonus_diamonds, next_ep_id]
+						first_clear_text = ("\n🎁 RECOMPENSA PRIMERA VICTORIA: +💎 %d Diamantes!\n🔓 ¡Episodio %d Desbloqueado!" if is_es else "\n🎁 FIRST CLEAR BONUS: +💎 %d Diamonds!\n🔓 Episode %d Unlocked!") % [bonus_diamonds, next_ep_id]
 					else:
-						first_clear_text = "\n(Episode already cleared - replay completed!)"
+						first_clear_text = "\n(Episodio ya superado - ¡Rejugado completado!)" if is_es else "\n(Episode already cleared - replay completed!)"
 					
 				# Reiniciar progreso del run del episodio al terminar para evitar farmear al jefe
 				GameData.reset_adventure_episode(ep_id)
@@ -5471,7 +5617,7 @@ func _resolve_battle_victory() -> void:
 				GameData.save_profile()
 				show_game_over(
 					victory_title,
-					"You defeated %s and conquered %s!%s%s%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nCongratulations on your grand victory!" % [
+					("¡Derrotaste a %s y conquistaste %s!%s%s%s\nOro final: %d G | Diamantes totales: 💎 %d%s\n¡Felicidades por tu gran victoria!" if is_es else "You defeated %s and conquered %s!%s%s%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nCongratulations on your grand victory!") % [
 						trainer_name,
 						ep_title_display,
 						outro_msg,
@@ -5487,8 +5633,8 @@ func _resolve_battle_victory() -> void:
 				GameData.adventure_current_stage += 1
 				GameData.save_profile()
 				show_game_over(
-					"⚔️ VICTORY OVER %s!" % trainer_name.to_upper(),
-					"Victory in Stage %d / %d!%s%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the camp shop to prepare for the next battle." % [
+					("⚔️ ¡VICTORIA SOBRE %s!" if is_es else "⚔️ VICTORY OVER %s!") % trainer_name.to_upper(),
+					("¡Victoria en la Etapa %d / %d!%s%s\nOro actual: %d G | Diamantes totales: 💎 %d\n⚠️ Tus Pokémon NO se curan automáticamente.%s\nVisita la tienda del campamento para prepararte para el siguiente combate." if is_es else "Victory in Stage %d / %d!%s%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the camp shop to prepare for the next battle.") % [
 						cur_stage,
 						total_stages,
 						outro_msg,
@@ -5499,6 +5645,7 @@ func _resolve_battle_victory() -> void:
 					]
 				)
 		elif GameData.campaign_submode == "CHAOS":
+			var is_es = GameData.is_spanish()
 			var cur_match = GameData.chaos_match_number
 			var match_info = GameData.get_chaos_match_info(cur_match)
 			var base_gold = int(match_info.get("reward_gold", 0))
@@ -5508,9 +5655,9 @@ func _resolve_battle_victory() -> void:
 			if total_diamonds_won > 0:
 				GameData.player_diamonds += total_diamonds_won
 			
-			var loot_details = "\n💰 Combat Loot: +%d G" % total_gold_won
+			var loot_details = ("\n💰 Botín de combate: +%d G" if is_es else "\n💰 Combat Loot: +%d G") % total_gold_won
 			if total_diamonds_won > 0:
-				loot_details += " & 💎 +%d Diamonds" % total_diamonds_won
+				loot_details += (" & 💎 +%d Diamantes" if is_es else " & 💎 +%d Diamonds") % total_diamonds_won
 			
 			if match_info.get("is_boss", false):
 				# Final Boss battle (Crystal Onix)
@@ -5521,8 +5668,8 @@ func _resolve_battle_victory() -> void:
 				GameData.reset_chaos_odyssey()
 				GameData.save_profile()
 				show_game_over(
-					"💎 CRYSTAL ONIX TRIAL COMPLETED!",
-					"You faced the invincible Boss Crystal Onix!\n\n💥 Damage Mined: %d DMG\n💎 Diamonds Mined: +%d Diamonds! (20-50 Range)\n🏆 Highest Boss Record: %d DMG\n\nDaily limit reached. Come back tomorrow for another run!" % [
+					"💎 ¡PRUEBA DE CRYSTAL ONIX COMPLETADA!" if is_es else "💎 CRYSTAL ONIX TRIAL COMPLETED!",
+					("¡Enfrentaste al invencible Boss Crystal Onix!\n\n💥 Daño infligido: %d DMG\n💎 Diamantes minados: +%d Diamantes (Rango 20-50)\n🏆 Récord máximo: %d DMG\n\nLímite diario alcanzado. ¡Vuelve mañana para otro intento!" if is_es else "You faced the invincible Boss Crystal Onix!\n\n💥 Damage Mined: %d DMG\n💎 Diamonds Mined: +%d Diamonds! (20-50 Range)\n🏆 Highest Boss Record: %d DMG\n\nDaily limit reached. Come back tomorrow for another run!") % [
 						boss_damage_taken_total,
 						mined_diamonds,
 						GameData.chaos_boss_damage_record
@@ -5535,8 +5682,8 @@ func _resolve_battle_victory() -> void:
 				GameData.current_chaos_rival_match = -1
 				GameData.save_profile()
 				show_game_over(
-					"⚔️ CHAOS TRIAL %d CONQUERED!" % cur_match,
-					"Victory against the legendary contenders!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the camp shop to prepare for Trial %d!" % [
+					("⚔️ ¡PRUEBA DEL CAOS %d SUPERADA!" if is_es else "⚔️ CHAOS TRIAL %d CONQUERED!") % cur_match,
+					("¡Victoria contra los contendientes legendarios!%s\nOro actual: %d G | Diamantes totales: 💎 %d\n⚠️ Tus Pokémon NO se curan automáticamente.%s\n¡Visita la tienda del campamento para prepararte para la Prueba %d!" if is_es else "Victory against the legendary contenders!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the camp shop to prepare for Trial %d!") % [
 						loot_details,
 						GameData.get_active_campaign_gold(),
 						GameData.player_diamonds,
@@ -5732,6 +5879,7 @@ func _resolve_battle_victory() -> void:
 				var was_first_clear = not GameData.championship_first_clear_claimed
 				GameData.record_championship_victory(player_team)
 				GameData.reset_championship_league(false)
+				GameData.championship_player_team_state.clear()
 				GameData.save_profile()
 				
 				if was_first_clear:
@@ -5760,14 +5908,14 @@ func _resolve_battle_victory() -> void:
 				show_game_over(
 					"🏆 FASE %d SUPERADA!" % cur_match,
 					"¡Has vencido a tu oponente!\n\n💎 Recompensa: +%d Diamantes (Total: %d)\n💰 Recompensa de Oro: 0 G (Modo sin oro)\n\n¡Prepárate en el campamento para la siguiente fase: %s!" % [
-						cur_match,
 						phase_diamonds,
 						GameData.player_diamonds,
 						next_str
 					]
 				)
 		else:
-			# Modo Torneo
+			# Modo Torneo (Pokémon Stadium)
+			var is_es = GameData.is_spanish()
 			var current_match = GameData.campaign_match_number
 			var match_info = GameData.get_tournament_match_info(current_match)
 			var already_claimed = GameData.is_tournament_match_reward_claimed_today(current_match)
@@ -5781,20 +5929,27 @@ func _resolve_battle_victory() -> void:
 			var total_gold_won = combat_earned_gold + base_gold
 			var total_diamonds_won = combat_earned_diamonds + milestone_diamonds
 				
-			GameData.campaign_gold += total_gold_won
+			GameData.add_active_campaign_gold(total_gold_won)
 			if total_diamonds_won > 0:
 				GameData.player_diamonds += total_diamonds_won
 				
-			var loot_details = "\n💰 Combat Loot: +%d G" % combat_earned_gold
+			var loot_details = ("\n💰 Botín de combate: +%d G" if is_es else "\n💰 Combat Loot: +%d G") % combat_earned_gold
 			if combat_earned_diamonds > 0:
-				loot_details += " & 💎 +%d Diamonds" % combat_earned_diamonds
+				loot_details += (" & 💎 +%d Diamantes" if is_es else " & 💎 +%d Diamonds") % combat_earned_diamonds
 			if base_gold > 0:
-				loot_details += " (+%d G Stage Clear)" % base_gold
+				loot_details += (" (+%d G por superar combate)" if is_es else " (+%d G Stage Clear)") % base_gold
 			if milestone_diamonds > 0:
-				loot_details += " (+💎 %d Phase Bonus!)" % milestone_diamonds
+				loot_details += (" (+💎 %d Bono de fase!)" if is_es else " (+💎 %d Phase Bonus!)") % milestone_diamonds
 			if already_claimed:
-				loot_details += "\n(Daily stage reward already claimed today - Pokémon KO loot only)"
+				loot_details += "\n(Recompensa diaria ya reclamada hoy - solo botín por KO)" if is_es else "\n(Daily stage reward already claimed today - Pokémon KO loot only)"
 				
+			var raw_phase = str(match_info.get("phase_name", "Tournament"))
+			var phase_es_map = {
+				"Classification": "CLASIFICACIÓN",
+				"Elimination": "ELIMINATORIA",
+				"Grand Finale": "GRAN FINAL"
+			}
+			var phase_display = phase_es_map.get(raw_phase, raw_phase.to_upper()) if is_es else raw_phase.to_upper()
 			GameData.campaign_match_number += 1
 			
 			if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
@@ -5802,19 +5957,19 @@ func _resolve_battle_victory() -> void:
 				GameData.record_stadium_tournament_completed()
 				GameData.save_profile()
 				show_game_over(
-					"🎉 POKÉMON TOURNAMENT CHAMPION!",
-					"You conquered all 9 battles and won the Tournament Grand Finale!%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nHonor and glory to your champion team!" % [
+					"🎉 ¡CAMPEÓN DEL TORNEO POKÉMON!" if is_es else "🎉 POKÉMON TOURNAMENT CHAMPION!",
+					("¡Conquistaste los 9 combates y ganaste la Gran Final del Torneo!%s\nOro final: %d G | Diamantes totales: 💎 %d%s\n¡Honor y gloria para tu equipo campeón!" if is_es else "You conquered all 9 battles and won the Tournament Grand Finale!%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nHonor and glory to your champion team!") % [
 						loot_details,
 						GameData.campaign_gold,
 						GameData.player_diamonds,
 						evo_msg
 					]
 				)
-			elif milestone_diamonds > 0:
+			elif int(match_info.get("match_in_phase", 0)) == 3:
 				GameData.save_profile()
 				show_game_over(
-					"🌟 %s PHASE COMPLETE!" % match_info["phase_name"].to_upper(),
-					"Victory in Battle %d / %d!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nPrepare for Phase %d at the Camp!" % [
+					("🌟 ¡FASE %s COMPLETADA!" if is_es else "🌟 %s PHASE COMPLETE!") % phase_display,
+					("¡Victoria en el Combate %d / %d!%s\nOro actual: %d G | Diamantes totales: 💎 %d\n⚠️ Tus Pokémon NO se curan automáticamente.%s\n¡Prepárate en el Campamento para la Fase %d!" if is_es else "Victory in Battle %d / %d!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nPrepare for Phase %d at the Camp!") % [
 						current_match,
 						GameData.TOURNAMENT_TOTAL_MATCHES,
 						loot_details,
@@ -5827,8 +5982,8 @@ func _resolve_battle_victory() -> void:
 			else:
 				GameData.save_profile()
 				show_game_over(
-					"⚔️ VICTORY IN BATTLE %d / %d!" % [current_match, GameData.TOURNAMENT_TOTAL_MATCHES],
-					"Victory!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the shop and prepare at the camp." % [
+					("⚔️ ¡VICTORIA EN EL COMBATE %d / %d!" if is_es else "⚔️ VICTORY IN BATTLE %d / %d!") % [current_match, GameData.TOURNAMENT_TOTAL_MATCHES],
+					("¡Victoria!%s\nOro actual: %d G | Diamantes totales: 💎 %d\n⚠️ Tus Pokémon NO se curan automáticamente.%s\nVisita la tienda y prepárate en el Campamento." if is_es else "Victory!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\nVisit the shop and prepare at the camp.") % [
 						loot_details,
 						GameData.campaign_gold,
 						GameData.player_diamonds,
@@ -5853,10 +6008,16 @@ func _resolve_battle_victory() -> void:
 			)
 		elif GameData.is_pvp_mode:
 			GameData.save_profile()
-			show_game_over("🏆 PLAYER 1 WINS!", "Player 1 has defeated all of Player 2's Pokémon!")
+			show_game_over(
+				GameData.tr_text("🏆 PLAYER 1 WINS!", "🏆 ¡JUGADOR 1 GANA!"),
+				GameData.tr_text("Player 1 has defeated all of Player 2's Pokémon!", "¡El Jugador 1 ha derrotado a todos los Pokémon del Jugador 2!")
+			)
 		else:
 			GameData.save_profile()
-			show_game_over("VICTORY!", "You defeated the rival team!")
+			show_game_over(
+				GameData.tr_text("VICTORY!", "¡VICTORIA!"),
+				GameData.tr_text("You defeated the rival team!", "¡Derrotaste al equipo rival!")
+			)
 func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 	is_battle_over = true
 	is_victory = false
@@ -5905,29 +6066,43 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 		var kept_gold = GameData.get_active_campaign_gold()
 		var foes_ko_count = defeated_enemy_indices.size()
 		
+		var is_es_def = GameData.is_spanish()
 		var preserved_msg = ""
 		if combat_earned_diamonds > 0 or combat_earned_gold > 0:
-			preserved_msg = "\n💰 PRESERVED LOOT: +%d G | 💎 +%d Diamonds (from %d defeated foe%s)!\nTotal Gold: %d G | Total Diamonds: 💎 %d" % [
-				combat_earned_gold,
-				combat_earned_diamonds,
-				foes_ko_count,
-				"s" if foes_ko_count > 1 else "",
-				kept_gold,
-				kept_diamonds
-			]
+			if is_es_def:
+				var plural_es = "es" if foes_ko_count != 1 else ""
+				var plural_der = "s" if foes_ko_count != 1 else ""
+				preserved_msg = "\n💰 BOTÍN CONSERVADO: +%d G | 💎 +%d Diamantes (de %d rival%s derrotado%s)\nOro total: %d G | Diamantes totales: 💎 %d" % [
+					combat_earned_gold,
+					combat_earned_diamonds,
+					foes_ko_count,
+					plural_es,
+					plural_der,
+					kept_gold,
+					kept_diamonds
+				]
+			else:
+				preserved_msg = "\n💰 PRESERVED LOOT: +%d G | 💎 +%d Diamonds (from %d defeated foe%s)!\nTotal Gold: %d G | Total Diamonds: 💎 %d" % [
+					combat_earned_gold,
+					combat_earned_diamonds,
+					foes_ko_count,
+					"s" if foes_ko_count > 1 else "",
+					kept_gold,
+					kept_diamonds
+				]
 		else:
-			preserved_msg = "\n(Total Gold: %d G | Total Diamonds: 💎 %d)" % [kept_gold, kept_diamonds]
+			preserved_msg = ("\n(Oro total: %d G | Diamantes totales: 💎 %d)" if is_es_def else "\n(Total Gold: %d G | Total Diamonds: 💎 %d)") % [kept_gold, kept_diamonds]
 			
 		if GameData.campaign_submode == "ADVENTURE":
 			var ep_id = GameData.adventure_current_episode
 			GameData.reset_adventure_episode(ep_id)
 			GameData.save_profile()
-			var defeat_title = "⚔️ DOUBLE K.O. • DEFEAT!" if is_double_ko else "💀 DEFEATED IN ADVENTURE!"
+			var defeat_title = ("⚔️ ¡DOBLE K.O. • DERROTA!" if is_double_ko else "💀 ¡DERROTA EN AVENTURA!") if is_es_def else ("⚔️ DOUBLE K.O. • DEFEAT!" if is_double_ko else "💀 DEFEATED IN ADVENTURE!")
 			var defeat_body = ""
 			if is_double_ko:
-				defeat_body = "Both sides fainted simultaneously in battle! A trainer cannot advance without conscious Pokémon.\nEpisode progress was reset, but your Gold (G) and Diamonds are safe!%s\nYou can embark again from the Campaign Hub!" % preserved_msg
+				defeat_body = ("¡Ambos bandos cayeron al mismo tiempo! Un entrenador no puede avanzar sin Pokémon conscientes.\nEl progreso del episodio se reinició, ¡pero tu Oro (G) y Diamantes están a salvo!%s\nPuedes volver a intentarlo desde el Hub de Campaña." if is_es_def else "Both sides fainted simultaneously in battle! A trainer cannot advance without conscious Pokémon.\nEpisode progress was reset, but your Gold (G) and Diamonds are safe!%s\nYou can embark again from the Campaign Hub!") % preserved_msg
 			else:
-				defeat_body = "All your Pokémon have fainted in battle.\nEpisode progress was reset, but your Gold (G) and Diamonds are safe!%s\nYou can embark again from the Campaign Hub!" % preserved_msg
+				defeat_body = ("Todos tus Pokémon han sido debilitados en combate.\nEl progreso del episodio se reinició, ¡pero tu Oro (G) y Diamantes están a salvo!%s\nPuedes volver a intentarlo desde el Hub de Campaña." if is_es_def else "All your Pokémon have fainted in battle.\nEpisode progress was reset, but your Gold (G) and Diamonds are safe!%s\nYou can embark again from the Campaign Hub!") % preserved_msg
 			show_game_over(
 				defeat_title,
 				defeat_body
@@ -5943,8 +6118,8 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 				GameData.reset_chaos_odyssey()
 				GameData.save_profile()
 				show_game_over(
-					"💎 CHAOS ODYSSEY - BOSS RESULT",
-					"Your team faced the invincible Crystal Onix!\n\n💥 Damage Mined: %d DMG\n💎 Diamonds Mined: +%d Diamonds! (20-50 Range)\n🏆 Highest Boss Record: %d DMG\n\nDaily limit reached. Come back tomorrow for another run!" % [
+					"💎 ODISEA DEL CAOS - RESULTADO DEL BOSS" if is_es_def else "💎 CHAOS ODYSSEY - BOSS RESULT",
+					("¡Tu equipo enfrentó al invencible Crystal Onix!\n\n💥 Daño infligido: %d DMG\n💎 Diamantes minados: +%d Diamantes (Rango 20-50)\n🏆 Récord máximo: %d DMG\n\nLímite diario alcanzado. ¡Vuelve mañana para otro intento!" if is_es_def else "Your team faced the invincible Crystal Onix!\n\n💥 Damage Mined: %d DMG\n💎 Diamonds Mined: +%d Diamonds! (20-50 Range)\n🏆 Highest Boss Record: %d DMG\n\nDaily limit reached. Come back tomorrow for another run!") % [
 						boss_damage_taken_total,
 						mined_diamonds,
 						GameData.chaos_boss_damage_record
@@ -5954,8 +6129,8 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 				GameData.reset_chaos_odyssey()
 				GameData.save_profile()
 				show_game_over(
-					"💀 ELIMINATED FROM CHAOS ODYSSEY!",
-					"All your Pokémon have fainted in battle.\nThe Chaos run was reset, but your Gold and Diamonds are safe!%s\nYou can re-enter Chaos Odyssey to try again." % preserved_msg
+					"💀 ¡ELIMINADO DE LA ODISEA DEL CAOS!" if is_es_def else "💀 ELIMINATED FROM CHAOS ODYSSEY!",
+					("Todos tus Pokémon han sido debilitados en combate.\nLa Odisea del Caos se ha reiniciado, ¡pero tu Oro y Diamantes están a salvo!%s\nPuedes volver a entrar a la Odisea del Caos para intentarlo de nuevo." if is_es_def else "All your Pokémon have fainted in battle.\nThe Chaos run was reset, but your Gold and Diamonds are safe!%s\nYou can re-enter Chaos Odyssey to try again.") % preserved_msg
 				)
 		elif GameData.campaign_submode == "LAKE_OF_RAGE":
 			GameData.save_profile()
@@ -6027,10 +6202,16 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 			)
 		elif GameData.is_pvp_mode:
 			GameData.save_profile()
-			show_game_over("🏆 PLAYER 2 WINS!", "Player 2 has defeated all of Player 1's Pokémon!")
+			show_game_over(
+				GameData.tr_text("🏆 PLAYER 2 WINS!", "🏆 ¡JUGADOR 2 GANA!"),
+				GameData.tr_text("Player 2 has defeated all of Player 1's Pokémon!", "¡El Jugador 2 ha derrotado a todos los Pokémon del Jugador 1!")
+			)
 		else:
 			GameData.save_profile()
-			show_game_over("DEFEAT!", "Your Pokémon have been defeated!")
+			show_game_over(
+				GameData.tr_text("DEFEAT!", "¡DERROTA!"),
+				GameData.tr_text("Your Pokémon have been defeated!", "¡Tus Pokémon han sido derrotados!")
+			)
 
 # --- GESTIÓN DE EVOLUCIONES CON ANIMACIÓN Y CURACIÓN ---
 func _get_pending_player_evolutions() -> Array[Dictionary]:
@@ -6450,16 +6631,14 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 			dmg += _scale_pct_bonus(dmg, 0.45)
 			attack_type = "GRASS"
 
-	# Inmunidades defensivas por Pasiva
+	# Inmunidades defensivas por Pasiva (Levitate ahora reduce -50% DMG en _apply_defensive_passives)
 	if defender.has_passive:
 		var d_pn = defender.passive_name
-		if d_pn == "Levitate" and (attack_type == "GROUND" or move.type == "GROUND"):
+		if d_pn == "Water Absorb" and attack_type == "WATER":
 			return 0
-		if d_pn == "Water Absorb" and (attack_type == "WATER" or move.type == "WATER"):
+		if d_pn == "Volt Absorb" and attack_type == "ELECTRIC":
 			return 0
-		if d_pn == "Volt Absorb" and (attack_type == "ELECTRIC" or move.type == "ELECTRIC"):
-			return 0
-		if d_pn == "Flash Fire" and (attack_type == "FIRE" or move.type == "FIRE"):
+		if d_pn == "Flash Fire" and attack_type == "FIRE":
 			return 0
 		if d_pn == "Wonder Guard" and move.base_damage > 0 and not GameData.types_match(defender.weakness, attack_type):
 			return 0
@@ -6497,6 +6676,8 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 		elif move.effect_type in ["WEAK_SPOT", "ADAPT"]:
 			dmg = int(round(float(dmg) * WEAKNESS_MULTIPLIER))
 			pred_super = true
+		elif move.effect_type == "RANDOM_TYPE":
+			pass # Tipo aleatorio: predecir daño neutro (x1) sin multiplicar por x2 ni resistencia Normal
 		elif move.effect_type in ["DOUBLE_TYPE", "TRIPLE_TYPE"]:
 			var combo_types = ["WATER", "FIRE", "ELECTRIC"] if move.effect_type == "TRIPLE_TYPE" else (["FIGHTING", "PSYCHIC"] if move.name == "Aura Sphere" else ["FIGHTING", "WATER"])
 			var hit_weak = false
@@ -7940,6 +8121,8 @@ func get_move_effect_summary(move, boosted: bool) -> String:
 		return "Deals 50% foe's HP"
 	elif eff == "WEAK_SPOT" or eff == "ADAPT":
 		return "Hits foe's Weakness"
+	elif eff == "RANDOM_TYPE":
+		return GameData.tr_text("Random element type", "Tipo elemental al azar")
 	elif eff == "DOUBLE_TYPE" or eff == "TRIPLE_TYPE":
 		return "Multi-element attack"
 	elif eff == "CRITICAL":
@@ -8731,31 +8914,18 @@ func show_game_over(title: String, subtitle: String) -> void:
 		return
 	_show_game_over_internal(title, subtitle)
 
-func _is_game_over_title_victory(title: String) -> bool:
+func _is_positive_banner_style(title: String) -> bool:
+	if is_victory:
+		return true
 	var title_upper = title.to_upper()
-	var is_defeat = (
-		"DEFEAT" in title_upper or
-		"DERROTA" in title_upper or
-		"ELIMINAT" in title_upper or
-		"💀" in title
+	return (
+		"PLAYER 2 WINS" in title_upper or
+		"JUGADOR 2 GANA" in title_upper or
+		"BOSS RESULT" in title_upper or
+		"RESULTADO DEL BOSS" in title_upper or
+		"TUTORIAL COMPLETE" in title_upper or
+		"TUTORIAL COMPLETADO" in title_upper
 	)
-	if is_defeat:
-		return false
-	var title_is_victory = (
-		"VICTOR" in title_upper or
-		"WIN" in title_upper or
-		"CHAMPION" in title_upper or
-		"CAMPEÓN" in title_upper or
-		"CAMPEON" in title_upper or
-		"CONQUERED" in title_upper or
-		"CONQUISTAD" in title_upper or
-		"COMPLETE" in title_upper or
-		"COMPLETAD" in title_upper or
-		"SUPERAD" in title_upper or
-		"PACIFICAD" in title_upper or
-		"🏆" in title or "🎉" in title or "🌟" in title or "👑" in title
-	)
-	return is_victory or title_is_victory
 
 func _show_game_over_internal(title: String, subtitle: String) -> void:
 	set_controls_enabled(false)
@@ -8778,7 +8948,9 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 	game_over_panel.visible = true
 	
 	var title_upper = title.to_upper()
-	is_victory = _is_game_over_title_victory(title)
+	# Nunca sobreescribir `is_victory` usando subcadenas del título (p.ej. "ELIMINATION PHASE COMPLETE!"
+	# contenía "ELIMINAT" y convertía una victoria en derrota). `is_victory` ya fue fijado de forma
+	# autoritativa por `_resolve_battle_victory()`, `_resolve_battle_defeat()` o `_on_online_opponent_surrender()`.
 	_apply_game_over_banner_styling(title)
 	
 	if GameData.is_tutorial_mode or GameData.just_completed_tutorial_combat1 or GameData.just_completed_tutorial:
@@ -8800,7 +8972,7 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 			btn_game_over_menu.text = GameData.tr_text("⬅ Main Menu", "⬅ Menú Principal")
 	elif GameData.last_adventure_episode_conquered:
 		btn_restart.visible = false
-		btn_game_over_menu.text = "🏆 Return to Campaign Hub"
+		btn_game_over_menu.text = "🏆 Volver al Hub de Campaña" if GameData.is_spanish() else "🏆 Return to Campaign Hub"
 	elif GameData.is_campaign_mode:
 		GameData.is_tutorial_mode = false
 		GameData.just_completed_tutorial = false
@@ -8824,7 +8996,7 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 			else:
 				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/4)" % GameData.primal_call_current_round) if GameData.is_spanish() else ("⛺ Camp (Round %d/4)" % GameData.primal_call_current_round)
 		elif GameData.campaign_submode == "CHAMPIONSHIP":
-			if GameData.championship_match_number > GameData.CHAMPIONSHIP_TOTAL_MATCHES:
+			if GameData.championship_match_number > GameData.CHAMPIONSHIP_TOTAL_MATCHES or (is_victory and GameData.championship_player_team_state.is_empty()):
 				btn_game_over_menu.text = "🏆 Salón de la Fama" if GameData.is_spanish() else "🏆 Hall of Fame"
 			elif is_battle_over and not is_victory:
 				btn_game_over_menu.text = "🗺️ Volver a la Liga" if GameData.is_spanish() else "🗺️ Return to League"
@@ -8857,21 +9029,14 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/9)" % next_m) if GameData.is_spanish() else ("⛺ Camp / Shop (Round %d/9)" % next_m)
 	elif GameData.campaign_submode in ["ADVENTURE", "CHAOS"]:
 		btn_restart.visible = false
-		btn_game_over_menu.text = "⬅ Return to Campaign Hub"
+		btn_game_over_menu.text = "⬅ Volver al Hub de Campaña" if GameData.is_spanish() else "⬅ Return to Campaign Hub"
 	else:
 		btn_restart.visible = true
-		btn_restart.text = "🔄 Rematch"
-		btn_game_over_menu.text = "⬅ Main Menu"
+		btn_restart.text = "🔄 Revancha" if GameData.is_spanish() else "🔄 Rematch"
+		btn_game_over_menu.text = "⬅ Menú Principal" if GameData.is_spanish() else "⬅ Main Menu"
 
 func _apply_game_over_banner_styling(title: String) -> void:
-	var title_upper = title.to_upper()
-	is_victory = _is_game_over_title_victory(title)
-	var is_defeat = (
-		"DEFEAT" in title_upper or 
-		"DERROTA" in title_upper or 
-		"ELIMINAT" in title_upper or 
-		"💀" in title
-	)
+	var positive_banner = _is_positive_banner_style(title)
 
 	var card_sb = StyleBoxFlat.new()
 	card_sb.set_corner_radius_all(12)
@@ -8879,7 +9044,7 @@ func _apply_game_over_banner_styling(title: String) -> void:
 	card_sb.shadow_offset = Vector2(0, 6)
 	card_sb.shadow_color = Color(0, 0, 0, 0.75)
 
-	if is_defeat and not is_victory:
+	if not positive_banner:
 		card_sb.bg_color = Color("#171118")
 		card_sb.border_color = Color("#ef4444")
 		card_sb.set_border_width_all(3)
@@ -8903,7 +9068,7 @@ func _apply_game_over_banner_styling(title: String) -> void:
 	if game_over_card:
 		game_over_card.add_theme_stylebox_override("panel", card_sb)
 
-	_style_game_over_buttons(is_victory)
+	_style_game_over_buttons(positive_banner)
 
 func _style_game_over_buttons(is_victory: bool) -> void:
 	if btn_restart:

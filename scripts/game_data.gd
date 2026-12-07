@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.6"
+const GAME_VERSION: String = "v0.8.7"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -334,8 +334,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "Sus ataques nunca fallan e ignoran evasión y reducciones de precisión."
 	},
 	"Levitate": {
-		"en": "Immune to Ground moves and Sandstorm.",
-		"es": "Inmune a ataques tipo Tierra y Tormenta de Arena."
+		"en": "Takes 50% less DMG from Ground moves and is immune to Sandstorm.",
+		"es": "Recibe 50% menos DMG de ataques tipo Tierra y es inmune a Tormenta de Arena."
 	},
 	"Magic Bounce": {
 		"en": "Negates enemy status ailments and reflects them back.",
