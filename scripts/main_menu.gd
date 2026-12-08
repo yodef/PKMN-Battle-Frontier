@@ -2035,7 +2035,7 @@ func update_adventure_episodes_ui() -> void:
 		ep8_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if ep8_completed else (Color(1, 1, 1) if ep8_unlocked else Color(0.5, 0.6, 0.7)))
 	var ep8_rewards_lbl = get_node_or_null("AdventureEpisodesModal/Box/EpisodesScroll/EpisodesVBox/CardAdventureEp8/Margin/Ep8VBox/Ep8Rewards") as Label
 	if ep8_rewards_lbl:
-		ep8_rewards_lbl.text = "Battles: 4  |  Rewards: 💎 80 Diamonds & Earth Badge"
+		ep8_rewards_lbl.text = "Battles: %d  |  Rewards: 💎 80 Diamonds & Earth Badge" % GameData.get_adventure_episode_total_stages_all_routes(8)
 		ep8_rewards_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65) if ep8_unlocked else Color(0.5, 0.6, 0.7))
 
 	if not ep8_unlocked:
@@ -2528,19 +2528,19 @@ func _setup_adventure_ep5_routes_modal() -> void:
 			"id": "rocket_hideout",
 			"name": "Base Secreta del Team Rocket",
 			"desc": "Infiltrate Team Rocket's underground base in Celadon and defeat Boss Giovanni!",
-			"rewards": "5 Combates  |  Reward: 💎 20 Diamonds • Unlocks Tower & Gym"
+			"rewards": "%d Combates  |  Reward: 💎 20 Diamonds • Unlocks Tower & Gym" % GameData.get_adventure_route_stage_count(5, "rocket_hideout")
 		},
 		{
 			"id": "pokemon_tower",
 			"name": "Torre Pokémon (Lavender Town)",
 			"desc": "Climb the haunted tower, calm the restless ghosts and free the possessed trainer!",
-			"rewards": "4 Combates  |  Reward: 💎 15 Diamonds & 🎶 Poké Flute (Permanent Item)"
+			"rewards": "%d Combates  |  Reward: 💎 15 Diamonds & 🎶 Poké Flute (Permanent Item)" % GameData.get_adventure_route_stage_count(5, "pokemon_tower")
 		},
 		{
 			"id": "fuchsia_gym",
 			"name": "Gimnasio de Koga (Fuchsia City)",
 			"desc": "Challenge Ninja Master Koga and his toxic masters to win the Soul Badge!",
-			"rewards": "3 Combates  |  Reward: 💎 15 Diamonds & 🏅 Soul Badge • Unlocks Ep. VI"
+			"rewards": "%d Combates  |  Reward: 💎 15 Diamonds & 🏅 Soul Badge • Unlocks Ep. VI" % GameData.get_adventure_route_stage_count(5, "fuchsia_gym")
 		}
 	]
 	
@@ -2766,24 +2766,27 @@ func _setup_adventure_ep6_routes_modal() -> void:
 	routes_vbox.add_theme_constant_override("separation", 10)
 	scroll.add_child(routes_vbox)
 	
+	var c_silph = GameData.get_adventure_route_stage_count(6, "silph_co")
+	var c_dojo = GameData.get_adventure_route_stage_count(6, "fighting_dojo")
+	var c_saffron = GameData.get_adventure_route_stage_count(6, "saffron_gym")
 	var routes_def = [
 		{
 			"id": "silph_co",
-			"name": "Torre Silph S. A. (6 Combates)",
+			"name": "Torre Silph S. A. (%d Combates)" % c_silph,
 			"desc": "Infiltrate the 11-floor Silph Co. corporate skyscraper taken hostage by Team Rocket and defeat Boss Giovanni!",
-			"rewards": "6 Combates  |  Reward: 💎 20 Diamonds • Unlocks Saffron Gym & PokéDojo"
+			"rewards": "%d Combates  |  Reward: 💎 20 Diamonds • Unlocks Saffron Gym & PokéDojo" % c_silph
 		},
 		{
 			"id": "fighting_dojo",
-			"name": "PokéDojo de Ciudad Azafrán (4 Combates)",
+			"name": "PokéDojo de Ciudad Azafrán (%d Combates)" % c_dojo,
 			"desc": "Challenge the black-belt masters of the Fighting Dojo and defeat Champion Koichi!",
-			"rewards": "4 Combates  |  Reward: 💎 20 Diamonds & 🥋 Cartas Hitmonlee + Hitmonchan"
+			"rewards": "%d Combates  |  Reward: 💎 20 Diamonds & 🥋 Cartas Hitmonlee + Hitmonchan" % c_dojo
 		},
 		{
 			"id": "saffron_gym",
-			"name": "Gimnasio de Sabrina (4 Combates)",
+			"name": "Gimnasio de Sabrina (%d Combates)" % c_saffron,
 			"desc": "Step into the teleporter maze of Saffron Gym and challenge Psychic Master Sabrina!",
-			"rewards": "4 Combates  |  Reward: 💎 20 Diamonds & 🏅 Marsh Badge • Unlocks Ep. VII"
+			"rewards": "%d Combates  |  Reward: 💎 20 Diamonds & 🏅 Marsh Badge • Unlocks Ep. VII" % c_saffron
 		}
 	]
 	
