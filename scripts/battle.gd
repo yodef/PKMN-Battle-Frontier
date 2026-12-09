@@ -2003,6 +2003,14 @@ func get_effective_move_cost(move, attacker = null, defender = null) -> int:
 			cost += 1
 	return cost
 
+func get_effective_min_energy_req(move, attacker = null, defender = null) -> int:
+	if not move:
+		return 1
+	var eff_cost = get_effective_move_cost(move, attacker, defender)
+	if move.min_energy_req >= move.cost:
+		return eff_cost
+	return min(move.min_energy_req, eff_cost)
+
 func _scale_pct_bonus(base_val: int, pct: float) -> int:
 	if base_val <= 0 or pct <= 0.0:
 		return 0
@@ -3344,10 +3352,11 @@ func execute_enemy_ai() -> void:
 		if not m or m.base_damage <= 0:
 			continue
 		var m_eff_cost = get_effective_move_cost(m, e, p)
+		var m_eff_min = get_effective_min_energy_req(m, e, p)
 		var m_pot_dmg = calculate_predicted_damage(e, p, m, m_eff_cost, false)
 		if m_pot_dmg > active_max_potential_dmg:
 			active_max_potential_dmg = m_pot_dmg
-		if e.current_energy >= m.min_energy_req:
+		if e.current_energy >= m_eff_min:
 			var m_spend = min(e.current_energy, m_eff_cost)
 			var m_now_dmg = calculate_predicted_damage(e, p, m, m_spend, false)
 			if m_now_dmg >= p.current_hp:
@@ -3436,10 +3445,12 @@ func execute_enemy_ai() -> void:
 	# Costos efectivos (considera Pressure) y daño predicho real con la energía disponible
 	var eff_c1 = get_effective_move_cost(move1, e, p)
 	var eff_c2 = get_effective_move_cost(move2, e, p)
+	var eff_min1 = get_effective_min_energy_req(move1, e, p)
+	var eff_min2 = get_effective_min_energy_req(move2, e, p)
 	var spend1 = min(e.current_energy, eff_c1)
 	var spend2 = min(e.current_energy, eff_c2)
-	var can_m1 = (e.current_energy >= move1.min_energy_req)
-	var can_m2 = (e.current_energy >= move2.min_energy_req)
+	var can_m1 = (e.current_energy >= eff_min1)
+	var can_m2 = (e.current_energy >= eff_min2)
 	var full_m1 = (e.current_energy >= eff_c1)
 	var full_m2 = (e.current_energy >= eff_c2)
 	var pred1 = calculate_predicted_damage(e, p, move1, spend1, false) if (can_m1 and move1.base_damage > 0) else 0
@@ -3563,8 +3574,10 @@ func enemy_do_recover(force_recover: bool = false) -> void:
 		var move2 = e.moves[1]
 		var eff_c1 = get_effective_move_cost(move1, e, p)
 		var eff_c2 = get_effective_move_cost(move2, e, p)
-		var pred1 = calculate_predicted_damage(e, p, move1, min(e.current_energy, eff_c1), false) if (e.current_energy >= move1.min_energy_req and move1.base_damage > 0) else 0
-		var pred2 = calculate_predicted_damage(e, p, move2, min(e.current_energy, eff_c2), false) if (e.current_energy >= move2.min_energy_req and move2.base_damage > 0) else 0
+		var eff_min1 = get_effective_min_energy_req(move1, e, p)
+		var eff_min2 = get_effective_min_energy_req(move2, e, p)
+		var pred1 = calculate_predicted_damage(e, p, move1, min(e.current_energy, eff_c1), false) if (e.current_energy >= eff_min1 and move1.base_damage > 0) else 0
+		var pred2 = calculate_predicted_damage(e, p, move2, min(e.current_energy, eff_c2), false) if (e.current_energy >= eff_min2 and move2.base_damage > 0) else 0
 		if pred2 >= pred1 and pred2 > 0:
 			perform_attack(e, p, move2, false, min(e.current_energy, eff_c2), enemy_card_img, player_card_img)
 			var next_timer = get_tree().create_timer(2.4)
@@ -3807,7 +3820,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		update_ui()
 		return
 
-	if eff_cost < move.cost and not is_charged_release:
+	if move.name == "Quick Attack" and eff_cost < move.cost and not is_charged_release:
 		note_text += " [color=cyan](-1⚡)[/color]"
 
 	# 1. Chequeo de Amnesia del rival
@@ -6847,7 +6860,7 @@ func _on_move_button_pressed(move_idx: int) -> void:
 		return
 	var move = actor.moves[move_idx]
 	var eff_cost = get_effective_move_cost(move, actor, defender)
-	var eff_min = min(move.min_energy_req, eff_cost)
+	var eff_min = get_effective_min_energy_req(move, actor, defender)
 	
 	var act_side = "ENEMY" if is_p2 else "PLAYER"
 	if actor.current_energy < eff_min:
@@ -8361,7 +8374,7 @@ func update_single_move_ui(move_idx: int, move, slots_container: BoxContainer, b
 	btn.expand_icon = false
 	
 	var base_cost = get_effective_move_cost(move, p, active_e)
-	var min_cost = min(move.min_energy_req, base_cost)
+	var min_cost = get_effective_min_energy_req(move, p, active_e)
 	var max_cost = base_cost
 	var can_fraction = (base_cost > 0 and min_cost < base_cost)
 	
