@@ -1994,6 +1994,8 @@ func get_effective_move_cost(move, attacker = null, defender = null) -> int:
 	if move.name == "Quick Attack" and attacker and defender:
 		if get_pokemon_effective_speed(attacker, defender) > get_pokemon_effective_speed(defender, attacker):
 			cost = max(1, cost - 1)
+	if move.effect_type == "MULTI_ATTACK" and attacker:
+		cost = min(cost, max(1, attacker.max_energy))
 	if defender and defender.current_hp > 0 and defender.has_passive and defender.passive_name == "Pressure" and cost > 0:
 		if attacker:
 			cost = min(attacker.max_energy, cost + 1)
@@ -2043,8 +2045,12 @@ func calculate_move_damage(move, energy_spent: int, eff_cost: int = -1, attacker
 	var c = eff_cost if eff_cost >= 0 else (move.cost if ("cost" in move) else 0)
 	var base_pow: float = float(base_dmg_val)
 	if not is_charged_release and c > 1 and energy_spent < c:
-		var fraction = float(energy_spent) / float(c)
-		base_pow = base_pow * fraction
+		if move.effect_type == "MINIMIZE":
+			var missing = c - energy_spent
+			base_pow = maxf(1.0, base_pow - float(missing * 12))
+		else:
+			var fraction = float(energy_spent) / float(c)
+			base_pow = base_pow * fraction
 	
 	if attacker != null and defender != null:
 		var atk_val: float = float(attacker.get_effective_attack() if (attacker is Object and attacker.has_method("get_effective_attack")) else (attacker.get("attack", 10) if (attacker is Dictionary and "attack" in attacker) else 10))
@@ -3943,8 +3949,8 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			if move.name in ["Bone Rush", "Fury Swipes"]:
 				base_roll = 9 if randf() < 0.5 else 8
 			elif move.name == "Icicle Spear":
-				base_roll = 11 if randf() < 0.5 else 10
-			else: # Bullet Seed, Fury Attack
+				base_roll = 10 if randf() < 0.5 else 9
+			else: # Bullet Seed, Fury Attack, Comet Punch, Arm Thrust, Triple Kick, Rock Blast
 				base_roll = 8 if randf() < 0.5 else 7
 				
 			var is_crit = (randf() < 0.25)
@@ -3973,13 +3979,11 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		var spent_for_calc = eff_cost if is_charged_release else energy_to_spend
 		raw_damage = calculate_move_damage(move, spent_for_calc, eff_cost, attacker, defender, is_charged_release)
 		if not is_full_energy and eff_cost > 1 and not is_charged_release:
-			note_text += " [color=yellow](Partial Energy %d/%d⚡: scaled damage)[/color]" % [energy_to_spend, eff_cost]
-		
-		# Close Combat (MINIMIZE): penalización por energía faltante
-		if move.effect_type == "MINIMIZE" and energy_to_spend < eff_cost:
-			var missing = eff_cost - energy_to_spend
-			raw_damage = max(1, raw_damage - (missing * 6))
-			note_text += " [color=yellow](Close Combat: -%d DMG for partial energy)[/color]" % (missing * 6)
+			if move.effect_type == "MINIMIZE":
+				var missing = eff_cost - energy_to_spend
+				note_text += " [color=yellow](Close Combat: -%d base DMG for partial energy)[/color]" % (missing * 12)
+			else:
+				note_text += " [color=yellow](Partial Energy %d/%d⚡: scaled damage)[/color]" % [energy_to_spend, eff_cost]
 
 	# 8. Modificadores de daño del atacante
 	if attacker.held_item in ["wise_glasses", "lentes_especiales", "gafas_especiales"] and raw_damage > 0:
@@ -6538,15 +6542,13 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 		var at_val = int(round(defender.current_hp * 0.5))
 		dmg = max(1, min(25, at_val) if is_boss_target else at_val)
 	elif move.effect_type == "MULTI_ATTACK":
-		var avg_hit = 5 if move.name == "Icicle Spear" else (4 if move.name in ["Bone Rush", "Fury Swipes"] else 3)
+		var avg_hit: float = 10.5 if move.name == "Icicle Spear" else (9.5 if move.name in ["Bone Rush", "Fury Swipes"] else 8.5)
 		var atk_val: float = float(attacker.get_effective_attack() if (attacker is Object and attacker.has_method("get_effective_attack")) else (attacker.get("attack", 10) if (attacker is Dictionary and "attack" in attacker) else 10))
 		var def_val: float = float(defender.get_effective_defense() if (defender is Object and defender.has_method("get_effective_defense")) else (defender.get("defense", 10) if (defender is Dictionary and "defense" in defender) else 10))
 		var ratio: float = atk_val / maxf(1.0, def_val)
-		dmg = max(1, int(round(float(energy_spent * avg_hit) * ratio)))
+		dmg = max(1, int(round(float(energy_spent) * avg_hit * ratio)))
 	else:
 		dmg = calculate_move_damage(move, energy_spent, eff_cost, attacker, defender)
-		if move.effect_type == "MINIMIZE" and energy_spent < eff_cost:
-			dmg = max(1, dmg - ((eff_cost - energy_spent) * 6))
 
 	# Bonos del atacante (pasivas unificadas)
 	var pred_off = _apply_offensive_passives(dmg, attacker, defender, move, att_spd, def_spd)
@@ -6742,7 +6744,8 @@ func open_energy_select_modal(move, initial_boosted: bool, max_spend: int) -> vo
 	
 	# Caso 1: Ataque Múltiple (Fury Attack)
 	if move.effect_type == "MULTI_ATTACK":
-		var limit = clamp(p.current_energy, 1, move.cost)
+		var eff_multi_cap = get_effective_move_cost(move, p, e)
+		var limit = clamp(p.current_energy, 1, eff_multi_cap)
 		for amt in range(1, limit + 1):
 			var btn = Button.new()
 			btn.custom_minimum_size = Vector2(0, 48)
@@ -6753,11 +6756,12 @@ func open_energy_select_modal(move, initial_boosted: bool, max_spend: int) -> vo
 				lightning += "⚡"
 				
 			var remate_note = ""
-			if amt * 2 >= e.current_hp:
+			var per_min = 9 if move.name == "Icicle Spear" else (8 if move.name in ["Bone Rush", "Fury Swipes"] else 7)
+			if amt * per_min >= e.current_hp:
 				remate_note = "  ✨ [Ideal finisher!]"
 				btn.modulate = Color(0.3, 1.0, 0.4)
 				
-			var hit_desc = "4-8 DMG/hit (25% Crit)" if move.name == "Icicle Spear" else ("3-7 DMG/hit (25% Crit)" if move.name in ["Bone Rush", "Fury Swipes"] else "2-5 DMG/hit (25% Crit)")
+			var hit_desc = "9-10 DMG/hit (25% Crit)" if move.name == "Icicle Spear" else ("8-9 DMG/hit (25% Crit)" if move.name in ["Bone Rush", "Fury Swipes"] else "7-8 DMG/hit (25% Crit)")
 			btn.text = "%s %d Hit%s [Uses %d⚡]%s\n(%s • Save %d⚡)" % [
 				lightning, amt, "s" if amt > 1 else "", amt, remate_note, hit_desc, p.current_energy - amt
 			]
@@ -8428,8 +8432,8 @@ func update_single_move_ui(move_idx: int, move, slots_container: BoxContainer, b
 	
 	if move.effect_type == "MULTI_ATTACK":
 		var hits = max(1, current_selected)
-		var per_hit_min = 10 if move.name == "Icicle Spear" else (8 if move.name in ["Bone Rush", "Fury Swipes"] else 7)
-		var per_hit_max = 18 if move.name == "Icicle Spear" else (15 if move.name in ["Bone Rush", "Fury Swipes"] else 13)
+		var per_hit_min = 9 if move.name == "Icicle Spear" else (8 if move.name in ["Bone Rush", "Fury Swipes"] else 7)
+		var per_hit_max = 15 if move.name == "Icicle Spear" else (14 if move.name in ["Bone Rush", "Fury Swipes"] else 12)
 		var est_min = hits * per_hit_min
 		var est_max = hits * per_hit_max
 		var ko_tag = " • ✨ KO" if (active_e and est_min >= active_e.current_hp and active_e.current_hp > 0) else ""
