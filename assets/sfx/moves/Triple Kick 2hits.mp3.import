@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://baikm6cxyulkf"
+path="res://.godot/imported/Triple Kick 2hits.mp3-e1f5e741c88d583227931ae9bdca0f8e.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Triple Kick 2hits.mp3"
+dest_files=["res://.godot/imported/Triple Kick 2hits.mp3-e1f5e741c88d583227931ae9bdca0f8e.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

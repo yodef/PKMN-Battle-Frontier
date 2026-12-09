@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://d4iq54yjjpe1y"
+path="res://.godot/imported/Knock Off.mp3-39086917f4d6c3ccce66502799c76d0d.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Knock Off.mp3"
+dest_files=["res://.godot/imported/Knock Off.mp3-39086917f4d6c3ccce66502799c76d0d.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

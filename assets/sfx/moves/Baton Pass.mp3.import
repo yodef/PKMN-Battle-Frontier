@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://8fe77odw46b0"
+path="res://.godot/imported/Baton Pass.mp3-4a9e694dddf3390d3bd086114ee90fda.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Baton Pass.mp3"
+dest_files=["res://.godot/imported/Baton Pass.mp3-4a9e694dddf3390d3bd086114ee90fda.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

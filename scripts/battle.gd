@@ -97,6 +97,7 @@ func is_crystal_onix_boss_battle() -> bool:
 var bgm_player: AudioStreamPlayer = null
 var player_status_overlay: StatusFXOverlay = null
 var enemy_status_overlay: StatusFXOverlay = null
+var move_vfx_overlay: MoveVFXOverlay = null
 
 const SPEED_LEVELS: Array[float] = [1.0, 1.5, 2.0, 3.0]
 const SPEED_LABELS: Array[String] = ["⏩ 1x", "⏩ 1.5x", "⏩ 2x", "⏩ 3x"]
@@ -564,6 +565,11 @@ func _setup_status_overlays() -> void:
 		enemy_status_overlay.z_as_relative = true
 		enemy_status_overlay.z_index = 2
 		enemy_card_img.add_child(enemy_status_overlay)
+	if not move_vfx_overlay:
+		move_vfx_overlay = MoveVFXOverlay.new()
+		move_vfx_overlay.name = "MoveVFXOverlay"
+		move_vfx_overlay.z_index = 9
+		add_child(move_vfx_overlay)
 
 # --- MODAL DE DETALLES DE POKÉMON Y MOVIMIENTOS EN COMBATE ---
 var details_modal: Control
@@ -3789,6 +3795,8 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		else:
 			log_action("☀️ [b]%s[/b] %s [color=lightgreen]%s[/color]!" % [attacker.name, GameData.tr_text("charges", "carga"), move.name], move_side)
 			spawn_floating_combat_text(attacker_visual, "Charging! ☀️", Color("#facc15"))
+		if move_vfx_overlay and is_instance_valid(move_vfx_overlay):
+			move_vfx_overlay.play_move_vfx("Charge", move.type, "CHARGE", 0, attacker_visual, attacker_visual)
 		GameData.play_move_sfx(move.name)
 		update_ui()
 		return
@@ -4977,6 +4985,8 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			], move_side)
 	
 	lunge_card(attacker_visual, attacker == get_active_player())
+	if move_vfx_overlay and is_instance_valid(move_vfx_overlay):
+		move_vfx_overlay.play_move_vfx(move.name, move.type, move.effect_type, move.base_damage, attacker_visual, defender_visual)
 	GameData.play_move_sfx(move.name)
 	if final_damage > 0:
 		var is_weakness = GameData.types_match(defender.weakness, move.type)
@@ -5025,15 +5035,15 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			play_damage_hit(defender_visual, move.type, final_damage)
 			spawn_floating_combat_number(defender_visual, -final_damage, false, single_hit_crit or is_weakness, false, single_text)
 		if is_weakness:
-			GameData.play_combat_sfx("hit_super")
+			GameData.play_combat_sfx("hit_super", 0.22)
 			if attacker == get_active_player():
 				GameData.record_super_effective_hit()
 				if GameData.is_campaign_mode:
 					GameData.add_daily_mission_progress("super_effective", 1)
 		elif is_resist:
-			GameData.play_combat_sfx("hit_weak")
+			GameData.play_combat_sfx("hit_weak", 0.22)
 		else:
-			GameData.play_combat_sfx("hit_normal")
+			GameData.play_combat_sfx("hit_normal", 0.22)
 	else:
 		shake_node(defender_visual)
 	if not _pending_online_state_sync.is_empty():

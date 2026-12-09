@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cb3hlmw178gys"
+path="res://.godot/imported/Low Sweep.mp3-bbd900d2e92b5814d789865127943965.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Low Sweep.mp3"
+dest_files=["res://.godot/imported/Low Sweep.mp3-bbd900d2e92b5814d789865127943965.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

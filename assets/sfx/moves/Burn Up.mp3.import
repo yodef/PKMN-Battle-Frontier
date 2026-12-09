@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://drqhync4cscnl"
+path="res://.godot/imported/Burn Up.mp3-23eabb6206c2d69a0d6b0e20d6bce709.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Burn Up.mp3"
+dest_files=["res://.godot/imported/Burn Up.mp3-23eabb6206c2d69a0d6b0e20d6bce709.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

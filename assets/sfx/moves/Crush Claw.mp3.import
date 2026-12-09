@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://duvw2r6th47rr"
+path="res://.godot/imported/Crush Claw.mp3-8f572c67eaecce6b31a4ccc4fb619447.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Crush Claw.mp3"
+dest_files=["res://.godot/imported/Crush Claw.mp3-8f572c67eaecce6b31a4ccc4fb619447.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

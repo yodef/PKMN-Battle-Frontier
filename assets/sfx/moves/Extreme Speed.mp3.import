@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://c6qxb33awn8i4"
+path="res://.godot/imported/Extreme Speed.mp3-8e93e7229126e560286c07ffe41ddf5e.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Extreme Speed.mp3"
+dest_files=["res://.godot/imported/Extreme Speed.mp3-8e93e7229126e560286c07ffe41ddf5e.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

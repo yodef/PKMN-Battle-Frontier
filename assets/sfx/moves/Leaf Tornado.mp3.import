@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://ey8yb3tbwea2"
+path="res://.godot/imported/Leaf Tornado.mp3-fb99603eae4cfc07045d09365e3c2356.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Leaf Tornado.mp3"
+dest_files=["res://.godot/imported/Leaf Tornado.mp3-fb99603eae4cfc07045d09365e3c2356.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

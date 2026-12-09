@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dqnw6xm0swjwk"
+path="res://.godot/imported/Doom Desire.mp3-02a5020c41e246447a1fd9b5dc5e7a04.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Doom Desire.mp3"
+dest_files=["res://.godot/imported/Doom Desire.mp3-02a5020c41e246447a1fd9b5dc5e7a04.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

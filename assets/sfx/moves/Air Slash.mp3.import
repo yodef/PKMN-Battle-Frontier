@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cyblocn58k7da"
+path="res://.godot/imported/Air Slash.mp3-9b8c1bd0dd47d36534d0d8cf95d3685f.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Air Slash.mp3"
+dest_files=["res://.godot/imported/Air Slash.mp3-9b8c1bd0dd47d36534d0d8cf95d3685f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

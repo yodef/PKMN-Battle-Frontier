@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://d0qfx58pgaiup"
+path="res://.godot/imported/Fire Fang.mp3-e1d7ea3a21fda7dc5a276f82e5391196.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Fire Fang.mp3"
+dest_files=["res://.godot/imported/Fire Fang.mp3-e1d7ea3a21fda7dc5a276f82e5391196.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

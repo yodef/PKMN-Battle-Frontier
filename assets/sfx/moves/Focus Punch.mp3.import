@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://b0i5nm3uwi3v3"
+path="res://.godot/imported/Focus Punch.mp3-f30fae83da2b033cc167c2500cffa6ef.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Focus Punch.mp3"
+dest_files=["res://.godot/imported/Focus Punch.mp3-f30fae83da2b033cc167c2500cffa6ef.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

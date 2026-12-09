@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://ddddrbbh0suhr"
+path="res://.godot/imported/Signal Beam.mp3-b0d43d202b398d31ca3d495259a7da1f.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Signal Beam.mp3"
+dest_files=["res://.godot/imported/Signal Beam.mp3-b0d43d202b398d31ca3d495259a7da1f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

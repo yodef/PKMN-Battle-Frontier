@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://l1eebngp5eox"
+path="res://.godot/imported/Bullet Punch.mp3-2f6d14eeb570ac923b120c5cd1fa107c.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Bullet Punch.mp3"
+dest_files=["res://.godot/imported/Bullet Punch.mp3-2f6d14eeb570ac923b120c5cd1fa107c.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

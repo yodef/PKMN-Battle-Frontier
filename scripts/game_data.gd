@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.8.8"
+const GAME_VERSION: String = "v0.9.0"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -8666,8 +8666,11 @@ func apply_booster_pack_foil_overlay(target_node: Control, region_color: Color) 
 
 # --- GESTIÓN DE AUDIO SFX (ORIGINALES GBA EN PKMN/MOVES_SFX) ---
 const SFX_FOLDER_PATH: String = "D:/Games/Pokemon Battle Frontier/PKMN/MOVES_SFX/"
-var sfx_audio_cache: Dictionary = {} # filename -> AudioStreamMP3
+var sfx_audio_cache: Dictionary = {} # filename -> AudioStream
 var sfx_player_node: AudioStreamPlayer = null
+var sfx_player_pool: Array[AudioStreamPlayer] = []
+var _sfx_pool_idx: int = 0
+const SFX_POOL_SIZE: int = 6
 
 const SFX_THEMATIC_FALLBACKS: Dictionary = {
 	"fury attack": "Fury Attack 2hits.mp3",
@@ -8844,40 +8847,73 @@ func get_move_sfx_stream(move_name_or_id: String) -> AudioStream:
 		
 	return null
 
-func play_move_sfx(move_name_or_id: String) -> void:
+func play_move_sfx(move_name_or_id: String, delay_sec: float = 0.0) -> void:
 	var stream = get_move_sfx_stream(move_name_or_id)
-	play_custom_sfx(stream)
+	play_custom_sfx(stream, delay_sec)
 
-func play_combat_sfx(sfx_type: String) -> void:
+func play_combat_sfx(sfx_type: String, delay_sec: float = 0.0) -> void:
 	var filename = ""
 	match sfx_type:
 		"hit_normal": filename = "Hit Normal Damage.mp3"
 		"hit_super": filename = "Hit Super Effective.mp3"
 		"hit_weak": filename = "Hit Weak Not Very Effective.mp3"
-		"heal": filename = "In-Battle Heal HP Restore.mp3"
+		"heal", "potion", "potion.wav": filename = "In-Battle Heal HP Restore.mp3"
 		"faint": filename = "In-Battle Faint No Health.mp3"
 		"switch": filename = "In-Battle Recall Switch Pokeball.mp3"
 		"purchase": filename = "purchase.wav"
 		"use": filename = "use.wav"
-		"power_up", "power up", "recharge": filename = "power up.wav"
+		"click": filename = "pick.wav"
+		"level_up": filename = "EXP.wav"
+		"power_up", "power up", "power up.wav", "recharge": filename = "power up.wav"
+		"power_down", "power down", "power down.wav": filename = "power down.wav"
+		"wrong", "error": filename = "wrong.wav"
 		_: filename = sfx_type
 		
 	var stream = get_audio_stream_from_file(filename)
-	play_custom_sfx(stream)
+	play_custom_sfx(stream, delay_sec)
 
-func play_custom_sfx(stream: AudioStream) -> void:
+func _get_free_sfx_player() -> AudioStreamPlayer:
+	# Limpiar referencias inválidas si las hubiera
+	var valid_pool: Array[AudioStreamPlayer] = []
+	for p in sfx_player_pool:
+		if is_instance_valid(p):
+			valid_pool.append(p)
+	sfx_player_pool = valid_pool
+	
+	# Buscar un canal libre primero
+	for p in sfx_player_pool:
+		if not p.playing:
+			return p
+			
+	# Crear nuevo canal hasta SFX_POOL_SIZE para permitir sonidos simultáneos sin cortes
+	if sfx_player_pool.size() < SFX_POOL_SIZE:
+		var new_p = AudioStreamPlayer.new()
+		new_p.name = "GlobalSFXPlayer_%d" % sfx_player_pool.size()
+		add_child(new_p)
+		sfx_player_pool.append(new_p)
+		if sfx_player_node == null or not is_instance_valid(sfx_player_node):
+			sfx_player_node = new_p
+		return new_p
+		
+	# Si todos los canales están ocupados, reciclar por round-robin
+	_sfx_pool_idx = (_sfx_pool_idx + 1) % sfx_player_pool.size()
+	return sfx_player_pool[_sfx_pool_idx]
+
+func play_custom_sfx(stream: AudioStream, delay_sec: float = 0.0) -> void:
 	if not stream:
 		return
 	if settings_sfx_muted or settings_sfx_volume <= 0.01:
 		return
-	if not sfx_player_node or not is_instance_valid(sfx_player_node):
-		sfx_player_node = AudioStreamPlayer.new()
-		sfx_player_node.name = "GlobalSFXPlayer"
-		add_child(sfx_player_node)
-		
-	sfx_player_node.stream = stream
-	sfx_player_node.volume_db = get_sfx_db()
-	sfx_player_node.play()
+	if delay_sec > 0.0 and is_inside_tree():
+		get_tree().create_timer(delay_sec).timeout.connect(func():
+			if is_instance_valid(self):
+				play_custom_sfx(stream, 0.0)
+		)
+		return
+	var player = _get_free_sfx_player()
+	player.stream = stream
+	player.volume_db = get_sfx_db()
+	player.play()
 
 const BOOSTER_PACK_CARD_COUNT: int = 6
 const SPECIAL_BOOSTER_PACK_CARD_COUNT: int = 5

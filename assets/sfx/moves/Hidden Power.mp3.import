@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cgsbvpknb4kh"
+path="res://.godot/imported/Hidden Power.mp3-19c270dc6de2b1441d4e33177427508e.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Hidden Power.mp3"
+dest_files=["res://.godot/imported/Hidden Power.mp3-19c270dc6de2b1441d4e33177427508e.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

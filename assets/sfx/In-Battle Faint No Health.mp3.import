@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cpko64ims5no"
+path="res://.godot/imported/In-Battle Faint No Health.mp3-117035198d1aa0036d6065e0009a68ab.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/In-Battle Faint No Health.mp3"
+dest_files=["res://.godot/imported/In-Battle Faint No Health.mp3-117035198d1aa0036d6065e0009a68ab.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

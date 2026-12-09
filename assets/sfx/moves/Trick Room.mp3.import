@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://b6oln017qvf76"
+path="res://.godot/imported/Trick Room.mp3-32445c1f72b4dc2650e54dadf9713d24.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Trick Room.mp3"
+dest_files=["res://.godot/imported/Trick Room.mp3-32445c1f72b4dc2650e54dadf9713d24.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

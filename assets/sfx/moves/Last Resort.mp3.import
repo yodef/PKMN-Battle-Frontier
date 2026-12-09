@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dcpia1qs58ais"
+path="res://.godot/imported/Last Resort.mp3-c8c166a7499963aa4526340f11d013da.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Last Resort.mp3"
+dest_files=["res://.godot/imported/Last Resort.mp3-c8c166a7499963aa4526340f11d013da.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://buokgrrxsq17b"
+path="res://.godot/imported/Hammer Arm.mp3-b1981dcfbe408022f30039698be17a6a.mp3str"
+
+[deps]
+
+source_file="res://assets/sfx/moves/Hammer Arm.mp3"
+dest_files=["res://.godot/imported/Hammer Arm.mp3-b1981dcfbe408022f30039698be17a6a.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
