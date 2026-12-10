@@ -24,6 +24,10 @@ var _handshake_session_id: String = ""
 var _handshake_poll_timer: float = 0.0
 var _handshake_http: HTTPRequest = null
 
+var _leaderboard_cache: Array[Dictionary] = []
+var _leaderboard_cache_msec: int = 0
+const LEADERBOARD_CACHE_TTL_MS: int = 30000
+
 func _get_nocache_headers(content_type_json: bool = false) -> PackedStringArray:
 	var hdrs = [
 		"Cache-Control: no-cache, no-store, must-revalidate",
@@ -364,16 +368,35 @@ func save_profile_to_cloud(account_key: String, save_dict: Dictionary, callback:
 		for ep in comp_eps:
 			eps_array_vals.append({ "integerValue": int(ep) })
 
+	var lb_entry = GameData.extract_leaderboard_entry_from_save_dict(save_dict, doc_id)
+
 	var payload = {
 		"fields": {
 			"email": { "stringValue": p_email },
 			"trainer_alias": { "stringValue": p_name },
 			"trainer_name": { "stringValue": p_name },
 			"profile_id": { "stringValue": p_id },
+			"avatar": { "stringValue": str(lb_entry.get("avatar", "leaf")) },
 			"diamonds": { "integerValue": diamonds },
 			"rare_candies": { "integerValue": candies },
 			"gold": { "integerValue": gold },
 			"completed_episodes": { "arrayValue": { "values": eps_array_vals } },
+			"frontier_score": { "integerValue": int(lb_entry.get("frontier_score", 0)) },
+			"pokedex_count": { "integerValue": int(lb_entry.get("pokedex_count", 0)) },
+			"legendary_count": { "integerValue": int(lb_entry.get("legendary_count", 0)) },
+			"maxed_lines": { "integerValue": int(lb_entry.get("maxed_lines", 0)) },
+			"upgrade_levels": { "integerValue": int(lb_entry.get("upgrade_levels", 0)) },
+			"battles_won": { "integerValue": int(lb_entry.get("battles_won", 0)) },
+			"battles_total": { "integerValue": int(lb_entry.get("battles_total", 0)) },
+			"win_rate_x10": { "integerValue": int(lb_entry.get("win_rate_x10", 0)) },
+			"stadium_wins": { "integerValue": int(lb_entry.get("stadium_wins", 0)) },
+			"championships_won": { "integerValue": int(lb_entry.get("championships_won", 0)) },
+			"episodes_cleared": { "integerValue": int(lb_entry.get("episodes_cleared", 0)) },
+			"tournaments_won": { "integerValue": int(lb_entry.get("tournaments_won", 0)) },
+			"coop_clears": { "integerValue": int(lb_entry.get("coop_clears", 0)) },
+			"coop_battles_won": { "integerValue": int(lb_entry.get("coop_battles_won", 0)) },
+			"achievements_count": { "integerValue": int(lb_entry.get("achievements_count", 0)) },
+			"no_item_wins": { "integerValue": int(lb_entry.get("no_item_wins", 0)) },
 			"save_json": { "stringValue": json_str },
 			"updated_at": { "stringValue": now_iso },
 			"last_activity_at": { "stringValue": now_iso },
@@ -888,6 +911,163 @@ func fetch_incoming_friend_additions(callback: Callable) -> void:
 		http.queue_free()
 		if callback.is_valid():
 			callback.call(false, [], "Failed to initiate incoming friends request.")
+
+# ==============================================================================
+#  LEADERBOARD (GLOBAL & FRIENDS RANKINGS FROM FIRESTORE TRAINERS)
+# ==============================================================================
+func _fs_int(fields: Dictionary, key: String, fallback: int = 0) -> int:
+	if fields.has(key) and fields[key] is Dictionary:
+		if fields[key].has("integerValue"):
+			return int(fields[key]["integerValue"])
+		if fields[key].has("doubleValue"):
+			return int(fields[key]["doubleValue"])
+	return fallback
+
+func _fs_str(fields: Dictionary, key: String, fallback: String = "") -> String:
+	if fields.has(key) and fields[key] is Dictionary and fields[key].has("stringValue"):
+		return str(fields[key]["stringValue"]).strip_edges()
+	return fallback
+
+func _parse_trainer_doc_to_leaderboard_entry(doc: Dictionary) -> Dictionary:
+	if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
+		return {}
+	var fields: Dictionary = doc["fields"]
+	var doc_id = str(doc.get("name", "")).get_file()
+	if fields.has("frontier_score") and fields["frontier_score"] is Dictionary:
+		var alias = _fs_str(fields, "trainer_alias", _fs_str(fields, "trainer_name", "Trainer"))
+		if alias.is_empty():
+			alias = "Trainer"
+		var b_won = _fs_int(fields, "battles_won", 0)
+		var b_tot = maxi(b_won, _fs_int(fields, "battles_total", 0))
+		var wr_x10 = _fs_int(fields, "win_rate_x10", int(round((float(b_won) / float(b_tot)) * 1000.0)) if b_tot > 0 else 0)
+		var e := {
+			"doc_id": doc_id,
+			"trainer_alias": alias,
+			"profile_id": _fs_str(fields, "profile_id", ""),
+			"email": _fs_str(fields, "email", "").to_lower(),
+			"avatar": _fs_str(fields, "avatar", "leaf"),
+			"pokedex_count": _fs_int(fields, "pokedex_count", 0),
+			"legendary_count": _fs_int(fields, "legendary_count", 0),
+			"maxed_lines": _fs_int(fields, "maxed_lines", 0),
+			"upgrade_levels": _fs_int(fields, "upgrade_levels", 0),
+			"battles_won": b_won,
+			"battles_total": b_tot,
+			"win_rate_x10": wr_x10,
+			"stadium_wins": _fs_int(fields, "stadium_wins", 0),
+			"championships_won": _fs_int(fields, "championships_won", 0),
+			"episodes_cleared": _fs_int(fields, "episodes_cleared", 0),
+			"tournaments_won": _fs_int(fields, "tournaments_won", 0),
+			"coop_clears": _fs_int(fields, "coop_clears", 0),
+			"coop_battles_won": _fs_int(fields, "coop_battles_won", 0),
+			"achievements_count": _fs_int(fields, "achievements_count", 0),
+			"no_item_wins": _fs_int(fields, "no_item_wins", 0),
+			"last_active_unix": _fs_int(fields, "last_active_unix", 0),
+			"is_self": false
+		}
+		e["frontier_score"] = GameData.compute_frontier_score(e)
+		return e
+	# Legacy trainer doc (pre-v0.9.4): compute full leaderboard entry from save_json
+	var save_data = parse_trainer_doc_to_save_data(fields)
+	if save_data.is_empty():
+		return {}
+	var legacy_e = GameData.extract_leaderboard_entry_from_save_dict(save_data, doc_id)
+	legacy_e["is_self"] = false
+	if int(legacy_e.get("last_active_unix", 0)) <= 0:
+		legacy_e["last_active_unix"] = _fs_int(fields, "last_active_unix", 0)
+	return legacy_e
+
+func _merge_self_into_leaderboard(entries: Array[Dictionary]) -> Array[Dictionary]:
+	var my_entry = GameData.get_my_leaderboard_entry()
+	var my_email = str(my_entry.get("email", "")).strip_edges().to_lower()
+	var my_pid = str(my_entry.get("profile_id", "")).strip_edges().to_lower()
+	var my_doc = sanitize_account_key(str(my_entry.get("doc_id", "")))
+	var my_alias = str(my_entry.get("trainer_alias", "")).strip_edges().to_lower()
+	my_entry["doc_id"] = my_doc
+	var out: Array[Dictionary] = []
+	var found_self = false
+	for raw in entries:
+		var e: Dictionary = raw.duplicate()
+		var e_email = str(e.get("email", "")).strip_edges().to_lower()
+		var e_pid = str(e.get("profile_id", "")).strip_edges().to_lower()
+		var e_doc = str(e.get("doc_id", "")).strip_edges().to_lower()
+		var e_alias = str(e.get("trainer_alias", "")).strip_edges().to_lower()
+		var matches_self = false
+		if not my_email.is_empty() and e_email == my_email:
+			matches_self = true
+		elif not my_pid.is_empty() and e_pid == my_pid:
+			matches_self = true
+		elif not my_doc.is_empty() and e_doc == my_doc:
+			matches_self = true
+		elif not my_alias.is_empty() and my_alias != "trainer" and e_alias == my_alias:
+			matches_self = true
+		if matches_self:
+			if not found_self:
+				out.append(my_entry)
+				found_self = true
+		else:
+			e["is_self"] = false
+			out.append(e)
+	if not found_self:
+		out.append(my_entry)
+	return out
+
+func fetch_leaderboard(callback: Callable, force_refresh: bool = false) -> void:
+	var now_ms = Time.get_ticks_msec()
+	if not force_refresh and not _leaderboard_cache.is_empty() and (now_ms - _leaderboard_cache_msec) < LEADERBOARD_CACHE_TTL_MS:
+		var merged_cached = _merge_self_into_leaderboard(_leaderboard_cache)
+		if callback.is_valid():
+			callback.call(true, merged_cached, "")
+		return
+
+	var url = "%s?key=%s&pageSize=200" % [FIRESTORE_BASE_URL, API_KEY]
+	var http = HTTPRequest.new()
+	http.timeout = 12.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray):
+		http.queue_free()
+		if code >= 200 and code < 300:
+			var parsed = JSON.parse_string(body.get_string_from_utf8())
+			var by_key: Dictionary = {}
+			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("documents"):
+				for doc in parsed.get("documents", []):
+					var e = _parse_trainer_doc_to_leaderboard_entry(doc)
+					if e.is_empty():
+						continue
+					var alias_l = str(e.get("trainer_alias", "Trainer")).strip_edges().to_lower()
+					var f_score = int(e.get("frontier_score", 0))
+					var b_tot = int(e.get("battles_total", 0))
+					var pk_cnt = int(e.get("pokedex_count", 0))
+					# Omit empty untouched default Trainer stubs
+					if alias_l == "trainer" and b_tot <= 0 and pk_cnt <= 4 and f_score <= 30:
+						continue
+					var dedup_k = str(e.get("email", "")).strip_edges().to_lower()
+					if dedup_k.is_empty():
+						dedup_k = str(e.get("profile_id", "")).strip_edges().to_lower()
+					if dedup_k.is_empty():
+						dedup_k = str(e.get("doc_id", "")).strip_edges().to_lower()
+					if dedup_k.is_empty():
+						dedup_k = alias_l
+					if not by_key.has(dedup_k) or int(e.get("frontier_score", 0)) > int(by_key[dedup_k].get("frontier_score", 0)):
+						by_key[dedup_k] = e
+			var fresh_list: Array[Dictionary] = []
+			for k in by_key.keys():
+				fresh_list.append(by_key[k])
+			_leaderboard_cache = fresh_list
+			_leaderboard_cache_msec = Time.get_ticks_msec()
+			var final_list = _merge_self_into_leaderboard(fresh_list)
+			if callback.is_valid():
+				callback.call(true, final_list, "")
+		else:
+			var fallback_list: Array[Dictionary] = [GameData.get_my_leaderboard_entry()]
+			if callback.is_valid():
+				callback.call(false, fallback_list, "HTTP %d" % code)
+	)
+	var err = http.request(url, _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		var fallback_list: Array[Dictionary] = [GameData.get_my_leaderboard_entry()]
+		if callback.is_valid():
+			callback.call(false, fallback_list, "Request error %d" % err)
 
 func _parse_firestore_room_unix(doc: Dictionary, fields: Dictionary) -> int:
 	if fields.has("updated_unix") and fields["updated_unix"].has("integerValue"):

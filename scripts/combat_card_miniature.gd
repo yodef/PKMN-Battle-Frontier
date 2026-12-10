@@ -44,6 +44,20 @@ func _init() -> void:
 func _ready() -> void:
 	_build_card_ui()
 
+func set_compact_size(w: float, h: float, art_h: float = 78.0) -> void:
+	_build_card_ui()
+	custom_minimum_size = Vector2(w, h)
+	size = Vector2(w, h)
+	if art_frame:
+		art_frame.custom_minimum_size = Vector2(0, art_h)
+	if header_hbox:
+		header_hbox.custom_minimum_size = Vector2(0, 18)
+	if footer_hbox:
+		footer_hbox.custom_minimum_size = Vector2(0, 14)
+	if btn_inspect:
+		btn_inspect.custom_minimum_size = Vector2(18, 18)
+		btn_inspect.add_theme_font_size_override("font_size", 9)
+
 func _build_card_ui() -> void:
 	if margin_container != null:
 		return

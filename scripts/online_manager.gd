@@ -2131,6 +2131,10 @@ func join_coop_room(target_code: String, guest_name: String, guest_team_state: A
 			if callback.is_valid():
 				callback.call(false, GameData.tr_text("That code is not a Co-op room.", "Ese código no corresponde a una sala Co-op."))
 			return
+		if str(st.get("status", "")) == "CLOSED" or bool(st.get("host_left", false)):
+			if callback.is_valid():
+				callback.call(false, GameData.tr_text("That Co-op room is already closed.", "Esa sala Co-op ya fue cerrada."))
+			return
 		var existing_guest = str(st.get("guest_name", ""))
 		if existing_guest != "" and existing_guest != guest_name:
 			if callback.is_valid():
@@ -2151,6 +2155,8 @@ func join_coop_room(target_code: String, guest_name: String, guest_team_state: A
 			"guest_name": guest_name,
 			"guest_team_json": JSON.stringify(guest_team_state),
 			"guest_ready": false,
+			"guest_left": false,
+			"guest_left_name": "",
 			"updated_unix": _now_unix()
 		}
 		var p_http = HTTPRequest.new()
@@ -2341,9 +2347,12 @@ func _on_coop_poll_tick() -> void:
 			GameData.coop_partner_team_state = st.get("host_team", []).duplicate(true)
 
 		var status = str(st.get("status", "COOP_CAMP"))
-		if status == "CLOSED":
+		if status == "CLOSED" or (not coop_is_host and bool(st.get("host_left", false))):
+			coop_state["host_left"] = true
+			coop_state["status"] = "CLOSED"
+			stop_coop_polling()
 			coop_partner_left.emit()
-			reset_coop_session()
+			coop_state_updated.emit(coop_state)
 			return
 
 		coop_state_updated.emit(st)
@@ -2384,15 +2393,17 @@ func leave_coop_room() -> void:
 		return
 	var code_snap = coop_code
 	var was_host = coop_is_host
+	var my_g_name = str(coop_state.get("guest_name", GameData.profile_name))
 	reset_coop_session()
 	var http = HTTPRequest.new()
 	http.timeout = 5.0
 	add_child(http)
 	http.request_completed.connect(func(_r, _c, _h, _b): http.queue_free())
 	if was_host:
-		if http.request(_get_coop_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_DELETE) != OK:
+		var upd_h = {"status": "CLOSED", "host_left": true, "host_ready": false, "updated_unix": _now_unix()}
+		if http.request(_build_coop_patch_url(code_snap, upd_h), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd_h)})) != OK:
 			http.queue_free()
 	else:
-		var upd = {"guest_name": "", "guest_team_json": "[]", "guest_ready": false, "updated_unix": _now_unix()}
+		var upd = {"guest_name": "", "guest_left_name": my_g_name, "guest_left": true, "guest_team_json": "[]", "guest_ready": false, "updated_unix": _now_unix()}
 		if http.request(_build_coop_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
 			http.queue_free()

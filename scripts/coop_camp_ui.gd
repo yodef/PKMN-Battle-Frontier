@@ -34,6 +34,7 @@ var _partner_team_box: VBoxContainer
 var _bag_lbl: Label
 var _shop_row: HBoxContainer
 var _btn_ready: Button
+var _adv_banner_tex: TextureRect
 
 func _ready() -> void:
 	name = "OnlineCoopModal"
@@ -84,7 +85,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.07, 0.10, 0.16, 0.98), Color("#38BDF8"), 12, 2, 12, 12))
+	GameData.apply_gba_frame(_panel, "", 14, 12, 0.96)
 	outer.add_child(_panel)
 
 	var root_vb := VBoxContainer.new()
@@ -105,9 +106,25 @@ func _build_ui() -> void:
 	var btn_x := Button.new()
 	btn_x.text = "✖"
 	btn_x.custom_minimum_size = Vector2(32, 28)
-	_UIStyle.apply_button(btn_x, Color("#7F1D1D"), Color("#EF4444"), 6, 1)
+	GameData.apply_gba_button_style(btn_x, Color("#882828"), Color("#F47878"))
 	btn_x.pressed.connect(_on_leave_pressed)
 	hdr.add_child(btn_x)
+
+	# Thematic Campaign Art Banner (Stadium / Adventure)
+	var banner_frame := PanelContainer.new()
+	banner_frame.custom_minimum_size = Vector2(0, 76)
+	banner_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_frame.clip_contents = true
+	banner_frame.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.04, 0.06, 0.10, 1.0), Color("#38BDF8"), 6, 1, 0, 0))
+	root_vb.add_child(banner_frame)
+
+	_adv_banner_tex = TextureRect.new()
+	_adv_banner_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_adv_banner_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_adv_banner_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	if ResourceLoader.exists("res://assets/ui/campaign/preview_adventure.jpg"):
+		_adv_banner_tex.texture = load("res://assets/ui/campaign/preview_adventure.jpg")
+	banner_frame.add_child(_adv_banner_tex)
 
 	_status_lbl = Label.new()
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -161,7 +178,7 @@ func _build_ui() -> void:
 	btn_edit_team.name = "BtnEditTeam"
 	btn_edit_team.custom_minimum_size = Vector2(0, 38)
 	btn_edit_team.add_theme_font_size_override("font_size", 12)
-	_UIStyle.apply_button(btn_edit_team, Color("#1E3A5F"), Color("#60A5FA"), 8, 1)
+	GameData.apply_gba_button_style(btn_edit_team, Color("#245E8A"), Color("#60B8F8"))
 	btn_edit_team.pressed.connect(func():
 		request_team_edit.emit()
 	)
@@ -171,7 +188,7 @@ func _build_ui() -> void:
 	btn_create.name = "BtnCreateCoop"
 	btn_create.custom_minimum_size = Vector2(0, 44)
 	btn_create.add_theme_font_size_override("font_size", 14)
-	_UIStyle.apply_button(btn_create, Color("#15803D"), Color("#4ADE80"), 8, 2)
+	GameData.apply_gba_button_style(btn_create, Color("#24884E"), Color("#78F0A8"))
 	btn_create.pressed.connect(_on_create_room_pressed)
 	_lobby_box.add_child(btn_create)
 
@@ -200,7 +217,7 @@ func _build_ui() -> void:
 	btn_join.name = "BtnJoinCoop"
 	btn_join.custom_minimum_size = Vector2(120, 36)
 	btn_join.add_theme_font_size_override("font_size", 12)
-	_UIStyle.apply_button(btn_join, Color("#1D4ED8"), Color("#60A5FA"), 6, 1)
+	GameData.apply_gba_button_style(btn_join, Color("#245E8A"), Color("#60B8F8"))
 	btn_join.pressed.connect(_on_join_room_pressed)
 	join_row.add_child(btn_join)
 
@@ -290,6 +307,11 @@ func refresh_ui() -> void:
 	_camp_box.visible = in_room
 
 	_title_lbl.text = "🤝 CO-OP 2v2 CAMPAIGNS" if not is_es else "🤝 CAMPAÑAS CO-OP 2v2"
+	var active_adv = GameData.coop_adventure_id if in_room else selected_adv_id
+	var adv_meta = _CoopData.ADVENTURES.get(active_adv, _CoopData.ADVENTURES["team_rocket"])
+	var b_img = str(adv_meta.get("preview_img", "res://assets/ui/campaign/preview_adventure.jpg"))
+	if _adv_banner_tex and ResourceLoader.exists(b_img):
+		_adv_banner_tex.texture = load(b_img)
 
 	if not in_room:
 		var team_names: Array[String] = []
@@ -379,7 +401,15 @@ func _refresh_camp_ui() -> void:
 		var mhp = max(1, int(p.get("max_hp", 20)))
 		var c_exp = int(p.get("current_exp", 0))
 		var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
-		var exp_s = " • EXP %d/%d" % [c_exp, req_exp] if req_exp > 0 else ""
+		var exp_s = ""
+		if req_exp > 0:
+			exp_s = " • ⭐EXP %d/%d" % [min(c_exp, req_exp), req_exp]
+			if c_exp >= req_exp:
+				var ev_t = GameData.get_evolution_target_id(int(p.get("id", -1)))
+				if ev_t != -1 and not GameData.is_pokemon_unlocked(ev_t):
+					exp_s += " 🔒"
+		else:
+			exp_s = " • ⭐MAX"
 		lbl.text = "%s%s  ❤️ %d/%d%s" % ["⭐ " if i == 0 else "• ", str(p.get("name", "PKMN")), hp, mhp, exp_s]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 11)
@@ -417,15 +447,15 @@ func _refresh_camp_ui() -> void:
 		elif hp > 0 and hp < mhp and (int(GameData.coop_inventory.get("potion", 0)) > 0 or int(GameData.coop_inventory.get("super_potion", 0)) > 0) and not _my_ready:
 			var use_super = int(GameData.coop_inventory.get("super_potion", 0)) > 0
 			var b_heal := Button.new()
-			b_heal.text = "🧪+50%" if use_super else "🧪+25%"
-			b_heal.custom_minimum_size = Vector2(64, 24)
+			b_heal.text = "🧴+60" if use_super else "🧪+25"
+			b_heal.custom_minimum_size = Vector2(58, 24)
 			b_heal.add_theme_font_size_override("font_size", 10)
 			var idx_h = i
 			b_heal.pressed.connect(func():
 				var k = "super_potion" if use_super else "potion"
-				var pct = 0.50 if use_super else 0.25
+				var amt = 60 if use_super else 25
 				GameData.coop_inventory[k] = max(0, int(GameData.coop_inventory.get(k, 0)) - 1)
-				GameData.coop_my_team_state[idx_h]["current_hp"] = min(mhp, hp + max(10, int(round(float(mhp) * pct))))
+				GameData.coop_my_team_state[idx_h]["current_hp"] = min(mhp, hp + amt)
 				OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
 				_refresh_camp_ui()
 			)
@@ -462,16 +492,25 @@ func _refresh_camp_ui() -> void:
 		c.queue_free()
 	var partner_name = GameData.coop_partner_name
 	var partner_ready = bool(st.get("guest_ready" if OnlineManager.coop_is_host else "host_ready", false))
+	var host_left = bool(st.get("host_left", false)) or str(st.get("status", "")) == "CLOSED"
+	var guest_left = bool(st.get("guest_left", false)) and partner_name == ""
+	var partner_has_left = (not OnlineManager.coop_is_host and host_left) or (OnlineManager.coop_is_host and guest_left)
+	var left_disp_name = str(st.get("guest_left_name", "")) if OnlineManager.coop_is_host else (partner_name if partner_name != "" else "Host")
 	var part_hdr := Label.new()
-	if partner_name == "":
+	if partner_has_left:
+		var who_s = (" (%s)" % left_disp_name) if left_disp_name != "" else ""
+		part_hdr.text = ("🔵 COMPAÑERO%s — 🚪 Salió de la sala" if is_es else "🔵 PARTNER%s — 🚪 Left the room") % who_s
+		part_hdr.add_theme_color_override("font_color", Color("#F87171"))
+	elif partner_name == "":
 		part_hdr.text = "🔵 COMPAÑERO: ⏳ Esperando a que se una con el código..." if is_es else "🔵 PARTNER: ⏳ Waiting for teammate to join with code..."
+		part_hdr.add_theme_color_override("font_color", Color("#38BDF8"))
 	else:
 		part_hdr.text = ("🔵 COMPAÑERO (%s) — %s" if is_es else "🔵 PARTNER (%s) — %s") % [
 			partner_name,
 			("✅ LISTO" if partner_ready else "⏳ Preparando...") if is_es else ("✅ READY" if partner_ready else "⏳ Preparing...")
 		]
+		part_hdr.add_theme_color_override("font_color", Color("#4ADE80") if partner_ready else Color("#38BDF8"))
 	part_hdr.add_theme_font_size_override("font_size", 12)
-	part_hdr.add_theme_color_override("font_color", Color("#38BDF8"))
 	_partner_team_box.add_child(part_hdr)
 
 	for pp in GameData.coop_partner_team_state:
@@ -483,38 +522,43 @@ func _refresh_camp_ui() -> void:
 		pl.add_theme_color_override("font_color", Color("#94A3B8") if php <= 0 else Color("#E2E8F0"))
 		_partner_team_box.add_child(pl)
 
-	# Shop & Bag (MAX 3 ITEMS!)
+	# Shop & Bag (MAX 3 ITEMS, SAME GOLD & SAME PRICES AS SOLO CAMPAIGN!)
+	var cur_gold = GameData.get_active_campaign_gold()
 	var bag_cnt = GameData.get_coop_consumable_count()
-	_bag_lbl.text = ("🎒 Mochila Co-op: %d / %d máx.  |  💰 Oro Co-op: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d)" if is_es else "🎒 Co-op Bag: %d / %d max  |  💰 Co-op Gold: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d)") % [
-		bag_cnt, _CoopData.COOP_MAX_BAG_ITEMS, GameData.coop_gold,
+	_bag_lbl.text = ("🎒 Mochila: %d / %d máx.  |  💰 Oro: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d Et:%d)" if is_es else "🎒 Bag: %d / %d max  |  💰 Gold: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d Et:%d)") % [
+		bag_cnt, _CoopData.COOP_MAX_BAG_ITEMS, cur_gold,
 		int(GameData.coop_inventory.get("potion", 0)),
 		int(GameData.coop_inventory.get("super_potion", 0)),
 		int(GameData.coop_inventory.get("revive", 0)),
-		int(GameData.coop_inventory.get("remedy", 0))
+		int(GameData.coop_inventory.get("remedy", 0)),
+		int(GameData.coop_inventory.get("ether", 0))
 	]
 	for c in _shop_row.get_children():
 		c.queue_free()
 	var shop_items = [
-		["potion", "🧪 Pot", 10],
-		["super_potion", "🧴 Super", 22],
-		["revive", "💛 Revive", 30],
-		["remedy", "💊 Cura", 15]
+		["potion", "🧪 Pot", GameData.ITEM_COST_POTION],
+		["super_potion", "🧴 Super", GameData.ITEM_COST_SUPER_POTION],
+		["revive", "💛 Rev", GameData.ITEM_COST_REVIVE],
+		["remedy", "💊 Cura", GameData.ITEM_COST_REMEDY],
+		["ether", "⚡ Éter", GameData.ITEM_COST_ETHER]
 	]
 	for si in shop_items:
 		var b_buy := Button.new()
 		b_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b_buy.custom_minimum_size = Vector2(0, 30)
-		b_buy.add_theme_font_size_override("font_size", 10)
+		b_buy.add_theme_font_size_override("font_size", 9)
 		b_buy.text = "%s (%dG)" % [si[1], si[2]]
-		var can_buy = (not GameData.is_coop_bag_full()) and (GameData.coop_gold >= int(si[2])) and (not _my_ready)
+		var can_buy = (not GameData.is_coop_bag_full()) and (cur_gold >= int(si[2])) and (not _my_ready)
 		b_buy.disabled = not can_buy
 		var item_k: String = si[0]
 		var item_cost: int = int(si[2])
 		b_buy.pressed.connect(func():
-			if GameData.is_coop_bag_full() or GameData.coop_gold < item_cost:
+			var g_now = GameData.get_active_campaign_gold()
+			if GameData.is_coop_bag_full() or g_now < item_cost:
 				return
-			GameData.coop_gold -= item_cost
+			GameData.set_active_campaign_gold(g_now - item_cost)
 			GameData.coop_inventory[item_k] = int(GameData.coop_inventory.get(item_k, 0)) + 1
+			GameData.save_profile()
 			GameData.play_combat_sfx("purchase")
 			_refresh_camp_ui()
 		)
@@ -529,23 +573,27 @@ func _refresh_camp_ui() -> void:
 	if completed:
 		_btn_ready.disabled = false
 		_btn_ready.text = "🏆 Volver al Menú Online" if is_es else "🏆 Return to Online Hub"
-		_UIStyle.apply_button(_btn_ready, Color("#B45309"), Color("#FBBF24"), 8, 2)
+		GameData.apply_gba_button_style(_btn_ready, Color("#A05C14"), Color("#FCD34D"))
+	elif not OnlineManager.coop_is_host and host_left:
+		_btn_ready.disabled = false
+		_btn_ready.text = "🚪 Host salió — Volver al Menú Online" if is_es else "🚪 Host Left — Return to Online Hub"
+		GameData.apply_gba_button_style(_btn_ready, Color("#882828"), Color("#F47878"))
 	elif partner_name == "":
 		_btn_ready.disabled = true
-		_btn_ready.text = "⏳ Esperando al 2.º Jugador..." if is_es else "⏳ Waiting for Partner..."
-		_UIStyle.apply_button(_btn_ready, Color("#334155"), Color("#64748B"), 8, 1)
+		_btn_ready.text = ("🚪 Compañero salió — Esperando nuevo jugador..." if guest_left else "⏳ Esperando al 2.º Jugador...") if is_es else ("🚪 Partner left — Waiting for a player..." if guest_left else "⏳ Waiting for Partner...")
+		GameData.apply_gba_button_style(_btn_ready, Color("#334155"), Color("#64748B"))
 	elif not any_alive:
 		_btn_ready.disabled = true
 		_btn_ready.text = "💀 Usa Revive para continuar" if is_es else "💀 Use Revive to continue"
-		_UIStyle.apply_button(_btn_ready, Color("#7F1D1D"), Color("#EF4444"), 8, 1)
+		GameData.apply_gba_button_style(_btn_ready, Color("#882828"), Color("#F47878"))
 	elif _my_ready:
 		_btn_ready.disabled = false
 		_btn_ready.text = "⏳ LISTO (Esperando compañero... tocar para cancelar)" if is_es else "⏳ READY (Waiting for partner... tap to cancel)"
-		_UIStyle.apply_button(_btn_ready, Color("#0F766E"), Color("#2DD4BF"), 8, 2)
+		GameData.apply_gba_button_style(_btn_ready, Color("#14786E"), Color("#4CE6D0"))
 	else:
 		_btn_ready.disabled = false
 		_btn_ready.text = "✅ MARCAR LISTO PARA COMBATE" if is_es else "✅ READY FOR BATTLE"
-		_UIStyle.apply_button(_btn_ready, Color("#15803D"), Color("#4ADE80"), 8, 2)
+		GameData.apply_gba_button_style(_btn_ready, Color("#24884E"), Color("#78F0A8"))
 
 func _on_create_room_pressed() -> void:
 	if GameData.coop_my_team_state.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
@@ -587,7 +635,8 @@ func _on_join_room_pressed() -> void:
 
 func _on_toggle_ready_pressed() -> void:
 	var total_m = _CoopData.get_total_matches(GameData.coop_adventure_id)
-	if GameData.coop_match_number > total_m or str(OnlineManager.coop_state.get("status", "")) == "COOP_VICTORY":
+	var st_s = str(OnlineManager.coop_state.get("status", ""))
+	if GameData.coop_match_number > total_m or st_s == "COOP_VICTORY" or st_s == "CLOSED" or bool(OnlineManager.coop_state.get("host_left", false)):
 		_on_leave_pressed()
 		return
 	_my_ready = not _my_ready

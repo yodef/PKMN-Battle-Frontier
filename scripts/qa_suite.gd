@@ -337,6 +337,12 @@ func _test_4_combat_engine_fuzz(gd, bm) -> void:
 	if battle.type_chart_cell_buttons.size() != 18 * 18:
 		_fail("COMBAT", "TypeChartModal expected 324 cells, got %d" % battle.type_chart_cell_buttons.size())
 
+	# Verify proportional Speed modifiers (slow 24 SPD vs fast 70 SPD)
+	var slow_d = gd.scale_speed_delta(24, 0.25, 6)
+	var fast_d = gd.scale_speed_delta(70, 0.25, 6)
+	if slow_d != 6 or fast_d != 18 or fast_d <= slow_d:
+		_fail("COMBAT", "Proportional speed scaling failed: slow=%d fast=%d" % [slow_d, fast_d])
+
 	# Verify MISS energy refund math (rounded UP, min 1, clamped at max_energy)
 	var test_p = gd.create_pokemon_instance(0)
 	test_p.max_energy = 10
@@ -492,6 +498,23 @@ func _test_6_scenes_and_cards(gd) -> void:
 			p1_act.current_energy = p1_act.max_energy
 			cb2._execute_move_core("P1", "E2", p1_act.moves[0], int(p1_act.moves[0].cost))
 		cb2.queue_free()
+		await process_frame
+
+	var lb_script = load("res://scripts/leaderboard_ui.gd")
+	if not lb_script:
+		_fail("SCENES", "Failed to load res://scripts/leaderboard_ui.gd")
+	else:
+		var lb_entry = gd.get_my_leaderboard_entry()
+		if not lb_entry.has("frontier_score") or int(lb_entry["frontier_score"]) < 0:
+			_fail("SCENES", "GameData.get_my_leaderboard_entry() missing valid frontier_score")
+		var lb_ui = lb_script.new()
+		root.add_child(lb_ui)
+		await process_frame
+		lb_ui._all_entries.assign([lb_entry])
+		for cat in lb_script.CATEGORIES:
+			lb_ui._active_cat = cat["id"]
+			lb_ui._render_entries()
+		lb_ui.queue_free()
 		await process_frame
 
 	if errors.size() == before:

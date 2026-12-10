@@ -16839,6 +16839,8 @@ func _update_lobby_header_badge() -> void:
 			btn_achievements.text = "🏆 ACHIEVEMENTS 🔔"
 		else:
 			btn_achievements.text = "🏆 ACHIEVEMENTS"
+	if btn_leaderboard:
+		btn_leaderboard.text = "👑 RANKING" if GameData.is_spanish() else "👑 RANKING"
 			
 	_check_pending_achievement_notifications()
 	_update_avatar_ui()
@@ -21288,10 +21290,37 @@ var _notif_cloud_incoming_friends: Array = []
 var _notif_update_release_data: Dictionary = {}
 var _notif_silent_update_checked: bool = false
 var _notif_cloud_poll_in_flight: bool = false
+var btn_leaderboard: Button = null
+var _leaderboard_modal: Control = null
+const _LeaderboardScript = preload("res://scripts/leaderboard_ui.gd")
+
+func _open_leaderboard_modal() -> void:
+	if _leaderboard_modal == null or not is_instance_valid(_leaderboard_modal):
+		_leaderboard_modal = _LeaderboardScript.new()
+		_leaderboard_modal.name = "LeaderboardModal"
+		_leaderboard_modal.z_index = 45
+		add_child(_leaderboard_modal)
+	_leaderboard_modal.open_modal(false)
 
 func _setup_notification_system() -> void:
 	if btn_notifications != null:
 		return
+
+	# 0. Botón de Ranking / Leaderboard 👑 en ProgressRow (junto a Logros y Misiones)
+	var prog_row = get_node_or_null("ContentContainer/HeaderHBox/HeaderRightVBox/ProgressRow")
+	if prog_row and prog_row.get_node_or_null("BtnLeaderboard") == null:
+		btn_leaderboard = Button.new()
+		btn_leaderboard.name = "BtnLeaderboard"
+		btn_leaderboard.custom_minimum_size = Vector2(0, 30)
+		btn_leaderboard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_leaderboard.add_theme_font_size_override("font_size", 10)
+		btn_leaderboard.text = "👑 RANKING"
+		btn_leaderboard.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_leaderboard, Color("#6D28D9"), Color("#C4B5FD"))
+		btn_leaderboard.pressed.connect(_open_leaderboard_modal)
+		prog_row.add_child(btn_leaderboard)
+		if btn_daily_missions and btn_daily_missions.get_parent() == prog_row:
+			prog_row.move_child(btn_leaderboard, btn_daily_missions.get_index())
 
 	# 1. Botón de Campana 🔔 junto a Settings en AuxButtonsRow
 	var aux_row = get_node_or_null("ContentContainer/HeaderHBox/HeaderRightVBox/AuxButtonsRow")

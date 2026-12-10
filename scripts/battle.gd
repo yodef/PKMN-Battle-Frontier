@@ -1537,31 +1537,34 @@ func _is_air_lock_active() -> bool:
 		return true
 	return false
 
-# Calcula la velocidad efectiva considerando pasivas de campo y velocidad
+# Calcula la velocidad efectiva considerando pasivas de campo y velocidad (escalado proporcional %)
 func get_pokemon_effective_speed(pkmn, opponent) -> int:
 	if pkmn == null:
 		return 1
+	var base_s = max(1, int(pkmn.speed))
 	var spd = pkmn.get_effective_speed()
 	var is_clear_body = (pkmn.has_passive and pkmn.passive_name == "Clear Body")
 	if is_clear_body and pkmn.temp_speed_mod < 0:
 		spd -= pkmn.temp_speed_mod
 	if opponent and opponent.has_passive and opponent.passive_name == "String Shot" and not is_clear_body:
-		spd = max(1, spd - 8)
+		spd = max(1, spd - GameData.scale_speed_delta(base_s, 0.15, 4))
 	if pkmn.has_passive:
 		var pn = pkmn.passive_name
 		var weather_active = (sandstorm_turns > 0 or hail_turns > 0 or grassy_terrain_turns > 0) and not _is_air_lock_active()
 		if pn in ["Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush"] and weather_active:
-			spd += 12
+			spd += GameData.scale_speed_delta(base_s, 0.25, 6)
 		elif pn == "Speed Boost":
-			spd += int(pkmn.get("speed_boost_stacks")) * 5
+			var sb_stacks = mini(5, maxi(0, int(pkmn.get("speed_boost_stacks"))))
+			if sb_stacks > 0:
+				spd += GameData.scale_speed_delta(base_s, 0.10 * float(sb_stacks), sb_stacks * 3)
 		elif pn == "Prankster":
-			spd += 10
+			spd += GameData.scale_speed_delta(base_s, 0.20, 5)
 		elif pn == "Run Away":
-			spd += 6
+			spd += GameData.scale_speed_delta(base_s, 0.15, 4)
 		elif pn == "Slow Start" and round_number <= 2:
-			spd = max(1, spd - 10)
+			spd = max(1, spd - GameData.scale_speed_delta(base_s, 0.25, 6))
 	if bool(pkmn.get("celestial_enraged")):
-		spd += 10
+		spd += GameData.scale_speed_delta(base_s, 0.20, 6)
 	return max(1, spd)
 
 func _cleanse_pokemon_status(pkmn) -> void:
@@ -3471,7 +3474,10 @@ func _is_status_move_redundant(move_data, target, attacker = null) -> bool:
 	if eff == "EVASIVE":
 		return (attacker != null and (attacker.is_evasive or attacker.temp_evasion_mod >= 20))
 	if eff == "RUSH":
-		return (attacker != null and attacker.temp_speed_mod >= 8)
+		if attacker == null:
+			return false
+		var cat_spd = int(GameData.pokemon_catalog.get(attacker.id, {}).get("speed", attacker.speed))
+		return attacker.speed >= int(round(float(max(1, cat_spd)) * 1.45))
 	if eff == "TRICK_ROOM":
 		return (trick_room_turns > 0)
 	if eff == "MEMORY_FADE":
@@ -3611,13 +3617,14 @@ func execute_enemy_ai() -> void:
 		if not _check_action_impeding_status(e, false):
 			return
 		e.current_energy -= 1
-		e.temp_speed_mod = 2
+		var ts_gain = GameData.scale_speed_delta(e.speed, 0.20, 5)
+		e.temp_speed_mod = ts_gain
 		e.speed_mod_expires_round = round_number + 1
 		var dmg = 3
 		if GameData.is_attack_resisted(p.type, p.resistant, "NORMAL"):
 			dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 		p.current_hp = max(0, p.current_hp - dmg)
-		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [e.name, dmg], "ENEMY")
+		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +20%% / +%d SPD)" % [e.name, dmg, ts_gain], "ENEMY")
 		lunge_card(enemy_card_img, false)
 		play_damage_hit(player_card_img, "NORMAL", dmg)
 		spawn_floating_combat_number(player_card_img, -dmg, false)
@@ -4475,8 +4482,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	elif move.effect_type == "RAGE" and attacker.took_damage_last_turn and raw_damage > 0:
 		var rage_bonus = _scale_pct_bonus(raw_damage, 0.20)
 		raw_damage += rage_bonus
-		attacker.temp_speed_mod += 1
-		note_text += " [color=orange]Outrage (+20%% / +%d DMG & +1 Speed)![/color]" % rage_bonus
+		var rage_spd = GameData.scale_speed_delta(attacker.speed, 0.15, 4)
+		attacker.temp_speed_mod = mini(attacker.speed, attacker.temp_speed_mod + rage_spd)
+		note_text += " [color=orange]Outrage (+20%% / +%d DMG & +15%% / +%d SPD)![/color]" % [rage_bonus, rage_spd]
 
 	# Aerial Ace y similares (BOOST_IF_FASTER)
 	if move.effect_type == "BOOST_IF_FASTER" and move.name != "Quick Attack" and is_full_energy and att_spd > def_spd and raw_damage > 0:
@@ -5038,15 +5046,18 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				defender.flinched_this_round = true
 				note_text += " [color=yellow]+💫" + GameData.tr_text("Flinch", "Retroceso") + "[/color]"
 
-		# Reducción de Velocidad al rival (SLOW_FOE / BLIND)
+		# Reducción de Velocidad proporcional al rival (SLOW_FOE / BLIND)
 		if move.reduces_foe_speed or move.effect_type in ["SLOW_FOE", "BLIND"]:
 			if defender.has_passive and defender.passive_name == "Clear Body":
 				note_text += " [color=cyan](Clear Body)[/color]"
 			else:
-				var spd_drop = 3 if "-3" in move.description else (2 if "-2" in move.description else 1)
+				var d_txt = move.description
+				var slow_pct = 0.35 if ("-35%" in d_txt or "-3" in d_txt) else (0.25 if ("-25%" in d_txt or "-2" in d_txt) else 0.15)
+				var slow_min = 8 if slow_pct >= 0.34 else (6 if slow_pct >= 0.24 else 4)
+				var spd_drop = GameData.scale_speed_delta(defender.speed, slow_pct, slow_min)
 				defender.temp_speed_mod = -spd_drop
 				defender.speed_mod_expires_round = round_number + 1
-				note_text += " [color=lightblue](-%d VEL)[/color]" % spd_drop
+				note_text += " [color=lightblue](-%d%% / -%d VEL)[/color]" % [int(round(slow_pct * 100.0)), spd_drop]
 
 		# Debilitamiento al rival (WEAKEN)
 		if move.effect_type == "WEAKEN" and _roll_status_proc(move, attacker):
@@ -5062,8 +5073,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			spawn_floating_combat_number(attacker_visual, -recoil, false)
 			attacker.damage_buff = min(70, attacker.damage_buff + 35)
 			attacker.damage_buff_turns = 99
-			attacker.speed += 3
-			note_text += " [color=yellow]Shell Smash: took %d self-DMG, gained +35%% permanent DMG and +3 Speed![/color]" % recoil
+			var ss_spd = GameData.scale_speed_delta(attacker.speed, 0.35, 8)
+			attacker.speed += ss_spd
+			note_text += " [color=yellow]Shell Smash: took %d self-DMG, gained +35%% permanent DMG and +35%% (+%d) Speed![/color]" % [recoil, ss_spd]
 
 		# Purga de Bufos y Escudos (BUFF_PURGE e.g. Knock Off)
 		if (move.effect_type == "BUFF_PURGE" or move.name == "Knock Off") and final_damage > 0:
@@ -5207,20 +5219,25 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			attacker.damage_buff_turns = 2 if ("2 Moves" in move.description or move.effect_type == "RELAXED") else 1
 			note_text += " [color=yellow]Boosted attack power: +%d%% DMG! [/color]" % attacker.damage_buff
 
-		# Aumento de velocidad propio (RUSH / SPEED_UP e.g. Agility / Bullet Punch)
+		# Aumento de velocidad proporcional propio (RUSH / SPEED_UP e.g. Agility / Bullet Punch)
 		if move.effect_type == "RUSH":
-			attacker.speed += 3
-			note_text += " [color=cyan]+3 permanent Speed for the rest of combat![/color]"
+			var rush_gain = GameData.scale_speed_delta(attacker.speed, 0.25, 6)
+			attacker.speed += rush_gain
+			note_text += " [color=cyan]+25%% (+%d) permanent Speed for the rest of combat![/color]" % rush_gain
 		elif move.effect_type == "SPEED_UP":
-			attacker.temp_speed_mod += 3
+			var up_pct = 0.15 if ("+15%" in move.description or "+1" in move.description) else 0.25
+			var up_min = 4 if up_pct < 0.20 else 6
+			var up_gain = GameData.scale_speed_delta(attacker.speed, up_pct, up_min)
+			attacker.temp_speed_mod = max(attacker.temp_speed_mod, up_gain)
 			attacker.speed_mod_expires_round = round_number + 1
-			note_text += " [color=cyan]+3 Speed next round![/color]"
+			note_text += " [color=cyan]+%d%% (+%d) Speed next round![/color]" % [int(round(up_pct * 100.0)), up_gain]
 
-		# Ralentización propia (SLOW_USER e.g. Hammer Arm)
+		# Ralentización proporcional propia (SLOW_USER e.g. Hammer Arm)
 		if move.effect_type == "SLOW_USER":
-			attacker.temp_speed_mod -= 3
+			var self_slow = GameData.scale_speed_delta(attacker.speed, 0.25, 6)
+			attacker.temp_speed_mod = -self_slow
 			attacker.speed_mod_expires_round = round_number + 1
-			note_text += " [color=red]-3 Speed next round![/color]"
+			note_text += " [color=red]-25%% (-%d) Speed next round![/color]" % self_slow
 
 		# Campo de Hierba (TERRAIN_SET)
 		if move.effect_type == "TERRAIN_SET":
@@ -7269,7 +7286,8 @@ func _on_passive_pressed() -> void:
 		is_busy = true
 		set_controls_enabled(false)
 		actor.current_energy -= 1
-		actor.temp_speed_mod = 2
+		var ts_gain = GameData.scale_speed_delta(actor.speed, 0.20, 5)
+		actor.temp_speed_mod = ts_gain
 		actor.speed_mod_expires_round = round_number + 1
 		
 		var dmg = 3
@@ -7277,7 +7295,7 @@ func _on_passive_pressed() -> void:
 			dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 		defender.current_hp = max(0, defender.current_hp - dmg)
 		
-		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [actor.name, dmg], p_side)
+		log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +20%% / +%d SPD)" % [actor.name, dmg, ts_gain], p_side)
 		lunge_card(actor_img, not is_p2)
 		play_damage_hit(defender_img, "NORMAL", dmg)
 		spawn_floating_combat_number(defender_img, -dmg, false)
@@ -7950,13 +7968,14 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		var defender = get_active_player()
 		if actor and defender:
 			actor.current_energy = max(0, actor.current_energy - 1)
-			actor.temp_speed_mod = 2
+			var ts_gain = GameData.scale_speed_delta(actor.speed, 0.20, 5)
+			actor.temp_speed_mod = ts_gain
 			actor.speed_mod_expires_round = round_number + 1
 			var dmg = 3
 			if GameData.is_attack_resisted(defender.type, defender.resistant, "NORMAL"):
 				dmg = max(1, int(round(float(dmg) * RESISTANCE_MULTIPLIER)))
 			defender.current_hp = max(0, defender.current_hp - dmg)
-			log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [actor.name, dmg], "ENEMY")
+			log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +20%% / +%d SPD)" % [actor.name, dmg, ts_gain], "ENEMY")
 			lunge_card(enemy_card_img, false)
 			play_damage_hit(player_card_img, "NORMAL", dmg)
 			spawn_floating_combat_number(player_card_img, -dmg, false)
@@ -8598,7 +8617,7 @@ func _format_passive_display(pkmn, opponent) -> String:
 		"Multiscale":
 			return " | 🛡️ " + ("Multiscale [-35%]" if pkmn.current_hp == pkmn.max_hp else "Multiscale [-]")
 		"Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush":
-			return " | ⚡ %s%s" % [p_name, " [+12 VEL]" if weather_act else ""]
+			return " | ⚡ %s%s" % [p_name, " [+25% VEL]" if weather_act else ""]
 		"Huge Power":
 			return " | 💪 Huge Power [+35%]"
 		"Hustle":
@@ -8613,8 +8632,8 @@ func _format_passive_display(pkmn, opponent) -> String:
 		"Flash Fire":
 			return " | 🔥 Flash Fire" + (" [+30%]" if bool(pkmn.get("flash_fire_boosted")) else "")
 		"Speed Boost":
-			var stks = int(pkmn.get("speed_boost_stacks")) * 5
-			return " | ⚡ Speed Boost" + ((" [+%d]" % stks) if stks > 0 else "")
+			var stks_pct = mini(5, maxi(0, int(pkmn.get("speed_boost_stacks")))) * 10
+			return " | ⚡ Speed Boost" + ((" [+%d%% VEL]" % stks_pct) if stks_pct > 0 else "")
 		"Slow Start":
 			return " | ⏳ Slow Start" + (" [-25%]" if round_number <= 2 else " [+25%]")
 		"Rock Head":

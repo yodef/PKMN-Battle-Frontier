@@ -2,16 +2,18 @@ extends Control
 
 ## Dedicated Online Co-op 2v2 Doubles Battle Arena:
 ## - 4 Active Pokémon on the field simultaneously:
-##     Top:    E1 (AI Trainer 1) & E2 (AI Trainer 2) — 2-3 Pokémon each (or 1 Lv.10 Raid Boss on Rocket Battle 6)
-##     Bottom: P1 (Host, 3 Pokémon) & P2 (Guest, 3 Pokémon) — each player controls their own active Pokémon & bench
-## - 4-way Speed initiative order each round
-## - Target selection (tap enemy card or target pills)
-## - Full 18-type chart, MISS! + energy refund, statuses, VFX, SFX, 3-item personal Bag (can heal/revive any of the 6 allies)
+##     Top:    E1 (AI Trainer 1) & E2 (AI Trainer 2) — with Target Selector right above/on rivals
+##     Center: Compact 1-round Turn/Initiative + Combat Log
+##     Bottom: P1 (Host, 3 PKMN) & P2 (Guest, 3 PKMN)
+##     Controls: Clearly separated MOVES (with always-visible energy chips), Quick Actions, and YOUR BENCH panel
+## - Real attack animations via MoveVFXOverlay + per-card StatusFXOverlay + card inspection modal
 ## - Host-authoritative AI + full 4-team state snapshot sync via OnlineManager.send_coop_action()
 
 const _CoopData = preload("res://scripts/coop_campaign_data.gd")
 const _UIStyle = preload("res://scripts/ui_style.gd")
 const _CardMiniScript = preload("res://scripts/combat_card_miniature.gd")
+const _MoveVFXScript = preload("res://scripts/move_vfx.gd")
+const _StatusFXScript = preload("res://scripts/status_fx_overlay.gd")
 
 const WEAKNESS_MULTIPLIER: float = 2.0
 const RESISTANCE_MULTIPLIER: float = 0.5
@@ -51,29 +53,33 @@ var trick_room_turns: int = 0
 
 var combat_earned_gold: int = 0
 var combat_earned_diamonds: int = 0
-var defeated_enemy_keys: Dictionary = {} # "E1_0" -> true
-var _combat_log_lines: Array[String] = []
+var defeated_enemy_keys: Dictionary = {}
+var _current_round_log_lines: Array[String] = []
 
 # --- UI REFERENCES ---
 var _title_lbl: Label
 var _turn_banner_lbl: Label
 var _order_lbl: Label
 var _log_rtl: RichTextLabel
-var _slot_ui: Dictionary = {} # slot_key -> {panel, card, name_lbl, owner_lbl, type_ico, type_lbl, hp_bar, hp_lbl, en_lbl, st_lbl, bench_lbl, target_pill}
+var _slot_ui: Dictionary = {} # slot_key -> {panel, card, status_fx, name_lbl, owner_lbl, type_ico, type_lbl, hp_bar, hp_lbl, en_lbl, st_lbl, bench_lbl, target_pill}
 var _target_btn_e1: Button
 var _target_btn_e2: Button
 var _move_btns: Array[Button] = []
 var _move_slot_boxes: Array[HBoxContainer] = []
 var _btn_recover: Button
 var _btn_bag: Button
-var _bench_btns: Array[Button] = []
+var _bench_cards: Array[Dictionary] = [] # [{btn, pb_ico, type_ico, name_lbl, hp_bar, hp_lbl, en_lbl}]
 var _bag_modal: Control
 var _bag_list_box: VBoxContainer
 var _bag_cap_lbl: Label
+var _inspect_modal: Control
+var _inspect_title_lbl: Label
+var _inspect_body_rtl: RichTextLabel
 var _game_over_modal: Control
 var _go_title_lbl: Label
 var _go_body_lbl: Label
 var _go_btn: Button
+var _move_vfx_overlay: Control
 var _floating_layer: Control
 var _bgm_player: AudioStreamPlayer
 
@@ -114,36 +120,60 @@ func _setup_bgm() -> void:
 		_bgm_player.play()
 
 # ==============================================================================
-#  UI CONSTRUCTION (2v2 PORTRAIT ARENA: 4 ACTIVE POKÉMON ON FIELD)
+#  UI CONSTRUCTION (PROPORTIONAL CARDS, TOP TARGETING, COMPACT LOG, SPLIT BENCH)
 # ==============================================================================
 func _build_arena_ui() -> void:
-	# Background
+	var is_es = GameData.is_spanish()
+
 	var base_bg := ColorRect.new()
 	base_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base_bg.color = Color(0.05, 0.07, 0.11, 1.0)
 	add_child(base_bg)
 
-	if ResourceLoader.exists("res://assets/ui/battle_bg01.jpg"):
+	# Thematic background art matching Solo Stadium / Adventure / Boss arenas!
+	var bg_path := "res://assets/ui/battle_bg01.jpg"
+	if GameData.coop_adventure_id == "duo_league":
+		bg_path = "res://assets/ui/campaign/preview_league.jpg" if GameData.coop_match_number >= 9 else "res://assets/ui/campaign/preview_stadium.jpg"
+	elif GameData.coop_adventure_id == "team_rocket":
+		bg_path = "res://assets/ui/campaign/preview_chaos.jpg" if GameData.coop_match_number >= 6 else "res://assets/ui/campaign/preview_adventure.jpg"
+	if not ResourceLoader.exists(bg_path):
+		bg_path = "res://assets/ui/battle_bg01.jpg"
+	if ResourceLoader.exists(bg_path):
 		var bg_art := TextureRect.new()
 		bg_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg_art.texture = load("res://assets/ui/battle_bg01.jpg")
+		bg_art.texture = load(bg_path)
 		bg_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		bg_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		bg_art.modulate = Color(1, 1, 1, 0.30)
+		bg_art.modulate = Color(1, 1, 1, 0.42)
 		add_child(bg_art)
+
+	var bg_overlay := ColorRect.new()
+	bg_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg_overlay.color = Color(0.04, 0.06, 0.10, 0.56)
+	bg_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg_overlay)
+
+	if ResourceLoader.exists("res://assets/ui/scanline_tile.png"):
+		var scanlines := TextureRect.new()
+		scanlines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scanlines.texture = load("res://assets/ui/scanline_tile.png")
+		scanlines.stretch_mode = TextureRect.STRETCH_TILE
+		scanlines.modulate = Color(1, 1, 1, 0.14)
+		scanlines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(scanlines)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.add_theme_constant_override("margin_right", 8)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	margin.add_theme_constant_override("margin_left", 7)
+	margin.add_theme_constant_override("margin_right", 7)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
 	add_child(margin)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 6)
+	root_vb.add_theme_constant_override("separation", 5)
 	margin.add_child(root_vb)
 
 	# 1. Top Bar
@@ -154,38 +184,74 @@ func _build_arena_ui() -> void:
 	_title_lbl = Label.new()
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.clip_text = true
-	_title_lbl.add_theme_font_size_override("font_size", 13)
+	_title_lbl.add_theme_font_size_override("font_size", 12)
 	_title_lbl.add_theme_color_override("font_color", Color("#FACC15"))
 	top_bar.add_child(_title_lbl)
 
 	var btn_leave := Button.new()
-	btn_leave.text = "⬅ SALIR" if GameData.is_spanish() else "⬅ LEAVE"
-	btn_leave.custom_minimum_size = Vector2(76, 28)
-	btn_leave.add_theme_font_size_override("font_size", 11)
-	_UIStyle.apply_button(btn_leave, Color("#7F1D1D"), Color("#EF4444"), 6, 1)
+	btn_leave.text = "⬅ SALIR" if is_es else "⬅ LEAVE"
+	btn_leave.custom_minimum_size = Vector2(74, 28)
+	btn_leave.add_theme_font_size_override("font_size", 10)
+	GameData.apply_gba_button_style(btn_leave, Color("#882828"), Color("#F47878"))
 	btn_leave.pressed.connect(_on_leave_battle_pressed)
 	top_bar.add_child(btn_leave)
 
-	# 2. Enemy Doubles Row (E1 & E2 side by side)
+	# 2. GBA Enemy Section Frame (Target Selector + 2 Rivals inside player's chosen GBA frame!)
+	var enemy_frame := PanelContainer.new()
+	enemy_frame.name = "EnemySectionFrame"
+	enemy_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GameData.apply_gba_frame(enemy_frame, "", 8, 6, 0.90)
+	root_vb.add_child(enemy_frame)
+
+	var enemy_vb := VBoxContainer.new()
+	enemy_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enemy_vb.add_theme_constant_override("separation", 5)
+	enemy_frame.add_child(enemy_vb)
+
+	var tgt_row := HBoxContainer.new()
+	tgt_row.add_theme_constant_override("separation", 6)
+	enemy_vb.add_child(tgt_row)
+
+	var tgt_lbl := Label.new()
+	tgt_lbl.text = "🎯 Objetivo:" if is_es else "🎯 Target:"
+	tgt_lbl.add_theme_font_size_override("font_size", 10)
+	tgt_lbl.add_theme_color_override("font_color", Color("#FBBF24"))
+	tgt_row.add_child(tgt_lbl)
+
+	_target_btn_e1 = Button.new()
+	_target_btn_e1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_btn_e1.custom_minimum_size = Vector2(0, 24)
+	_target_btn_e1.add_theme_font_size_override("font_size", 10)
+	_target_btn_e1.pressed.connect(func(): _select_target("E1"))
+	tgt_row.add_child(_target_btn_e1)
+
+	_target_btn_e2 = Button.new()
+	_target_btn_e2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_btn_e2.custom_minimum_size = Vector2(0, 24)
+	_target_btn_e2.add_theme_font_size_override("font_size", 10)
+	_target_btn_e2.pressed.connect(func(): _select_target("E2"))
+	tgt_row.add_child(_target_btn_e2)
+
 	var enemy_row := HBoxContainer.new()
 	enemy_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enemy_row.add_theme_constant_override("separation", 6)
-	root_vb.add_child(enemy_row)
+	enemy_vb.add_child(enemy_row)
 	enemy_row.add_child(_build_combatant_slot_panel("E1", true))
 	enemy_row.add_child(_build_combatant_slot_panel("E2", true))
 
-	# 3. Center Turn Banner + 4-Way Initiative + Combat Log
+	# 3. GBA Center Log Frame (Turn + 4-Way Initiative + Compact 1-Round Log)
 	var mid_panel := PanelContainer.new()
+	mid_panel.name = "CenterLogFrame"
 	mid_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid_panel.custom_minimum_size = Vector2(0, 118)
-	mid_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.06, 0.09, 0.14, 0.94), Color("#38BDF8"), 8, 1, 8, 6))
+	mid_panel.custom_minimum_size = Vector2(0, 96)
+	GameData.apply_gba_frame(mid_panel, "", 10, 6, 0.91)
 	root_vb.add_child(mid_panel)
 
 	var mid_vb := VBoxContainer.new()
 	mid_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid_vb.add_theme_constant_override("separation", 3)
+	mid_vb.add_theme_constant_override("separation", 2)
 	mid_panel.add_child(mid_vb)
 
 	_turn_banner_lbl = Label.new()
@@ -206,63 +272,101 @@ func _build_arena_ui() -> void:
 	_log_rtl.scroll_following = true
 	_log_rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_rtl.add_theme_font_size_override("normal_font_size", 11)
+	_log_rtl.add_theme_font_size_override("normal_font_size", 10)
 	mid_vb.add_child(_log_rtl)
 
-	# 4. Allied Doubles Row (P1 & P2 side by side)
+	# 4. GBA Player Section Frame (Allies + Separated Your Bench inside player's chosen GBA frame!)
+	var ally_frame := PanelContainer.new()
+	ally_frame.name = "PlayerSectionFrame"
+	ally_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GameData.apply_gba_frame(ally_frame, "", 8, 6, 0.90)
+	root_vb.add_child(ally_frame)
+
+	var ally_vb := VBoxContainer.new()
+	ally_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ally_vb.add_theme_constant_override("separation", 5)
+	ally_frame.add_child(ally_vb)
+
 	var ally_row := HBoxContainer.new()
 	ally_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ally_row.add_theme_constant_override("separation", 6)
-	root_vb.add_child(ally_row)
+	ally_vb.add_child(ally_row)
 	ally_row.add_child(_build_combatant_slot_panel("P1", false))
 	ally_row.add_child(_build_combatant_slot_panel("P2", false))
 
-	# 5. Local Player Control Deck
-	var ctrl_panel := PanelContainer.new()
-	ctrl_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ctrl_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.18, 0.96), Color("#4ADE80"), 8, 2, 8, 6))
-	root_vb.add_child(ctrl_panel)
+	var bench_panel := PanelContainer.new()
+	bench_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bench_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.05, 0.09, 0.15, 0.92), Color("#2A6888"), 6, 1, 6, 4))
+	ally_vb.add_child(bench_panel)
 
-	var ctrl_vb := VBoxContainer.new()
-	ctrl_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ctrl_vb.add_theme_constant_override("separation", 5)
-	ctrl_panel.add_child(ctrl_vb)
+	var bench_vb := VBoxContainer.new()
+	bench_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bench_vb.add_theme_constant_override("separation", 3)
+	bench_panel.add_child(bench_vb)
 
-	# Target selector row
-	var tgt_row := HBoxContainer.new()
-	tgt_row.add_theme_constant_override("separation", 6)
-	ctrl_vb.add_child(tgt_row)
+	var bench_hdr := Label.new()
+	bench_hdr.text = "👥 TU BANCA (Toca para relevar a tu Pokémon activo):" if is_es else "👥 YOUR BENCH (Tap to switch your active Pokémon):"
+	bench_hdr.add_theme_font_size_override("font_size", 10)
+	bench_hdr.add_theme_color_override("font_color", Color("#7DD3FC"))
+	bench_vb.add_child(bench_hdr)
 
-	var tgt_lbl := Label.new()
-	tgt_lbl.text = "🎯 Objetivo:" if GameData.is_spanish() else "🎯 Target:"
-	tgt_lbl.add_theme_font_size_override("font_size", 11)
-	tgt_lbl.add_theme_color_override("font_color", Color("#FBBF24"))
-	tgt_row.add_child(tgt_lbl)
+	var bench_row := HBoxContainer.new()
+	bench_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bench_row.add_theme_constant_override("separation", 6)
+	bench_vb.add_child(bench_row)
 
-	_target_btn_e1 = Button.new()
-	_target_btn_e1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_target_btn_e1.custom_minimum_size = Vector2(0, 26)
-	_target_btn_e1.add_theme_font_size_override("font_size", 11)
-	_target_btn_e1.pressed.connect(func(): _select_target("E1"))
-	tgt_row.add_child(_target_btn_e1)
+	_bench_cards.clear()
+	for bi in range(2):
+		var bc = _build_bench_card_button(bi)
+		bench_row.add_child(bc["btn"])
+		_bench_cards.append(bc)
 
-	_target_btn_e2 = Button.new()
-	_target_btn_e2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_target_btn_e2.custom_minimum_size = Vector2(0, 26)
-	_target_btn_e2.add_theme_font_size_override("font_size", 11)
-	_target_btn_e2.pressed.connect(func(): _select_target("E2"))
-	tgt_row.add_child(_target_btn_e2)
+	# 5. Moves & Energy Deck (GBA Tactile Controls)
+	var moves_panel := PanelContainer.new()
+	moves_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	moves_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.06, 0.09, 0.14, 0.94), Color("#2A6888"), 8, 2, 8, 6))
+	root_vb.add_child(moves_panel)
 
-	# Moves row (2 columns)
+	var moves_vb := VBoxContainer.new()
+	moves_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	moves_vb.add_theme_constant_override("separation", 5)
+	moves_panel.add_child(moves_vb)
+
+	var mv_hdr_row := HBoxContainer.new()
+	mv_hdr_row.add_theme_constant_override("separation", 6)
+	moves_vb.add_child(mv_hdr_row)
+
+	var mv_hdr := Label.new()
+	mv_hdr.text = "⚔️ MOVIMIENTOS Y ENERGÍA:" if is_es else "⚔️ MOVES & ENERGY:"
+	mv_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mv_hdr.add_theme_font_size_override("font_size", 10)
+	mv_hdr.add_theme_color_override("font_color", Color("#86EFAC"))
+	mv_hdr_row.add_child(mv_hdr)
+
+	_btn_recover = Button.new()
+	_btn_recover.custom_minimum_size = Vector2(96, 28)
+	_btn_recover.add_theme_font_size_override("font_size", 10)
+	GameData.apply_gba_button_style(_btn_recover, Color("#24884E"), Color("#78F0A8"))
+	_btn_recover.pressed.connect(_on_recover_pressed)
+	mv_hdr_row.add_child(_btn_recover)
+
+	_btn_bag = Button.new()
+	_btn_bag.custom_minimum_size = Vector2(100, 28)
+	_btn_bag.add_theme_font_size_override("font_size", 10)
+	GameData.apply_gba_button_style(_btn_bag, Color("#604C9E"), Color("#B4A0F8"))
+	_btn_bag.pressed.connect(_open_bag_modal)
+	mv_hdr_row.add_child(_btn_bag)
+
 	var moves_row := HBoxContainer.new()
+	moves_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	moves_row.add_theme_constant_override("separation", 6)
-	ctrl_vb.add_child(moves_row)
+	moves_vb.add_child(moves_row)
 	_move_btns.clear()
 	_move_slot_boxes.clear()
 	for mi in range(2):
 		var mv_col := VBoxContainer.new()
 		mv_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mv_col.add_theme_constant_override("separation", 3)
+		mv_col.add_theme_constant_override("separation", 4)
 		moves_row.add_child(mv_col)
 
 		var mb := Button.new()
@@ -276,60 +380,123 @@ func _build_arena_ui() -> void:
 
 		var sbox := HBoxContainer.new()
 		sbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		sbox.custom_minimum_size = Vector2(0, 26)
 		sbox.add_theme_constant_override("separation", 4)
 		mv_col.add_child(sbox)
 		_move_slot_boxes.append(sbox)
 
-	# Utility Row: Recharge + Bench 1 + Bench 2 + Bag (X/3)
-	var util_row := HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 5)
-	ctrl_vb.add_child(util_row)
-
-	_btn_recover = Button.new()
-	_btn_recover.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_recover.custom_minimum_size = Vector2(0, 34)
-	_btn_recover.add_theme_font_size_override("font_size", 10)
-	_UIStyle.apply_button(_btn_recover, Color("#15803D"), Color("#4ADE80"), 6, 1)
-	_btn_recover.pressed.connect(_on_recover_pressed)
-	util_row.add_child(_btn_recover)
-
-	_bench_btns.clear()
-	for bi in range(2):
-		var bb := Button.new()
-		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bb.custom_minimum_size = Vector2(0, 34)
-		bb.add_theme_font_size_override("font_size", 10)
-		bb.clip_text = true
-		_UIStyle.apply_button(bb, Color("#1E3A5F"), Color("#38BDF8"), 6, 1)
-		var b_cap = bi
-		bb.pressed.connect(func(): _on_bench_switch_pressed(b_cap))
-		util_row.add_child(bb)
-		_bench_btns.append(bb)
-
-	_btn_bag = Button.new()
-	_btn_bag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_bag.custom_minimum_size = Vector2(0, 34)
-	_btn_bag.add_theme_font_size_override("font_size", 10)
-	_UIStyle.apply_button(_btn_bag, Color("#4C1D95"), Color("#A78BFA"), 6, 1)
-	_btn_bag.pressed.connect(_open_bag_modal)
-	util_row.add_child(_btn_bag)
+	# Real Attack Animations Overlay (MoveVFXOverlay — same sheet engine as 1v1!)
+	_move_vfx_overlay = _MoveVFXScript.new()
+	_move_vfx_overlay.name = "MoveVFXOverlay"
+	_move_vfx_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_move_vfx_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_move_vfx_overlay.z_index = 22
+	add_child(_move_vfx_overlay)
 
 	# Floating Numbers Layer
 	_floating_layer = Control.new()
 	_floating_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_floating_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_floating_layer.z_index = 25
+	_floating_layer.z_index = 28
 	add_child(_floating_layer)
 
 	_build_bag_modal()
+	_build_inspect_modal()
 	_build_game_over_modal()
+
+func _build_bench_card_button(bench_idx: int) -> Dictionary:
+	var btn := Button.new()
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(0, 42)
+	btn.focus_mode = Control.FOCUS_NONE
+	_UIStyle.apply_button(btn, Color("#0F1D32"), Color("#38BDF8"), 6, 1)
+	var cap_b = bench_idx
+	btn.pressed.connect(func(): _on_bench_switch_pressed(cap_b))
+
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_theme_constant_override("margin_left", 6)
+	m.add_theme_constant_override("margin_right", 6)
+	m.add_theme_constant_override("margin_top", 3)
+	m.add_theme_constant_override("margin_bottom", 3)
+	btn.add_child(m)
+
+	var hb := HBoxContainer.new()
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_theme_constant_override("separation", 5)
+	m.add_child(hb)
+
+	var pb_ico := TextureRect.new()
+	pb_ico.custom_minimum_size = Vector2(20, 20)
+	pb_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pb_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pb_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pb_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(pb_ico)
+
+	var det := VBoxContainer.new()
+	det.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	det.add_theme_constant_override("separation", 2)
+	hb.add_child(det)
+
+	var top_r := HBoxContainer.new()
+	top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_r.add_theme_constant_override("separation", 4)
+	det.add_child(top_r)
+
+	var t_ico := TextureRect.new()
+	t_ico.custom_minimum_size = Vector2(13, 13)
+	t_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_r.add_child(t_ico)
+
+	var n_lbl := Label.new()
+	n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	n_lbl.clip_text = true
+	n_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	n_lbl.add_theme_font_size_override("font_size", 10)
+	n_lbl.add_theme_color_override("font_color", Color.WHITE)
+	top_r.add_child(n_lbl)
+
+	var en_lbl := Label.new()
+	en_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	en_lbl.add_theme_font_size_override("font_size", 9)
+	en_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	top_r.add_child(en_lbl)
+
+	var hp_r := HBoxContainer.new()
+	hp_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_r.add_theme_constant_override("separation", 4)
+	det.add_child(hp_r)
+
+	var hp_bar := ProgressBar.new()
+	hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_bar.custom_minimum_size = Vector2(0, 7)
+	hp_bar.show_percentage = false
+	hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_r.add_child(hp_bar)
+
+	var hp_lbl := Label.new()
+	hp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_lbl.add_theme_font_size_override("font_size", 9)
+	hp_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
+	hp_r.add_child(hp_lbl)
+
+	return {
+		"btn": btn, "pb_ico": pb_ico, "type_ico": t_ico,
+		"name_lbl": n_lbl, "hp_bar": hp_bar, "hp_lbl": hp_lbl, "en_lbl": en_lbl
+	}
 
 func _build_combatant_slot_panel(slot_key: String, is_enemy: bool) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.name = "Slot_" + slot_key
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var border_col = Color("#EF4444") if is_enemy else (Color("#4ADE80") if slot_key == my_slot else Color("#38BDF8"))
-	panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.17, 0.94), border_col, 8, 2, 6, 6))
+	panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.17, 0.94), border_col, 8, 2, 5, 5))
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -354,25 +521,36 @@ func _build_combatant_slot_panel(slot_key: String, is_enemy: bool) -> PanelConta
 	target_pill.visible = false
 	top_r.add_child(target_pill)
 
-	# Body: Mini Card + Info
+	# Body: Proportional TCG Card (92x132, art_h=78) + Info Column
 	var body_hb := HBoxContainer.new()
 	body_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body_hb.add_theme_constant_override("separation", 6)
 	vb.add_child(body_hb)
 
 	var card = _CardMiniScript.new()
-	card.custom_minimum_size = Vector2(84, 120)
-	card.size = Vector2(84, 120)
+	card.set_compact_size(92.0, 132.0, 78.0)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sk_cap = slot_key
+	card.inspect_requested.connect(func(): _open_inspect_modal(sk_cap))
 	if is_enemy:
 		card.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				_select_target(slot_key)
+				_select_target(sk_cap)
 		)
 	body_hb.add_child(card)
 
+	var status_fx = _StatusFXScript.new()
+	status_fx.name = "StatusFX_" + slot_key
+	status_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	status_fx.z_as_relative = true
+	status_fx.z_index = 2
+	card.add_child(status_fx)
+
 	var info_vb := VBoxContainer.new()
 	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vb.add_theme_constant_override("separation", 2)
+	info_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info_vb.add_theme_constant_override("separation", 3)
 	body_hb.add_child(info_vb)
 
 	var name_lbl := Label.new()
@@ -398,7 +576,7 @@ func _build_combatant_slot_panel(slot_key: String, is_enemy: bool) -> PanelConta
 	type_row.add_child(type_lbl)
 
 	var hp_bar := ProgressBar.new()
-	hp_bar.custom_minimum_size = Vector2(0, 12)
+	hp_bar.custom_minimum_size = Vector2(0, 10)
 	hp_bar.show_percentage = false
 	info_vb.add_child(hp_bar)
 
@@ -411,6 +589,20 @@ func _build_combatant_slot_panel(slot_key: String, is_enemy: bool) -> PanelConta
 	en_lbl.add_theme_font_size_override("font_size", 10)
 	en_lbl.add_theme_color_override("font_color", Color("#FACC15"))
 	info_vb.add_child(en_lbl)
+
+	var exp_bar: ProgressBar = null
+	var exp_lbl: Label = null
+	if not is_enemy:
+		exp_bar = ProgressBar.new()
+		exp_bar.custom_minimum_size = Vector2(0, 6)
+		exp_bar.show_percentage = false
+		info_vb.add_child(exp_bar)
+
+		exp_lbl = Label.new()
+		exp_lbl.clip_text = true
+		exp_lbl.add_theme_font_size_override("font_size", 9)
+		exp_lbl.add_theme_color_override("font_color", Color("#93C5FD"))
+		info_vb.add_child(exp_lbl)
 
 	var st_lbl := Label.new()
 	st_lbl.clip_text = true
@@ -427,15 +619,109 @@ func _build_combatant_slot_panel(slot_key: String, is_enemy: bool) -> PanelConta
 	if is_enemy:
 		panel.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				_select_target(slot_key)
+				_select_target(sk_cap)
 		)
 
 	_slot_ui[slot_key] = {
-		"panel": panel, "card": card, "owner_lbl": owner_lbl, "target_pill": target_pill,
+		"panel": panel, "card": card, "status_fx": status_fx, "owner_lbl": owner_lbl, "target_pill": target_pill,
 		"name_lbl": name_lbl, "type_ico": type_ico, "type_lbl": type_lbl,
-		"hp_bar": hp_bar, "hp_lbl": hp_lbl, "en_lbl": en_lbl, "st_lbl": st_lbl, "bench_lbl": bench_lbl
+		"hp_bar": hp_bar, "hp_lbl": hp_lbl, "en_lbl": en_lbl,
+		"exp_bar": exp_bar, "exp_lbl": exp_lbl,
+		"st_lbl": st_lbl, "bench_lbl": bench_lbl
 	}
 	return panel
+
+func _apply_hp_bar_style(bar: ProgressBar, cur_hp: int, max_hp: int) -> void:
+	if not bar:
+		return
+	var safe_max = max(1, max_hp)
+	bar.max_value = safe_max
+	bar.value = clampi(cur_hp, 0, safe_max)
+	var ratio = float(cur_hp) / float(safe_max)
+	var bg_sb := StyleBoxFlat.new()
+	bg_sb.bg_color = Color(0.10, 0.13, 0.19, 1.0)
+	bg_sb.border_color = Color(0.25, 0.32, 0.42, 0.9)
+	bg_sb.set_border_width_all(1)
+	bg_sb.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("background", bg_sb)
+
+	var fill_sb := StyleBoxFlat.new()
+	if ratio > 0.50:
+		fill_sb.bg_color = Color("#22C55E")
+	elif ratio > 0.22:
+		fill_sb.bg_color = Color("#EAB308")
+	else:
+		fill_sb.bg_color = Color("#EF4444")
+	fill_sb.set_corner_radius_all(2)
+	bar.add_theme_stylebox_override("fill", fill_sb)
+
+func _build_inspect_modal() -> void:
+	_inspect_modal = Control.new()
+	_inspect_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_inspect_modal.visible = false
+	_inspect_modal.z_index = 50
+	add_child(_inspect_modal)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.02, 0.04, 0.08, 0.82)
+	_inspect_modal.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_inspect_modal.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(400, 310)
+	GameData.apply_gba_frame(panel, "", 12, 10, 0.97)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
+	_inspect_title_lbl = Label.new()
+	_inspect_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect_title_lbl.add_theme_font_size_override("font_size", 14)
+	_inspect_title_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	hdr.add_child(_inspect_title_lbl)
+
+	var bx := Button.new()
+	bx.text = "✕"
+	bx.custom_minimum_size = Vector2(30, 26)
+	_UIStyle.apply_button(bx, Color("#7F1D1D"), Color("#EF4444"), 6, 1)
+	bx.pressed.connect(func(): _inspect_modal.visible = false)
+	hdr.add_child(bx)
+
+	_inspect_body_rtl = RichTextLabel.new()
+	_inspect_body_rtl.bbcode_enabled = true
+	_inspect_body_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_inspect_body_rtl.add_theme_font_size_override("normal_font_size", 11)
+	vb.add_child(_inspect_body_rtl)
+
+func _open_inspect_modal(slot_key: String) -> void:
+	var pk = _get_active(slot_key)
+	if not pk:
+		return
+	var is_es = GameData.is_spanish()
+	var lvl_s = " Lv.%d" % pk.level if ("level" in pk and int(pk.level) > 1) else ""
+	_inspect_title_lbl.text = "🔍 %s%s (%s)" % [pk.name, lvl_s, pk.type]
+	var lines: Array[String] = []
+	lines.append("[b]HP:[/b] %d / %d  |  [b]⚡:[/b] %d / %d  |  [b]SPD:[/b] %d" % [pk.current_hp, pk.max_hp, pk.current_energy, pk.max_energy, _effective_speed(pk)])
+	lines.append("[b]%s:[/b] [color=#FCA5A5]%s[/color]" % ["Débil (x2)" if is_es else "Weak (x2)", pk.weakness if pk.weakness != "" else "—"])
+	lines.append("[b]%s:[/b] [color=#86EFAC]%s[/color]" % ["Resiste (x0.5)" if is_es else "Resists (x0.5)", pk.resistant if pk.resistant != "" else "—"])
+	if pk.has_passive and pk.passive_name != "":
+		lines.append("[b]✨ %s:[/b] %s" % ["Pasiva" if is_es else "Passive", pk.passive_name])
+	lines.append("")
+	lines.append("[b]⚔️ %s:[/b]" % ("Movimientos" if is_es else "Moves"))
+	for m in pk.moves:
+		if not m: continue
+		var rng_s = "%d–%d⚡" % [m.min_energy_req, m.cost] if m.cost > m.min_energy_req else "%d⚡" % m.cost
+		lines.append("• [b]%s[/b] [%s] — %d DMG (%s)" % [m.name, m.type, m.base_damage, rng_s])
+	_inspect_body_rtl.text = "\n".join(lines)
+	_inspect_modal.visible = true
 
 func _build_bag_modal() -> void:
 	_bag_modal = Control.new()
@@ -460,7 +746,7 @@ func _build_bag_modal() -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.18, 0.98), Color("#A78BFA"), 10, 2, 12, 12))
+	GameData.apply_gba_frame(card, "", 12, 10, 0.97)
 	outer.add_child(card)
 
 	var vb := VBoxContainer.new()
@@ -516,7 +802,7 @@ func _build_game_over_modal() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(420, 260)
-	panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.18, 0.98), Color("#FACC15"), 12, 2, 16, 16))
+	GameData.apply_gba_frame(panel, "", 14, 12, 0.97)
 	center.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -542,7 +828,7 @@ func _build_game_over_modal() -> void:
 	_go_btn.custom_minimum_size = Vector2(240, 42)
 	_go_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_go_btn.add_theme_font_size_override("font_size", 13)
-	_UIStyle.apply_button(_go_btn, Color("#15803D"), Color("#4ADE80"), 8, 2)
+	GameData.apply_gba_button_style(_go_btn, Color("#24884E"), Color("#78F0A8"))
 	_go_btn.pressed.connect(_return_to_camp_or_menu)
 	vb.add_child(_go_btn)
 
@@ -559,7 +845,7 @@ func _start_coop_battle() -> void:
 	combat_earned_diamonds = 0
 	defeated_enemy_keys.clear()
 	pending_coop_actions.clear()
-	_combat_log_lines.clear()
+	_current_round_log_lines.clear()
 
 	var is_es = GameData.is_spanish()
 	var st = OnlineManager.coop_state
@@ -575,7 +861,6 @@ func _start_coop_battle() -> void:
 
 	teams["P1"] = _instantiate_ally_team(h_raw)
 	teams["P2"] = _instantiate_ally_team(g_raw)
-	# Headless QA fallback if empty
 	if teams["P1"].is_empty():
 		teams["P1"] = [GameData.create_pokemon_instance(0, false), GameData.create_pokemon_instance(3, false), GameData.create_pokemon_instance(6, false)]
 	if teams["P2"].is_empty():
@@ -597,7 +882,6 @@ func _start_coop_battle() -> void:
 	for sk in ["P1", "P2", "E1", "E2"]:
 		active_idx[sk] = _find_first_alive(sk)
 
-	# Hide E2 panel when facing a single Raid Boss (Rocket Battle 6)
 	var e2_panel: Control = _slot_ui["E2"]["panel"]
 	e2_panel.visible = not teams["E2"].is_empty()
 	_target_btn_e2.visible = not teams["E2"].is_empty()
@@ -606,7 +890,6 @@ func _start_coop_battle() -> void:
 	var icon_c = "🚀" if adv_id == "team_rocket" else "🏆"
 	_title_lbl.text = "%s CO-OP 2v2 (%d/%d): %s" % [icon_c, m_num, total_m, str(m_info.get("title", "Co-op 2v2"))]
 
-	_log("⚔️ [b]%s[/b]" % _title_lbl.text)
 	_log("🤝 [color=#86EFAC]%s & %s[/color] vs [color=#FCA5A5]%s%s[/color]" % [
 		trainer_names["P1"], trainer_names["P2"], trainer_names["E1"],
 		(" & " + trainer_names["E2"]) if not teams["E2"].is_empty() else ""
@@ -614,7 +897,7 @@ func _start_coop_battle() -> void:
 
 	_update_ui()
 	_set_controls_enabled(false)
-	var t = get_tree().create_timer(1.0)
+	var t = get_tree().create_timer(0.9)
 	t.timeout.connect(_start_new_round)
 
 func _instantiate_ally_team(raw_arr: Array) -> Array:
@@ -688,7 +971,26 @@ func _is_ally_slot(slot_key: String) -> bool:
 func _effective_speed(pkmn) -> int:
 	if not pkmn:
 		return 0
-	var spd = int(pkmn.speed) + int(pkmn.temp_speed_mod) + (int(pkmn.speed_boost_stacks) * 4)
+	var base_s = max(1, int(pkmn.speed))
+	var spd = base_s + int(pkmn.temp_speed_mod)
+	var is_clear_body = (pkmn.has_passive and pkmn.passive_name == "Clear Body")
+	if is_clear_body and int(pkmn.temp_speed_mod) < 0:
+		spd -= int(pkmn.temp_speed_mod)
+	if pkmn.has_passive:
+		var pn = pkmn.passive_name
+		var weather_act = (sandstorm_turns > 0 or hail_turns > 0 or grassy_terrain_turns > 0)
+		if pn in ["Chlorophyll", "Swift Swim", "Weather Rush", "Sand Rush"] and weather_act:
+			spd += GameData.scale_speed_delta(base_s, 0.25, 6)
+		elif pn == "Speed Boost":
+			var sb = mini(5, maxi(0, int(pkmn.speed_boost_stacks)))
+			if sb > 0:
+				spd += GameData.scale_speed_delta(base_s, 0.10 * float(sb), sb * 3)
+		elif pn == "Prankster":
+			spd += GameData.scale_speed_delta(base_s, 0.20, 5)
+		elif pn == "Run Away":
+			spd += GameData.scale_speed_delta(base_s, 0.15, 4)
+		elif pn == "Slow Start" and round_number <= 2:
+			spd = max(1, spd - GameData.scale_speed_delta(base_s, 0.25, 6))
 	if pkmn.is_paralyzed:
 		spd = max(1, int(round(float(spd) * 0.5)))
 	return max(1, spd)
@@ -698,8 +1000,14 @@ func _start_new_round() -> void:
 		return
 	round_number += 1
 	round_step = 0
+	# Clear expired temporary speed modifiers for all active fighters
+	for sk_exp in ["P1", "P2", "E1", "E2"]:
+		var p_exp = _get_alive_active(sk_exp)
+		if p_exp and p_exp.temp_speed_mod != 0 and round_number > int(p_exp.speed_mod_expires_round):
+			p_exp.temp_speed_mod = 0
+	# Compact 1-round log: clear previous round so only the active round is shown cleanly!
+	_current_round_log_lines.clear()
 
-	# Collect all alive active combatants (up to 4 on field)
 	var entries: Array[Dictionary] = []
 	for sk in ["P1", "P2", "E1", "E2"]:
 		var p = _get_alive_active(sk)
@@ -723,7 +1031,7 @@ func _start_new_round() -> void:
 		ord_names.append("%d° %s" % [i + 1, ap.name if ap else sk])
 
 	_order_lbl.text = "⚡ " + " → ".join(ord_names)
-	_log("[color=#94A3B8]━━━ %s %d ━━━[/color]" % ["RONDA" if GameData.is_spanish() else "ROUND", round_number])
+	_log("[color=#94A3B8]• %s %d[/color]" % ["Ronda" if GameData.is_spanish() else "Round", round_number])
 	_update_ui()
 	_execute_next_turn()
 
@@ -753,7 +1061,6 @@ func _execute_next_turn() -> void:
 	selected_energy_move = [-1, -1]
 	_ensure_valid_target()
 
-	# Start-of-turn status ticks (Burn / Poison / Flinch)
 	if _process_turn_start_ticks(current_actor_slot, actor):
 		return
 
@@ -772,7 +1079,6 @@ func _execute_next_turn() -> void:
 		_set_controls_enabled(false)
 		_try_process_next_remote_action()
 	else:
-		# Enemy AI slot ("E1" or "E2")
 		_turn_banner_lbl.text = ("RONDA %d • 🔴 TURNO DE %s (%s)" if is_es else "ROUND %d • 🔴 %s'S TURN (%s)") % [round_number, trainer_names[current_actor_slot].to_upper(), actor.name]
 		_turn_banner_lbl.add_theme_color_override("font_color", Color("#F87171"))
 		_update_ui()
@@ -784,7 +1090,7 @@ func _execute_next_turn() -> void:
 			is_waiting_for_remote = true
 			_try_process_next_remote_action()
 
-func _advance_turn_after(delay_sec: float = 1.3) -> void:
+func _advance_turn_after(delay_sec: float = 1.4) -> void:
 	can_local_act = false
 	is_busy = true
 	_set_controls_enabled(false)
@@ -800,7 +1106,6 @@ func _advance_turn_after(delay_sec: float = 1.3) -> void:
 func _finish_round() -> void:
 	if is_battle_over or _check_battle_end():
 		return
-	# Weather / Terrain ticks
 	if sandstorm_turns > 0:
 		sandstorm_turns -= 1
 		for sk in ["P1", "P2", "E1", "E2"]:
@@ -809,7 +1114,7 @@ func _finish_round() -> void:
 				var sd = max(2, int(round(float(p.max_hp) * 0.06)))
 				p.current_hp = max(0, p.current_hp - sd)
 				_handle_ko_replacement(sk)
-		_log("🏜️ %s" % GameData.tr_text("Sandstorm buffets the field!", "¡La Tormenta de Arena azota el campo!"))
+		_log("🏜️ %s" % GameData.tr_text("Sandstorm buffets the field!", "¡Tormenta de Arena!"))
 	if hail_turns > 0:
 		hail_turns -= 1
 		for sk in ["P1", "P2", "E1", "E2"]:
@@ -818,7 +1123,7 @@ func _finish_round() -> void:
 				var hd = max(2, int(round(float(p.max_hp) * 0.06)))
 				p.current_hp = max(0, p.current_hp - hd)
 				_handle_ko_replacement(sk)
-		_log("🌨️ %s" % GameData.tr_text("Hail pelts the field!", "¡El Granizo golpea el campo!"))
+		_log("🌨️ %s" % GameData.tr_text("Hail pelts the field!", "¡Granizo!"))
 	if grassy_terrain_turns > 0:
 		grassy_terrain_turns -= 1
 		for sk in ["P1", "P2", "E1", "E2"]:
@@ -828,7 +1133,6 @@ func _finish_round() -> void:
 	if trick_room_turns > 0:
 		trick_room_turns -= 1
 
-	# End-of-round: recharge +1⚡ to all alive benched Pokémon across all 4 teams & decrement shields/flinch
 	for sk in ["P1", "P2", "E1", "E2"]:
 		var act_i = int(active_idx.get(sk, -1))
 		var t_arr: Array = teams[sk]
@@ -861,7 +1165,7 @@ func _process_turn_start_ticks(slot_key: String, actor) -> bool:
 		actor.burn_turns -= 1
 		var bd = max(3, int(round(float(actor.max_hp) * 0.07)))
 		actor.current_hp = max(0, actor.current_hp - bd)
-		_log("🔥 [b]%s[/b] -%d HP (%s)" % [actor.name, bd, GameData.tr_text("Burn", "Quemadura")])
+		_log("🔥 [b]%s[/b] -%d HP" % [actor.name, bd])
 		_spawn_floating(slot_key, "-%d" % bd, Color("#FB923C"))
 		if actor.current_hp <= 0:
 			_handle_ko_replacement(slot_key)
@@ -871,7 +1175,7 @@ func _process_turn_start_ticks(slot_key: String, actor) -> bool:
 	if actor.is_poisoned:
 		var pd = max(3, int(round(float(actor.max_hp) * 0.07)))
 		actor.current_hp = max(0, actor.current_hp - pd)
-		_log("🟣 [b]%s[/b] -%d HP (%s)" % [actor.name, pd, GameData.tr_text("Poison", "Veneno")])
+		_log("🟣 [b]%s[/b] -%d HP" % [actor.name, pd])
 		_spawn_floating(slot_key, "-%d" % pd, Color("#C084FC"))
 		if actor.current_hp <= 0:
 			_handle_ko_replacement(slot_key)
@@ -889,7 +1193,7 @@ func _process_turn_start_ticks(slot_key: String, actor) -> bool:
 	return false
 
 # ==============================================================================
-#  COMBAT CALCULATIONS (18 TYPES, MISS! + REFUND, EFFECTS)
+#  COMBAT CALCULATIONS & REAL MOVE VFX / STATUS FX
 # ==============================================================================
 func _predict_damage(att, def, move, spend: int) -> int:
 	if not att or not def or not move or move.base_damage <= 0:
@@ -920,7 +1224,7 @@ func _check_impeding_status(slot_key: String, actor) -> Dictionary:
 	if actor.is_asleep_turns > 0:
 		actor.is_asleep_turns -= 1
 		if actor.is_asleep_turns > 0:
-			_log("💤 [b]%s[/b] %s" % [actor.name, GameData.tr_text("is asleep!", "¡sigue dormido!")])
+			_log("💤 [b]%s[/b] %s" % [actor.name, GameData.tr_text("is asleep!", "¡dormido!")])
 			return {"blocked": true, "reason": "ASLEEP"}
 		_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("woke up!", "¡despertó!")])
 	if actor.is_frozen:
@@ -928,21 +1232,21 @@ func _check_impeding_status(slot_key: String, actor) -> Dictionary:
 			actor.is_frozen = false
 			_log("🔥 [b]%s[/b] %s" % [actor.name, GameData.tr_text("thawed out!", "¡se descongeló!")])
 		else:
-			_log("❄️ [b]%s[/b] %s" % [actor.name, GameData.tr_text("is frozen solid!", "¡está congelado!")])
+			_log("❄️ [b]%s[/b] %s" % [actor.name, GameData.tr_text("frozen solid!", "¡congelado!")])
 			return {"blocked": true, "reason": "FROZEN"}
 	if actor.is_paralyzed and randf() < 0.25:
-		_log("⚡ [b]%s[/b] %s" % [actor.name, GameData.tr_text("is paralyzed!", "¡paralizado! No puede moverse.")])
+		_log("⚡ [b]%s[/b] %s" % [actor.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
 		return {"blocked": true, "reason": "PARALYZED"}
 	if actor.is_confused:
 		actor.confused_turns += 1
 		if actor.confused_turns >= 3 or randf() < 0.35:
 			actor.is_confused = false
 			actor.confused_turns = 0
-			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")])
+			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("snapped out!", "¡salió de confusión!")])
 		else:
 			var sd = max(2, int(round(float(actor.max_hp) * 0.08)))
 			actor.current_hp = max(0, actor.current_hp - sd)
-			_log("🌀 [b]%s[/b] %s (-%d HP)" % [actor.name, GameData.tr_text("hurt itself in confusion!", "¡se hirió por confusión!"), sd])
+			_log("🌀 [b]%s[/b] -%d HP (%s)" % [actor.name, sd, GameData.tr_text("Confused", "Confuso")])
 			_spawn_floating(slot_key, "-%d" % sd, Color("#E879F9"))
 			_handle_ko_replacement(slot_key)
 			return {"blocked": true, "reason": "CONFUSED"}
@@ -954,7 +1258,6 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 	if not att or not move:
 		return
 	if not def:
-		# Auto-redirect to the other alive enemy/ally if target already fainted
 		var alt = ("E2" if target_slot == "E1" else "E1") if not _is_ally_slot(target_slot) else ("P2" if target_slot == "P1" else "P1")
 		def = _get_alive_active(alt)
 		if def:
@@ -967,6 +1270,9 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 	att.last_move_used = move.name
 	GameData.play_move_sfx(move.name)
 
+	var att_card: Control = _slot_ui[actor_slot]["card"] if _slot_ui.has(actor_slot) else null
+	var def_card: Control = _slot_ui[target_slot]["card"] if _slot_ui.has(target_slot) else null
+
 	# Accuracy check -> MISS! + ceil(spend/2) energy refund (min 1)
 	var acc = int(move.accuracy) if ("accuracy" in move and int(move.accuracy) > 0) else 100
 	if acc < 100 and (randi() % 100) >= acc:
@@ -976,6 +1282,11 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 		_spawn_floating(target_slot, "MISS!", Color("#CBD5E1"))
 		_update_ui()
 		return
+
+	# Trigger real sprite-sheet attack animation via MoveVFXOverlay!
+	if _move_vfx_overlay and is_instance_valid(_move_vfx_overlay) and att_card and def_card:
+		var vfx_tgt = att_card if (move.base_damage <= 0 and str(move.effect_type) in ["HEAL", "REST_HEAL", "SHIELD", "BLOCK", "VEIL", "COVER", "RAISE_DEF", "DMG_BOOST", "RELAXED", "GROWING"]) else def_card
+		_move_vfx_overlay.play_move_vfx(move.name, move.type, move.effect_type, move.base_damage, att_card, vfx_tgt)
 
 	# Status / Support moves (0 base damage)
 	if move.base_damage <= 0:
@@ -989,14 +1300,14 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 		elif eff in ["SHIELD", "BLOCK", "VEIL", "COVER", "RAISE_DEF"]:
 			att.shield_reduction = max(att.shield_reduction, 10)
 			att.shield_turns = max(att.shield_turns, 2)
-			_log("🛡️ [b]%s[/b] → %s (%s)" % [att.name, move.name, GameData.tr_text("Defense up!", "¡Defensa aumentada!")])
+			_log("🛡️ [b]%s[/b] → %s" % [att.name, move.name])
 		elif eff in ["DMG_BOOST", "RELAXED", "GROWING", "CHEERS", "SUPPORT_BOOST"]:
 			att.damage_buff = max(att.damage_buff, 10)
 			att.damage_buff_turns = max(att.damage_buff_turns, 2)
-			_log("🔥 [b]%s[/b] → %s (%s)" % [att.name, move.name, GameData.tr_text("Attack boosted!", "¡Ataque potenciado!")])
+			_log("🔥 [b]%s[/b] → %s (+ATK)" % [att.name, move.name])
 		elif eff == "SLEEP" and def.is_asleep_turns == 0:
 			def.is_asleep_turns = 2
-			_log("💤 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("fell asleep!", "¡se durmió!")])
+			_log("💤 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("asleep!", "¡dormido!")])
 		elif eff == "PARALYZE" and not def.is_paralyzed:
 			def.is_paralyzed = true
 			_log("⚡ [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
@@ -1009,7 +1320,19 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 		elif eff == "CONFUSION" and not def.is_confused:
 			def.is_confused = true
 			def.confused_turns = 0
-			_log("🌀 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("confused!", "¡confundido!")])
+			_log("🌀 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("confused!", "¡confuso!")])
+		elif eff == "RUSH":
+			var rg = GameData.scale_speed_delta(att.speed, 0.25, 6)
+			att.speed += rg
+			_log("💨 [b]%s[/b] → %s (+25%% / +%d VEL)" % [att.name, move.name, rg])
+		elif eff == "SHELL_SMASH":
+			var rec_hp = max(4, int(round(float(att.max_hp) * 0.10)))
+			att.current_hp = max(1, att.current_hp - rec_hp)
+			att.damage_buff = min(70, att.damage_buff + 35)
+			att.damage_buff_turns = 99
+			var ssg = GameData.scale_speed_delta(att.speed, 0.35, 8)
+			att.speed += ssg
+			_log("💥 [b]%s[/b] → Shell Smash (-%d HP, +35%% DMG, +35%% / +%d VEL)" % [att.name, rec_hp, ssg])
 		elif eff == "TRICK_ROOM":
 			trick_room_turns = 4
 			_log("🌀 [b]%s[/b] → Trick Room!" % att.name)
@@ -1041,7 +1364,6 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 	_log("💥 [b]%s[/b] → [b]%s[/b] (%s): [b]%d DMG[/b]%s" % [att.name, def.name, move.name, dmg, eff_tag])
 	_animate_hit(actor_slot, target_slot, dmg, col)
 
-	# Secondary effects on hit
 	if def.current_hp > 0:
 		var eff = str(move.effect_type)
 		if eff == "DRAIN" and dmg > 0:
@@ -1060,6 +1382,27 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 			def.is_paralyzed = true
 		elif eff == "FREEZE" and not def.is_frozen and randf() < 0.20:
 			def.is_frozen = true
+		if move.reduces_foe_speed or eff in ["SLOW_FOE", "BLIND"]:
+			if not (def.has_passive and def.passive_name == "Clear Body"):
+				var d_txt = str(move.description)
+				var s_pct = 0.35 if ("-35%" in d_txt or "-3" in d_txt) else (0.25 if ("-25%" in d_txt or "-2" in d_txt) else 0.15)
+				var s_min = 8 if s_pct >= 0.34 else (6 if s_pct >= 0.24 else 4)
+				var drop_v = GameData.scale_speed_delta(def.speed, s_pct, s_min)
+				def.temp_speed_mod = -drop_v
+				def.speed_mod_expires_round = round_number + 1
+				_log("🐢 [b]%s[/b] (-%d%% / -%d VEL)" % [def.name, int(round(s_pct * 100.0)), drop_v])
+		if eff == "SPEED_UP":
+			var u_pct = 0.15 if ("+15%" in str(move.description) or "+1" in str(move.description)) else 0.25
+			var u_min = 4 if u_pct < 0.20 else 6
+			var u_gain = GameData.scale_speed_delta(att.speed, u_pct, u_min)
+			att.temp_speed_mod = max(att.temp_speed_mod, u_gain)
+			att.speed_mod_expires_round = round_number + 1
+			_log("⚡ [b]%s[/b] (+%d%% / +%d VEL)" % [att.name, int(round(u_pct * 100.0)), u_gain])
+		elif eff == "SLOW_USER":
+			var sl_v = GameData.scale_speed_delta(att.speed, 0.25, 6)
+			att.temp_speed_mod = -sl_v
+			att.speed_mod_expires_round = round_number + 1
+			_log("🐢 [b]%s[/b] (-25%% / -%d VEL)" % [att.name, sl_v])
 
 	if def.current_hp <= 0:
 		_handle_ko_replacement(target_slot)
@@ -1074,7 +1417,6 @@ func _handle_ko_replacement(slot_key: String) -> void:
 	GameData.play_combat_sfx("faint")
 	_log("💀 [b]%s[/b] (%s) %s" % [cur.name, trainer_names[slot_key], GameData.tr_text("fainted!", "¡KO!")])
 
-	# If enemy fainted, drop gold / diamonds / EXP for local player
 	if not _is_ally_slot(slot_key):
 		var ko_key = "%s_%d" % [slot_key, cur_i]
 		if not defeated_enemy_keys.has(ko_key):
@@ -1084,7 +1426,6 @@ func _handle_ko_replacement(slot_key: String) -> void:
 			var dm_val = int(drop.get("diamonds", 0))
 			combat_earned_gold += gd_val
 			combat_earned_diamonds += dm_val
-			# Grant +1 EXP to local player's active Pokémon
 			var my_act = _get_alive_active(my_slot)
 			if my_act:
 				var req = my_act.get_required_exp()
@@ -1093,11 +1434,36 @@ func _handle_ko_replacement(slot_key: String) -> void:
 			_log("💰 [color=#FACC15]+%dG%s[/color] (%s KO)" % [gd_val, (" 💎+%d" % dm_val) if dm_val > 0 else "", cur.name])
 
 	var next_i = _find_first_alive(slot_key, cur_i)
+	_animate_faint_card(slot_key, next_i >= 0)
 	if next_i >= 0:
 		active_idx[slot_key] = next_i
 		var nxt = teams[slot_key][next_i]
-		_log("🔄 [b]%s[/b]: → [b]%s[/b]!" % [trainer_names[slot_key], nxt.name])
+		_log("🔄 [b]%s[/b] → [b]%s[/b]" % [trainer_names[slot_key], nxt.name])
+	else:
+		active_idx[slot_key] = -1
 	_ensure_valid_target()
+
+func _animate_faint_card(slot_key: String, has_replacement: bool) -> void:
+	if not _slot_ui.has(slot_key):
+		return
+	var card: Control = _slot_ui[slot_key]["card"]
+	if not is_instance_valid(card):
+		return
+	var tw = create_tween()
+	tw.tween_property(card, "modulate", Color(1.6, 0.35, 0.35, 1.0), 0.12)
+	tw.tween_property(card, "modulate", Color(0.5, 0.2, 0.2, 0.0), 0.28)
+	tw.chain().tween_callback(func():
+		if not is_instance_valid(card):
+			return
+		if has_replacement:
+			card.visible = true
+			card.modulate = Color(1.0, 1.0, 1.0, 0.0)
+			var tw_in = create_tween()
+			tw_in.tween_property(card, "modulate", Color.WHITE, 0.25)
+		else:
+			card.visible = false
+			card.modulate = Color.WHITE
+	)
 
 func _ensure_valid_target() -> void:
 	if _get_alive_active(selected_target_slot) == null:
@@ -1160,7 +1526,7 @@ func _on_move_button_pressed(move_idx: int) -> void:
 		"rng_seed": rng_seed,
 		"state_sync": _build_full_sync()
 	})
-	_advance_turn_after(1.5)
+	_advance_turn_after(1.6)
 
 func _on_recover_pressed() -> void:
 	if not can_local_act or is_busy or is_battle_over or current_actor_slot != my_slot:
@@ -1349,7 +1715,6 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 	var rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_action_counter * 40503))
 	seed(rng_seed)
 
-	# Super Potion check on Boss/Miniboss
 	if int(enemy_super_potions.get(e_slot, 0)) > 0 and (e.max_hp - e.current_hp) >= 35:
 		enemy_super_potions[e_slot] = int(enemy_super_potions[e_slot]) - 1
 		var healed = min(60, e.max_hp - e.current_hp)
@@ -1380,7 +1745,6 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 		_check_battle_end()
 		return
 
-	# Pick best (move_idx, target_slot, spend) across both allied Pokémon!
 	var best_score: float = -1.0
 	var best_mi: int = -1
 	var best_tgt: String = targets[0]
@@ -1399,7 +1763,7 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 				var pred = _predict_damage(e, def, mv, spend)
 				sc = float(pred)
 				if pred >= def.current_hp:
-					sc += 100.0 # Prioritize KO!
+					sc += 100.0
 			else:
 				if mv.effect_type in ["HEAL", "REST_HEAL"] and e.current_hp < int(float(e.max_hp) * 0.55):
 					sc = 35.0
@@ -1434,7 +1798,7 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 		"rng_seed": rng_seed,
 		"state_sync": _build_full_sync()
 	})
-	_advance_turn_after(1.5)
+	_advance_turn_after(1.6)
 
 # ==============================================================================
 #  ONLINE SYNC (FULL 4-TEAM SNAPSHOT + REMOTE REPLAY)
@@ -1446,7 +1810,8 @@ func _ser_pkmn(p) -> Dictionary:
 		"bt": int(p.burn_turns), "psn": bool(p.is_poisoned), "par": bool(p.is_paralyzed),
 		"slp": int(p.is_asleep_turns), "frz": bool(p.is_frozen), "cnf": bool(p.is_confused),
 		"fl": bool(p.is_flinched), "sr": int(p.shield_reduction), "st": int(p.shield_turns),
-		"db": int(p.damage_buff), "dbt": int(p.damage_buff_turns)
+		"db": int(p.damage_buff), "dbt": int(p.damage_buff_turns),
+		"spd": int(p.speed), "ts": int(p.temp_speed_mod), "smr": int(p.speed_mod_expires_round)
 	}
 
 func _apply_ser_pkmn(p, d: Dictionary) -> void:
@@ -1464,6 +1829,9 @@ func _apply_ser_pkmn(p, d: Dictionary) -> void:
 	p.shield_turns = int(d.get("st", p.shield_turns))
 	p.damage_buff = int(d.get("db", p.damage_buff))
 	p.damage_buff_turns = int(d.get("dbt", p.damage_buff_turns))
+	if d.has("spd"): p.speed = int(d["spd"])
+	if d.has("ts"): p.temp_speed_mod = int(d["ts"])
+	if d.has("smr"): p.speed_mod_expires_round = int(d["smr"])
 
 func _build_full_sync() -> Dictionary:
 	var t_snap: Dictionary = {}
@@ -1497,6 +1865,22 @@ func _apply_full_sync(sync: Dictionary) -> void:
 	hail_turns = int(sync.get("hail", hail_turns))
 	grassy_terrain_turns = int(sync.get("grass", grassy_terrain_turns))
 	trick_room_turns = int(sync.get("trick", trick_room_turns))
+	# Ensure local player also receives KO drops & EXP for any enemy defeated in remote snapshot
+	for esk in ["E1", "E2"]:
+		var e_arr: Array = teams[esk]
+		for ei in range(e_arr.size()):
+			var ep = e_arr[ei]
+			var ko_key = "%s_%d" % [esk, ei]
+			if ep and ep.current_hp <= 0 and not defeated_enemy_keys.has(ko_key):
+				defeated_enemy_keys[ko_key] = true
+				var drop = GameData.calculate_pkmn_defeat_reward(ep.rarity, ep.stage)
+				combat_earned_gold += int(drop.get("gold", 0))
+				combat_earned_diamonds += int(drop.get("diamonds", 0))
+				var my_act = _get_alive_active(my_slot)
+				if my_act:
+					var req = my_act.get_required_exp()
+					if req > 0:
+						my_act.current_exp = min(req, my_act.current_exp + 1)
 	_ensure_valid_target()
 	_update_ui()
 
@@ -1560,7 +1944,7 @@ func _try_process_next_remote_action() -> void:
 		_apply_full_sync(sync_d)
 
 	is_processing_remote = false
-	_advance_turn_after(1.3)
+	_advance_turn_after(1.4)
 
 func _on_coop_partner_left() -> void:
 	if is_battle_over:
@@ -1606,7 +1990,7 @@ func _sync_my_team_to_gamedata(won: bool) -> void:
 		var req = p.get_required_exp()
 		var new_exp = p.current_exp
 		if won and req > 0 and p.current_hp > 0:
-			new_exp = min(req, new_exp + 1) # +1 EXP de participación en victoria
+			new_exp = min(req, new_exp + 1)
 		out.append(GameData.normalize_campaign_pokemon_state({
 			"id": p.id, "name": p.name, "stage": p.stage, "type": p.type,
 			"speed": p.speed, "texture_path": p.texture_path,
@@ -1633,26 +2017,28 @@ func _finish_battle(won: bool) -> void:
 	GameData.stats_battles_total += 1
 	if won:
 		GameData.stats_battles_won += 1
+		GameData.stats_coop_battles_won += 1
 		var s_gold = int(m_info.get("reward_gold", 20))
 		var s_diam = int(m_info.get("reward_diamonds", 2))
 		var total_g = combat_earned_gold + s_gold
 		var total_d = combat_earned_diamonds + s_diam
-		GameData.coop_gold += total_g
+		GameData.add_active_campaign_gold(total_g)
 		GameData.player_diamonds += total_d
 		var is_final = (m_num >= total_m)
 		if is_final:
 			GameData.coop_run_completed = true
+			GameData.stats_coop_clears += 1
 		OnlineManager.finish_coop_battle_to_camp(true, GameData.coop_my_team_state, total_m)
 		GameData.online_coop_return_to_camp = true
 		GameData.save_profile()
 		var hdr = ("👑 ¡CAMPAÑA CO-OP 2v2 COMPLETADA!" if is_es else "👑 CO-OP 2v2 CAMPAIGN CONQUERED!") if is_final else (("🤝 ¡COMBATE 2v2 (%d/%d) SUPERADO!" if is_es else "🤝 CO-OP 2v2 BATTLE (%d/%d) CLEARED!") % [m_num, total_m])
 		var body = (
-			"¡Victoria cooperativa contra %s!\n💰 Recompensa completa: +%dG (Campamento: %dG)\n💎 Diamantes: +%d💎 (Total: %d💎)\n\nRegresen al Campamento para curar, evolucionar y marcar Listo." if is_es else
-			"Co-op victory over %s!\n💰 Full Reward: +%dG (Camp Gold: %dG)\n💎 Diamonds: +%d💎 (Total: %d💎)\n\nReturn to Camp to heal, evolve, and Ready Up."
-		) % [str(m_info.get("title", "")), total_g, GameData.coop_gold, total_d, GameData.player_diamonds]
+			"¡Victoria cooperativa contra %s!\n💰 Recompensa completa: +%dG (Oro total: %dG)\n💎 Diamantes: +%d💎 (Total: %d💎)\n\nRegresen al Campamento para curar, evolucionar y marcar Listo." if is_es else
+			"Co-op victory over %s!\n💰 Full Reward: +%dG (Total Gold: %dG)\n💎 Diamonds: +%d💎 (Total: %d💎)\n\nReturn to Camp to heal, evolve, and Ready Up."
+		) % [str(m_info.get("title", "")), total_g, GameData.get_active_campaign_gold(), total_d, GameData.player_diamonds]
 		_show_game_over(hdr, body, "⛺ Volver al Campamento Co-op" if is_es else "⛺ Return to Co-op Camp")
 	else:
-		GameData.coop_gold += combat_earned_gold
+		GameData.add_active_campaign_gold(combat_earned_gold)
 		GameData.player_diamonds += combat_earned_diamonds
 		OnlineManager.finish_coop_battle_to_camp(false, GameData.coop_my_team_state, total_m)
 		GameData.online_coop_return_to_camp = true
@@ -1705,7 +2091,7 @@ func _update_ui() -> void:
 		var is_targeted = (is_enemy and sk == selected_target_slot and pk != null and pk.current_hp > 0)
 
 		var border_col = Color("#FACC15") if is_acting else (Color("#F87171") if is_targeted else (Color("#475569") if (pk == null or pk.current_hp <= 0) else (Color("#4ADE80") if sk == my_slot else (Color("#38BDF8") if not is_enemy else Color("#991B1B")))))
-		panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.17, 0.94), border_col, 8, 3 if (is_acting or is_targeted) else 1, 6, 6))
+		panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.11, 0.17, 0.94), border_col, 8, 3 if (is_acting or is_targeted) else 1, 5, 5))
 
 		var owner_tag = trainer_names[sk]
 		if sk == my_slot:
@@ -1720,10 +2106,18 @@ func _update_ui() -> void:
 		tpill.visible = is_targeted
 		tpill.text = "🎯"
 
-		if pk:
-			var card = ui["card"]
-			if card and card.has_method("setup"):
-				card.setup(pk, is_enemy)
+		var card: Control = ui["card"]
+		var exp_bar: ProgressBar = ui.get("exp_bar", null)
+		var exp_lbl: Label = ui.get("exp_lbl", null)
+		if pk and pk.current_hp > 0:
+			panel.modulate = Color.WHITE
+			if card:
+				card.visible = true
+				if card.has_method("setup"):
+					card.setup(pk, is_enemy)
+			var sfx = ui["status_fx"]
+			if sfx and sfx.has_method("update_statuses"):
+				sfx.update_statuses(pk)
 			var lvl_tag = " Lv.%d" % pk.level if ("level" in pk and int(pk.level) > 1) else ""
 			(ui["name_lbl"] as Label).text = "%s%s • %d" % [pk.name, lvl_tag, _effective_speed(pk)]
 			(ui["type_ico"] as TextureRect).texture = GameData.get_type_icon_texture(pk.type)
@@ -1731,11 +2125,36 @@ func _update_ui() -> void:
 			tlbl.text = pk.type
 			tlbl.add_theme_color_override("font_color", GameData.get_type_primary_color(pk.type))
 
-			var hbar: ProgressBar = ui["hp_bar"]
-			hbar.max_value = max(1, pk.max_hp)
-			hbar.value = clampi(pk.current_hp, 0, pk.max_hp)
-			(ui["hp_lbl"] as Label).text = ("💀 KO" if pk.current_hp <= 0 else "❤️ %d / %d") % ([] if pk.current_hp <= 0 else [pk.current_hp, pk.max_hp])
+			_apply_hp_bar_style(ui["hp_bar"], pk.current_hp, pk.max_hp)
+			(ui["hp_lbl"] as Label).text = "❤️ %d / %d" % [pk.current_hp, pk.max_hp]
 			(ui["en_lbl"] as Label).text = "⚡ %d / %d" % [pk.current_energy, pk.max_energy]
+
+			if exp_bar and exp_lbl:
+				var req_exp = pk.get_required_exp()
+				var exp_bg := StyleBoxFlat.new()
+				exp_bg.bg_color = Color(0.08, 0.12, 0.20, 1.0)
+				exp_bg.set_corner_radius_all(2)
+				exp_bar.add_theme_stylebox_override("background", exp_bg)
+				var exp_fill := StyleBoxFlat.new()
+				exp_fill.set_corner_radius_all(2)
+				if req_exp <= 0:
+					exp_bar.max_value = 1
+					exp_bar.value = 1
+					exp_fill.bg_color = Color("#38BDF8")
+					exp_lbl.text = "⭐ EXP: MÁX" if is_es else "⭐ EXP: MAX"
+					exp_lbl.add_theme_color_override("font_color", Color("#7DD3FC"))
+				else:
+					exp_bar.max_value = req_exp
+					exp_bar.value = min(req_exp, pk.current_exp)
+					if pk.current_exp >= req_exp:
+						exp_fill.bg_color = Color("#FACC15")
+						exp_lbl.text = "⭐ EXP %d/%d (¡Evo!)" % [req_exp, req_exp]
+						exp_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+					else:
+						exp_fill.bg_color = Color("#60A5FA")
+						exp_lbl.text = "⭐ EXP: %d / %d" % [pk.current_exp, req_exp]
+						exp_lbl.add_theme_color_override("font_color", Color("#93C5FD"))
+				exp_bar.add_theme_stylebox_override("fill", exp_fill)
 
 			var sts: Array[String] = []
 			if pk.burn_turns > 0: sts.append("🔥")
@@ -1747,21 +2166,32 @@ func _update_ui() -> void:
 			if pk.shield_turns > 0: sts.append("🛡️")
 			(ui["st_lbl"] as Label).text = " ".join(sts)
 		else:
-			(ui["name_lbl"] as Label).text = "—"
-			(ui["hp_lbl"] as Label).text = "💀 KO"
+			panel.modulate = Color(0.60, 0.60, 0.66, 0.72)
+			if card:
+				card.visible = false
+			var sfx_ko = ui["status_fx"]
+			if sfx_ko and sfx_ko.has_method("clear_all"):
+				sfx_ko.clear_all()
+			(ui["name_lbl"] as Label).text = "💀 FUERA DE COMBATE" if is_es else "💀 DEFEATED"
+			(ui["type_ico"] as TextureRect).texture = null
+			(ui["type_lbl"] as Label).text = ""
+			_apply_hp_bar_style(ui["hp_bar"], 0, 1)
+			(ui["hp_lbl"] as Label).text = "💀 0 / 0"
 			(ui["en_lbl"] as Label).text = ""
+			if exp_bar and exp_lbl:
+				exp_bar.value = 0
+				exp_lbl.text = ""
 			(ui["st_lbl"] as Label).text = ""
 
-		# Mini bench indicators
 		var b_dots: Array[String] = []
 		var b_idxs = _get_bench_indices(sk)
 		for bi in b_idxs:
 			var bp = teams[sk][bi]
 			if bp:
-				b_dots.append(("🟢" if bp.current_hp > 0 else "💀") + bp.name.substr(0, 6))
+				b_dots.append(("🟢" if bp.current_hp > 0 else "💀") + bp.name.substr(0, 7))
 		(ui["bench_lbl"] as Label).text = ("Banca: " if is_es else "Bench: ") + (", ".join(b_dots) if not b_dots.is_empty() else "—")
 
-	# Update Target Selector buttons
+	# Update Top Target Selector buttons
 	for pair in [["E1", _target_btn_e1], ["E2", _target_btn_e2]]:
 		var esk: String = pair[0]
 		var tbtn: Button = pair[1]
@@ -1773,7 +2203,7 @@ func _update_ui() -> void:
 		else:
 			_UIStyle.apply_button(tbtn, Color("#1E293B"), Color("#475569"), 6, 1)
 
-	# Update Move buttons & Energy chips for local active Pokémon
+	# Update Moves & ALWAYS-VISIBLE Energy Option Chips!
 	var my_p = _get_alive_active(my_slot)
 	var tgt_p = _get_alive_active(selected_target_slot)
 	for mi in range(2):
@@ -1785,7 +2215,7 @@ func _update_ui() -> void:
 			var mv = my_p.moves[mi]
 			var min_req = max(0, int(mv.min_energy_req))
 			var max_c = max(min_req, int(mv.cost))
-			if selected_energy_move[mi] < min_req or selected_energy_move[mi] > my_p.current_energy:
+			if selected_energy_move[mi] < min_req or selected_energy_move[mi] > min(my_p.current_energy, max_c):
 				selected_energy_move[mi] = min(my_p.current_energy, max_c)
 			var sp = max(min_req, selected_energy_move[mi])
 			var pred = _predict_damage(my_p, tgt_p, mv, sp) if (tgt_p and mv.base_damage > 0) else 0
@@ -1793,21 +2223,36 @@ func _update_ui() -> void:
 			if tgt_p and mv.base_damage > 0:
 				if GameData.types_match(tgt_p.weakness, mv.type): eff_s = " (x2!)"
 				elif GameData.is_attack_resisted(tgt_p.type, tgt_p.resistant, mv.type): eff_s = " (x0.5)"
-			mb.text = "%s [%s]\n%s • %d⚡" % [mv.name, mv.type, ("%d DMG%s" % [pred, eff_s]) if mv.base_damage > 0 else "Efecto", sp]
+			mb.text = "%s [%s]\n%s • %d⚡" % [mv.name, mv.type, ("%d DMG%s" % [pred, eff_s]) if mv.base_damage > 0 else ("Efecto" if is_es else "Effect"), sp]
 			var t_col = GameData.get_type_primary_color(mv.type)
-			_UIStyle.apply_button(mb, t_col.darkened(0.55), t_col, 6, 2)
+			GameData.apply_gba_button_style(mb, t_col.darkened(0.45), t_col.lightened(0.25))
 			mb.disabled = (not can_local_act) or (my_p.current_energy < min_req)
 
-			# Variable energy chips if move accepts range
-			if max_c > min_req and min_req >= 1:
-				for e_opt in range(min_req, max_c + 1):
+			# ALWAYS show clear energy option chips below every move!
+			if max_c == 0:
+				var eb0 := Button.new()
+				eb0.text = "0⚡ %s" % ("Gratis" if is_es else "Free")
+				eb0.custom_minimum_size = Vector2(64, 24)
+				eb0.add_theme_font_size_override("font_size", 10)
+				eb0.disabled = not can_local_act
+				_UIStyle.apply_button(eb0, Color("#0F766E"), Color("#2DD4BF"), 5, 1)
+				sbox.add_child(eb0)
+			else:
+				var start_opt = max(1, min_req)
+				for e_opt in range(start_opt, max_c + 1):
 					var eb := Button.new()
 					eb.text = "%d⚡" % e_opt
-					eb.custom_minimum_size = Vector2(30, 20)
-					eb.add_theme_font_size_override("font_size", 9)
-					eb.disabled = (not can_local_act) or (my_p.current_energy < e_opt)
-					var is_sel = (sp == e_opt)
-					_UIStyle.apply_button(eb, Color("#B45309") if is_sel else Color("#1E293B"), Color("#FACC15") if is_sel else Color("#475569"), 4, 1)
+					eb.custom_minimum_size = Vector2(36, 24)
+					eb.add_theme_font_size_override("font_size", 10)
+					var affordable = (my_p.current_energy >= e_opt)
+					eb.disabled = (not can_local_act) or (not affordable)
+					var is_sel = (sp == e_opt and affordable)
+					if is_sel:
+						_UIStyle.apply_button(eb, Color("#B45309"), Color("#FACC15"), 5, 2)
+					elif affordable:
+						_UIStyle.apply_button(eb, Color("#1E3A5F"), Color("#60A5FA"), 5, 1)
+					else:
+						_UIStyle.apply_button(eb, Color("#1E293B"), Color("#475569"), 5, 1)
 					var cap_mi = mi
 					var cap_e = e_opt
 					eb.pressed.connect(func():
@@ -1819,26 +2264,37 @@ func _update_ui() -> void:
 			mb.text = "—"
 			mb.disabled = true
 
-	# Update Recharge / Bench / Bag buttons
+	# Update Recharge & Bag
 	if my_p:
 		_btn_recover.text = "⚡ +%d⚡" % my_p.recover_amount
 		_btn_recover.disabled = (not can_local_act) or (my_p.current_energy >= my_p.max_energy)
 	else:
 		_btn_recover.disabled = true
 
+	_btn_bag.text = "🎒 %s %d/%d" % ["Mochila" if is_es else "Bag", GameData.get_coop_consumable_count(), _CoopData.COOP_MAX_BAG_ITEMS]
+	_btn_bag.disabled = not can_local_act
+
+	# Update Separated Bench Panel Cards
 	var my_b = _get_bench_indices(my_slot)
-	for bi in range(2):
-		var bb: Button = _bench_btns[bi]
+	for bi in range(_bench_cards.size()):
+		var bc: Dictionary = _bench_cards[bi]
+		var btn: Button = bc["btn"]
 		if bi < my_b.size():
 			var bp = teams[my_slot][my_b[bi]]
-			bb.visible = true
-			bb.text = ("🔄 %s" % bp.name) if bp.current_hp > 0 else ("💀 %s" % bp.name)
-			bb.disabled = (not can_local_act) or (bp.current_hp <= 0)
+			var alive = (bp.current_hp > 0)
+			btn.visible = true
+			btn.disabled = (not can_local_act) or (not alive)
+			var pb_path = "res://assets/ui/pokeball_faint.png" if not alive else ("res://assets/ui/pokeball_active.png" if (can_local_act and alive) else "res://assets/ui/pokeball_normal.png")
+			if ResourceLoader.exists(pb_path):
+				(bc["pb_ico"] as TextureRect).texture = load(pb_path)
+			(bc["type_ico"] as TextureRect).texture = GameData.get_type_icon_texture(bp.type)
+			(bc["name_lbl"] as Label).text = bp.name
+			(bc["en_lbl"] as Label).text = "⚡%d/%d" % [bp.current_energy, bp.max_energy] if alive else ""
+			_apply_hp_bar_style(bc["hp_bar"], bp.current_hp, bp.max_hp)
+			(bc["hp_lbl"] as Label).text = ("%d/%d" % [bp.current_hp, bp.max_hp]) if alive else "💀 KO"
+			_UIStyle.apply_button(btn, Color("#0F233D") if (can_local_act and alive) else Color("#111827"), Color("#38BDF8") if alive else Color("#475569"), 6, 1)
 		else:
-			bb.visible = false
-
-	_btn_bag.text = "🎒 %d/%d" % [GameData.get_coop_consumable_count(), _CoopData.COOP_MAX_BAG_ITEMS]
-	_btn_bag.disabled = not can_local_act
+			btn.visible = false
 
 func _set_controls_enabled(enabled: bool) -> void:
 	var allow = enabled and can_local_act and not is_busy and not is_battle_over and (current_actor_slot == my_slot)
@@ -1846,8 +2302,9 @@ func _set_controls_enabled(enabled: bool) -> void:
 		if not allow: mb.disabled = true
 	if _btn_recover and not allow: _btn_recover.disabled = true
 	if _btn_bag: _btn_bag.disabled = not allow
-	for bb in _bench_btns:
-		if not allow: bb.disabled = true
+	for bc in _bench_cards:
+		if not allow:
+			(bc["btn"] as Button).disabled = true
 	if allow:
 		_update_ui()
 
@@ -1855,9 +2312,13 @@ func _animate_hit(actor_slot: String, target_slot: String, dmg: int, col: Color)
 	if _slot_ui.has(target_slot):
 		var card: Control = _slot_ui[target_slot]["card"]
 		if is_instance_valid(card):
+			var orig_x = card.position.x
 			var tw = create_tween()
-			tw.tween_property(card, "modulate", Color(1.8, 0.4, 0.4), 0.12)
-			tw.tween_property(card, "modulate", Color.WHITE, 0.25)
+			tw.tween_property(card, "modulate", Color(1.8, 0.4, 0.4), 0.10)
+			tw.parallel().tween_property(card, "position:x", orig_x + 6.0, 0.06)
+			tw.tween_property(card, "position:x", orig_x - 6.0, 0.06)
+			tw.tween_property(card, "position:x", orig_x, 0.06)
+			tw.parallel().tween_property(card, "modulate", Color.WHITE, 0.22)
 	_spawn_floating(target_slot, "-%d" % dmg, col)
 	if _slot_ui.has(actor_slot):
 		var acard: Control = _slot_ui[actor_slot]["card"]
@@ -1889,8 +2350,8 @@ func _spawn_floating(slot_key: String, txt: String, col: Color) -> void:
 	tw.chain().tween_callback(lbl.queue_free)
 
 func _log(bbcode_line: String) -> void:
-	_combat_log_lines.append(bbcode_line)
-	if _combat_log_lines.size() > 45:
-		_combat_log_lines.pop_front()
+	_current_round_log_lines.append(bbcode_line)
+	if _current_round_log_lines.size() > 14:
+		_current_round_log_lines.pop_front()
 	if _log_rtl:
-		_log_rtl.text = "\n".join(_combat_log_lines)
+		_log_rtl.text = "\n".join(_current_round_log_lines)

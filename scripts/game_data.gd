@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.3"
+const GAME_VERSION: String = "v0.9.4"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -77,7 +77,7 @@ func format_move_boost_summary(b_cost: int, b_dmg: int, eff_type: String, desc: 
 	elif eff_type == "LIFE_DRAIN" and "100%" in d_low:
 		parts.append("100% HP Drain")
 	elif eff_type == "SLOW_FOE" and ("extra energy" in d_low and "reduce" in d_low):
-		parts.append("-1 Foe Speed")
+		parts.append("-15% Foe Speed")
 	if parts.is_empty():
 		return "Boosted Effect"
 	return " & ".join(parts)
@@ -214,8 +214,8 @@ var moves_catalog: Dictionary = {}
 
 const PASSIVE_DESCS: Dictionary = {
 	"Agility": {
-		"en": "Permanently increases Speed by +10 SPD.",
-		"es": "Aumenta permanentemente la Velocidad en +10 VEL."
+		"en": "Permanently increases Speed by +20% SPD.",
+		"es": "Aumenta permanentemente la Velocidad en +20% VEL."
 	},
 	"Air Lock": {
 		"en": "Negates all weather & terrain effects; +15% DMG on all moves.",
@@ -230,8 +230,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "Recibe 30% menos DMG de ataques tipo Normal."
 	},
 	"Chlorophyll": {
-		"en": "+12 SPD during Weather/Terrain; +15% DMG on Grass moves.",
-		"es": "+12 VEL durante Clima/Terreno; +15% DMG en ataques Planta."
+		"en": "+25% SPD during Weather/Terrain; +15% DMG on Grass moves.",
+		"es": "+25% VEL durante Clima/Terreno; +15% DMG en ataques Planta."
 	},
 	"Clear Body": {
 		"en": "Immune to Attack, Speed, and Accuracy debuffs.",
@@ -378,8 +378,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "30% de probabilidad de Envenenar al atacante al recibir un golpe."
 	},
 	"Prankster": {
-		"en": "+10 SPD; status moves gain priority.",
-		"es": "+10 VEL; movimientos de estado ganan prioridad."
+		"en": "+20% SPD; status moves gain priority.",
+		"es": "+20% VEL; movimientos de estado ganan prioridad."
 	},
 	"Pressure": {
 		"en": "Foe's moves cost +1 extra Energy (up to foe's max Energy).",
@@ -398,8 +398,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "Inmune al daño de retroceso (recoil)."
 	},
 	"Run Away": {
-		"en": "Cannot be trapped; +6 SPD and +1⚡ when switching in.",
-		"es": "No puede ser atrapado; +6 VEL y +1⚡ al entrar al combate."
+		"en": "Cannot be trapped; +15% SPD and +1⚡ when switching in.",
+		"es": "No puede ser atrapado; +15% VEL y +1⚡ al entrar al combate."
 	},
 	"Sand Stream": {
 		"en": "Summons Sandstorm (4 rounds) on entry; immune to Sandstorm.",
@@ -422,8 +422,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "Recibe 50% menos DMG de todos los ataques."
 	},
 	"Slow Start": {
-		"en": "-25% DMG & -10 SPD in rounds 1–2; +25% DMG from round 3 onward.",
-		"es": "-25% DMG y -10 VEL en rondas 1–2; +25% DMG desde la ronda 3."
+		"en": "-25% DMG & -25% SPD in rounds 1–2; +25% DMG from round 3 onward.",
+		"es": "-25% DMG y -25% VEL en rondas 1–2; +25% DMG desde la ronda 3."
 	},
 	"Sniper": {
 		"en": "+10% crit chance; Critical hits deal x2.0 DMG instead of x1.5.",
@@ -438,16 +438,16 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "+30% DMG durante Clima/Terreno."
 	},
 	"Speed Boost": {
-		"en": "Gains +5 SPD at the end of every round.",
-		"es": "Gana +5 VEL al final de cada ronda."
+		"en": "Gains +10% SPD at the end of every round (up to +50%).",
+		"es": "Gana +10% VEL al final de cada ronda (máx. +50%)."
 	},
 	"Static": {
 		"en": "30% chance to Paralyze the attacker when hit.",
 		"es": "30% de probabilidad de Paralizar al atacante al recibir un golpe."
 	},
 	"String Shot": {
-		"en": "Passively reduces opposing active Pokémon's Speed by -8 SPD.",
-		"es": "Reduce pasivamente la Velocidad del rival activo en -8 VEL."
+		"en": "Passively reduces opposing active Pokémon's Speed by -15% SPD.",
+		"es": "Reduce pasivamente la Velocidad del rival activo en -15% VEL."
 	},
 	"Sturdy": {
 		"en": "Endures a lethal hit from full HP with 1 HP remaining.",
@@ -462,8 +462,8 @@ const PASSIVE_DESCS: Dictionary = {
 		"es": "+35% DMG cuando el HP está al 50% o menos."
 	},
 	"Swift Swim": {
-		"en": "+12 SPD during Weather/Terrain; +15% DMG on Water moves.",
-		"es": "+12 VEL durante Clima/Terreno; +15% DMG en ataques Agua."
+		"en": "+25% SPD during Weather/Terrain; +15% DMG on Water moves.",
+		"es": "+25% VEL durante Clima/Terreno; +15% DMG en ataques Agua."
 	},
 	"Synchronize": {
 		"en": "Mirrors Burn, Poison, Paralysis, or Confusion back to the attacker.",
@@ -714,6 +714,8 @@ var stats_stadium_tournaments_completed: int = 0
 var stats_campaign_no_item_wins: int = 0
 var stats_online_tourney_battles: int = 0
 var stats_super_effective_hits: int = 0
+var stats_coop_battles_won: int = 0
+var stats_coop_clears: int = 0
 
 # Ajustes de configuración
 const GameLocalizationScript = preload("res://scripts/localization.gd")
@@ -3483,7 +3485,7 @@ func reset_coop_run_state(adv_id: String = "team_rocket", seed_val: int = 0) -> 
 	coop_boss_legendary_id = _CoopData.pick_random_legendary_boss_id(coop_room_seed)
 	coop_duo_champion_key = _CoopData.pick_random_duo_champion_key(coop_room_seed)
 	coop_ace_nature = pick_random_nature_key()
-	coop_gold = 20
+	coop_gold = campaign_gold
 	coop_run_completed = false
 	coop_inventory = DEFAULT_INVENTORY.duplicate()
 	coop_inventory["potion"] = 1 # Empiezan con 1 Poción (1/3 espacio de mochila)
@@ -5166,7 +5168,7 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 	p.passive_desc = get_localized_passive_desc(p.passive_name, d["passive_desc"])
 	p.has_passive = (p.passive_name.strip_edges() != "")
 	if p.has_passive and p.passive_name.strip_edges().to_lower() == "agility":
-		p.speed += 10
+		p.speed += scale_speed_delta(p.speed, 0.20, 5)
 	if p.has_passive and p.passive_name == "Vital Spirit":
 		p.current_energy = min(p.max_energy, p.current_energy + 1)
 	
@@ -5205,26 +5207,18 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 # --- MÉTODOS DE CAMPAÑA (TORNEO Y AVENTURA) ---
 # Billetera Global de Campaña: campaign_gold es compartido permanentemente entre Torneo y Aventura
 func get_active_campaign_gold() -> int:
-	if campaign_submode == "COOP" or is_online_coop_mode:
-		return coop_gold
 	return campaign_gold
 
 func set_active_campaign_gold(val: int) -> void:
-	if campaign_submode == "COOP" or is_online_coop_mode:
-		coop_gold = max(0, val)
-		gold_changed.emit(coop_gold)
-		return
 	campaign_gold = max(0, val)
 	adventure_gold = campaign_gold
+	coop_gold = campaign_gold
 	gold_changed.emit(campaign_gold)
 
 func add_active_campaign_gold(val: int) -> void:
-	if campaign_submode == "COOP" or is_online_coop_mode:
-		coop_gold = max(0, coop_gold + val)
-		gold_changed.emit(coop_gold)
-		return
 	campaign_gold = max(0, campaign_gold + val)
 	adventure_gold = campaign_gold
+	coop_gold = campaign_gold
 	gold_changed.emit(campaign_gold)
 
 func get_active_campaign_inventory() -> Dictionary:
@@ -8277,6 +8271,8 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_campaign_no_item_wins = 0
 	stats_online_tourney_battles = 0
 	stats_super_effective_hits = 0
+	stats_coop_battles_won = 0
+	stats_coop_clears = 0
 	player_diamonds = 25
 	player_rare_candies = 0
 	set_active_campaign_gold(0)
@@ -8407,7 +8403,9 @@ func get_save_dict() -> Dictionary:
 			"stadium_tournaments_completed": stats_stadium_tournaments_completed,
 			"campaign_no_item_wins": stats_campaign_no_item_wins,
 			"online_tourney_battles": stats_online_tourney_battles,
-			"super_effective_hits": stats_super_effective_hits
+			"super_effective_hits": stats_super_effective_hits,
+			"coop_battles_won": stats_coop_battles_won,
+			"coop_clears": stats_coop_clears
 		},
 		"economy": {
 			"diamonds": player_diamonds,
@@ -8615,6 +8613,8 @@ func apply_save_dict(data: Dictionary) -> bool:
 	stats_campaign_no_item_wins = maxi(stats_campaign_no_item_wins, int(st.get("campaign_no_item_wins", 0)))
 	stats_online_tourney_battles = maxi(stats_online_tourney_battles, int(st.get("online_tourney_battles", 0)))
 	stats_super_effective_hits = maxi(stats_super_effective_hits, int(st.get("super_effective_hits", 0)))
+	stats_coop_battles_won = maxi(stats_coop_battles_won, int(st.get("coop_battles_won", 0)))
+	stats_coop_clears = maxi(stats_coop_clears, int(st.get("coop_clears", 0)))
 	
 	# Cargar economía directa de la partida (sin sobreescribir ni resetear si el jugador tiene 0)
 	var econ = data.get("economy", {})
@@ -9077,6 +9077,8 @@ func erase_profile() -> void:
 	stats_campaign_no_item_wins = 0
 	stats_online_tourney_battles = 0
 	stats_super_effective_hits = 0
+	stats_coop_battles_won = 0
+	stats_coop_clears = 0
 	player_diamonds = 0
 	player_rare_candies = 0
 	player_mints = 0
@@ -9209,3 +9211,144 @@ func get_daily_pending_count() -> int:
 	if is_daily_bonus_chest_ready():
 		total += 1
 	return total
+
+# ==============================================================================
+#  PROPORTIONAL SPEED MODIFIER SCALING
+# ==============================================================================
+func scale_speed_delta(base_speed: int, pct: float, min_abs: int = 4) -> int:
+	var mag = maxi(min_abs, int(round(float(maxi(1, base_speed)) * absf(pct))))
+	return mag if pct >= 0.0 else -mag
+
+# ==============================================================================
+#  LEADERBOARD METRICS & FRONTIER SCORE
+# ==============================================================================
+func compute_frontier_score(entry: Dictionary) -> int:
+	var pokedex_cnt = int(entry.get("pokedex_count", 0))
+	var leg_cnt = int(entry.get("legendary_count", 0))
+	var maxed_lines = int(entry.get("maxed_lines", 0))
+	var upgrade_lvls = int(entry.get("upgrade_levels", 0))
+	var eps = int(entry.get("episodes_cleared", 0))
+	var stadium = int(entry.get("stadium_wins", 0))
+	var champs = int(entry.get("championships_won", 0))
+	var tourneys = int(entry.get("tournaments_won", 0))
+	var coop_cl = int(entry.get("coop_clears", 0))
+	var coop_bw = int(entry.get("coop_battles_won", 0))
+	var b_won = int(entry.get("battles_won", 0))
+	var achs = int(entry.get("achievements_count", 0))
+	return (
+		pokedex_cnt * 4
+		+ leg_cnt * 25
+		+ maxed_lines * 40
+		+ upgrade_lvls * 5
+		+ eps * 35
+		+ stadium * 60
+		+ champs * 80
+		+ tourneys * 100
+		+ coop_cl * 75
+		+ coop_bw * 10
+		+ b_won * 3
+		+ achs * 30
+	)
+
+func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: String = "") -> Dictionary:
+	var prof = save_dict.get("profile", {}) if save_dict.get("profile") is Dictionary else {}
+	var st = save_dict.get("stats", {}) if save_dict.get("stats") is Dictionary else {}
+	var col = save_dict.get("collection", {}) if save_dict.get("collection") is Dictionary else {}
+	var adv = save_dict.get("adventure", {}) if save_dict.get("adventure") is Dictionary else {}
+	var ach = save_dict.get("achievements", {}) if save_dict.get("achievements") is Dictionary else {}
+	var champ = save_dict.get("championship", {}) if save_dict.get("championship") is Dictionary else {}
+	var upg = save_dict.get("line_upgrades", {}) if save_dict.get("line_upgrades") is Dictionary else {}
+
+	var alias = str(prof.get("trainer_alias", prof.get("name", "Trainer"))).strip_edges()
+	if alias.is_empty():
+		alias = "Trainer"
+	var avatar = str(prof.get("avatar", "leaf")).strip_edges()
+	if avatar.is_empty():
+		avatar = "leaf"
+
+	var unl = col.get("unlocked_ids", [])
+	var pokedex_cnt = 0
+	var leg_cnt = 0
+	if unl is Array:
+		var seen_ids := {}
+		for raw_id in unl:
+			var pid = int(raw_id)
+			if seen_ids.has(pid):
+				continue
+			seen_ids[pid] = true
+			if pokemon_catalog.has(pid):
+				pokedex_cnt += 1
+				var cat = pokemon_catalog[pid]
+				var r_low = str(cat.get("rarity", "")).strip_edges().to_lower()
+				var s_low = str(cat.get("stage", "")).strip_edges().to_lower()
+				if r_low in ["legendary", "legendaria", "legendario"] or s_low in ["legendary", "legendaria"]:
+					leg_cnt += 1
+			else:
+				pokedex_cnt += 1
+
+	var maxed_lines = 0
+	var upgrade_lvls = 0
+	if upg is Dictionary:
+		for k in upg.keys():
+			var e = upg[k]
+			if e is Dictionary:
+				var lvl = clampi(int(e.get("level", 1)), 1, MAX_CARD_LEVEL)
+				if lvl > 1:
+					upgrade_lvls += (lvl - 1)
+				if lvl >= MAX_CARD_LEVEL:
+					maxed_lines += 1
+
+	var comp_eps = adv.get("completed_episodes", [])
+	var eps_cnt = 0
+	if comp_eps is Array:
+		var seen_eps := {}
+		for ep in comp_eps:
+			seen_eps[int(ep)] = true
+		eps_cnt = seen_eps.size()
+
+	var unl_ach = ach.get("unlocked", [])
+	var ach_cnt = unl_ach.size() if unl_ach is Array else 0
+
+	var b_won = maxi(0, int(st.get("battles_won", 0)))
+	var b_tot = maxi(b_won, int(st.get("battles_total", 0)))
+	var wr_x10 = int(round((float(b_won) / float(b_tot)) * 1000.0)) if b_tot > 0 else 0
+	var hof = champ.get("hall_of_fame", [])
+	var hof_cnt = hof.size() if hof is Array else 0
+	var champs_won = maxi(int(st.get("championships_won", 0)), hof_cnt)
+	var stadium_w = maxi(0, int(st.get("stadium_tournaments_completed", st.get("tournaments_won", 0))))
+	var tourneys_w = maxi(0, int(st.get("tournaments_won", 0)))
+	var coop_cl = maxi(0, int(st.get("coop_clears", 0)))
+	var coop_bw = maxi(0, int(st.get("coop_battles_won", 0)))
+	var no_item_w = maxi(0, int(st.get("campaign_no_item_wins", 0)))
+
+	var entry := {
+		"doc_id": doc_id,
+		"trainer_alias": alias,
+		"profile_id": str(prof.get("id", "")).strip_edges(),
+		"email": str(prof.get("email", "")).strip_edges().to_lower(),
+		"avatar": avatar,
+		"pokedex_count": pokedex_cnt,
+		"legendary_count": leg_cnt,
+		"maxed_lines": maxed_lines,
+		"upgrade_levels": upgrade_lvls,
+		"battles_won": b_won,
+		"battles_total": b_tot,
+		"win_rate_x10": wr_x10,
+		"stadium_wins": stadium_w,
+		"championships_won": champs_won,
+		"episodes_cleared": eps_cnt,
+		"tournaments_won": tourneys_w,
+		"coop_clears": coop_cl,
+		"coop_battles_won": coop_bw,
+		"achievements_count": ach_cnt,
+		"no_item_wins": no_item_w,
+		"last_active_unix": int(prof.get("last_active_unix", 0))
+	}
+	entry["frontier_score"] = compute_frontier_score(entry)
+	return entry
+
+func get_my_leaderboard_entry() -> Dictionary:
+	var key = profile_cloud_key if not profile_cloud_key.is_empty() else (profile_email if not profile_email.is_empty() else profile_name)
+	var e = extract_leaderboard_entry_from_save_dict(get_save_dict(), key)
+	e["is_self"] = true
+	return e
