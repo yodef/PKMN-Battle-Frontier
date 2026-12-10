@@ -206,7 +206,7 @@ func player_team_has_poke_flute() -> bool:
 @onready var btn_close_type_chart_x: Button = $TypeChartModal/CenterBox/Panel/Margin/VBox/TitleRow/BtnCloseTypeChartX
 @onready var btn_close_type_chart_bottom: Button = $TypeChartModal/CenterBox/Panel/Margin/VBox/BtnCloseTypeChartBottom
 @onready var type_chart_matchup_body: RichTextLabel = $TypeChartModal/CenterBox/Panel/Margin/VBox/MatchupPanel/MatchupMargin/MatchupVBox/MatchupBody
-@onready var type_chart_matrix_grid: GridContainer = $TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel/GridMargin/MatrixGrid
+@onready var type_chart_matrix_grid: GridContainer = $TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel/GridMargin/MatrixScroll/MatrixGrid
 @onready var type_chart_detail_lbl: RichTextLabel = $TypeChartModal/CenterBox/Panel/Margin/VBox/DetailPanel/DetailMargin/DetailLbl
 @onready var type_chart_matchup_panel: PanelContainer = $TypeChartModal/CenterBox/Panel/Margin/VBox/MatchupPanel
 @onready var type_chart_grid_panel: PanelContainer = $TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel
@@ -349,21 +349,31 @@ var tutorial_steps_shown: Dictionary = {}
 var type_chart_cell_buttons: Dictionary = {}
 
 const TYPE_CHART_ORDER = [
-	"GRASS", "FIRE", "WATER", "ELECTRIC", "GROUND",
-	"FIGHTING", "PSYCHIC", "DARK", "NORMAL"
+	"NORMAL", "FIRE", "WATER", "GRASS", "ELECTRIC", "ICE",
+	"FIGHTING", "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG",
+	"ROCK", "GHOST", "DRAGON", "DARK", "STEEL", "FAIRY"
 ]
 
 const TYPE_NAMES_EN = {
-	"GRASS": "GRASS",
+	"NORMAL": "NORMAL",
 	"FIRE": "FIRE",
 	"WATER": "WATER",
+	"GRASS": "GRASS",
 	"ELECTRIC": "ELECTRIC",
 	"THUNDER": "ELECTRIC",
-	"GROUND": "GROUND",
+	"ICE": "ICE",
 	"FIGHTING": "FIGHTING",
+	"POISON": "POISON",
+	"GROUND": "GROUND",
+	"FLYING": "FLYING",
 	"PSYCHIC": "PSYCHIC",
+	"BUG": "BUG",
+	"ROCK": "ROCK",
+	"GHOST": "GHOST",
+	"DRAGON": "DRAGON",
 	"DARK": "DARK",
-	"NORMAL": "NORMAL"
+	"STEEL": "STEEL",
+	"FAIRY": "FAIRY"
 }
 
 func _ready() -> void:
@@ -848,7 +858,8 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	# Weakness & Resistances
 	var eff_resists = GameData.get_effective_resistances(pkmn.type, pkmn.resistant)
 	var none_lbl = GameData.tr_text("None", "Ninguna")
-	var weak_disp = pkmn.weakness if (pkmn.weakness != "" and pkmn.weakness != "NONE") else none_lbl
+	var weak_arr = GameData.parse_type_list(str(pkmn.weakness))
+	var weak_disp = ", ".join(weak_arr) if not weak_arr.is_empty() else none_lbl
 	var res_text = ", ".join(eff_resists) if not eff_resists.is_empty() else none_lbl
 	var weak_lbl = RichTextLabel.new()
 	weak_lbl.bbcode_enabled = true
@@ -3114,6 +3125,10 @@ func _finish_round() -> void:
 			pkmn.is_flinched = false
 			pkmn.was_flinched_last_round = pkmn.flinched_this_round
 			pkmn.flinched_this_round = false
+	var bm = get_node_or_null("/root/BugMonitor")
+	if bm:
+		bm.disarm_turn_watchdog()
+		bm.check_combat_invariants(active_p, active_e, round_number, "finish_round")
 
 	# Regeneración pasiva de banca (+1⚡ al final de cada ronda) — SEPARADO POR LADO
 	active_p = get_active_player()
@@ -3294,7 +3309,13 @@ func enemy_do_switch(target_idx: int) -> void:
 
 func execute_enemy_ai() -> void:
 	if is_battle_over or check_team_defeat():
+		var bm_done = get_node_or_null("/root/BugMonitor")
+		if bm_done:
+			bm_done.disarm_turn_watchdog()
 		return
+	var bm_ai = get_node_or_null("/root/BugMonitor")
+	if bm_ai:
+		bm_ai.arm_turn_watchdog("EnemyAI R%d" % round_number, 20.0)
 		
 	var e = get_active_enemy()
 	var p = get_active_player()
@@ -3760,7 +3781,7 @@ func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_t
 				dmg = max(1, int(round(float(dmg) * 0.70)))
 				note += " [color=pink](Charm -30%%)[/color]"
 		"Thick Fat":
-			if attack_type in ["FIRE", "WATER"] or (move and move.type in ["FIRE", "WATER"]):
+			if attack_type in ["FIRE", "ICE"] or (move and move.type in ["FIRE", "ICE"]):
 				dmg = max(1, int(round(float(dmg) * 0.65)))
 				note += " [color=cyan](Thick Fat -35%%)[/color]"
 		"Multiscale":
@@ -3782,6 +3803,17 @@ func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_t
 				dmg = max(1, int(round(float(dmg) * 0.85)))
 				note += " [color=cyan](Color Change -15%%)[/color]"
 	return {"dmg": dmg, "note": note}
+
+func _refund_missed_energy(attacker, spent_energy: int, attacker_visual: Node) -> int:
+	if spent_energy <= 0:
+		return 0
+	var refund: int = max(1, int(ceil(float(spent_energy) / 2.0)))
+	var prev_e: int = attacker.current_energy
+	attacker.current_energy = min(attacker.max_energy, attacker.current_energy + refund)
+	var actual: int = attacker.current_energy - prev_e
+	if actual > 0 and attacker_visual:
+		spawn_floating_combat_text(attacker_visual, "+%d⚡" % actual, Color("#fde047"))
+	return actual
 
 func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: int, attacker_visual: Node, defender_visual: Node, is_charged_release: bool = false) -> void:
 	if not is_charged_release:
@@ -3850,7 +3882,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				spawn_floating_combat_number(attacker_visual, -ref, false)
 				play_damage_hit(attacker_visual, "NORMAL", ref)
 			else:
-				note_text += " [color=cyan]%s[/color]" % GameData.tr_text("Evaded!", "¡Evadido!")
+				var ev_refund = _refund_missed_energy(attacker, eff_cost if is_charged_release else energy_to_spend, attacker_visual)
+				var ev_ref_str = " [color=#fde047](+%d⚡)[/color]" % ev_refund if ev_refund > 0 else ""
+				note_text += " [color=cyan]%s[/color]%s" % [GameData.tr_text("Evaded!", "¡Evadido!"), ev_ref_str]
+				spawn_floating_combat_text(defender_visual, "MISS!", Color("#f87171"))
 			log_action("[b]%s[/b] → [color=cyan]%s[/color]: %s" % [attacker.name, move.name, note_text.strip_edges()], move_side)
 			shake_node(defender_visual)
 			if not _pending_online_state_sync.is_empty():
@@ -3864,14 +3899,19 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	# Tipo dinámico (Weather Ball, Metronome) e Inmunidades Pasivas (Water Absorb, Volt Absorb, Flash Fire, Wonder Guard)
 	var attack_type = move.type
 	if (move.effect_type == "WEATHER_BALL" or move.name == "Weather Ball") and is_full_energy:
-		if sandstorm_turns > 0: attack_type = "GROUND"
+		if sandstorm_turns > 0: attack_type = "ROCK"
 		elif grassy_terrain_turns > 0: attack_type = "GRASS"
 	elif move.effect_type == "RANDOM_TYPE" or move.name == "Metronome":
-		var met_types: Array[String] = ["FIRE", "WATER", "GRASS", "ELECTRIC", "GROUND", "FIGHTING", "PSYCHIC", "DARK"]
+		var met_types: Array[String] = [
+			"FIRE", "WATER", "GRASS", "ELECTRIC", "ICE", "FIGHTING", "POISON", "GROUND",
+			"FLYING", "PSYCHIC", "BUG", "ROCK", "GHOST", "DRAGON", "DARK", "STEEL", "FAIRY"
+		]
 		attack_type = met_types[randi() % met_types.size()]
 		var type_es_map = {
 			"FIRE": "FUEGO", "WATER": "AGUA", "GRASS": "PLANTA", "ELECTRIC": "ELÉCTRICO",
-			"GROUND": "TIERRA", "FIGHTING": "LUCHA", "PSYCHIC": "PSÍQUICO", "DARK": "SINIESTRO"
+			"ICE": "HIELO", "FIGHTING": "LUCHA", "POISON": "VENENO", "GROUND": "TIERRA",
+			"FLYING": "VOLADOR", "PSYCHIC": "PSÍQUICO", "BUG": "BICHO", "ROCK": "ROCA",
+			"GHOST": "FANTASMA", "DRAGON": "DRAGÓN", "DARK": "SINIESTRO", "STEEL": "ACERO", "FAIRY": "HADA"
 		}
 		var type_disp = type_es_map.get(attack_type, attack_type) if GameData.is_spanish() else attack_type
 		note_text += " [color=#38bdf8]🎲 %s[/color]" % type_disp
@@ -3913,7 +3953,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		if move.name == "Earthquake":
 			note_text += " [color=orange](Dig x2!)[/color]"
 		elif move.type != "GROUND":
-			log_action("[b]%s[/b] → [color=cyan]%s[/color]: %s" % [attacker.name, move.name, GameData.tr_text("Missed (Dig)!", "¡Falló (Excavar)!")], move_side)
+			var dig_refund = _refund_missed_energy(attacker, eff_cost if is_charged_release else energy_to_spend, attacker_visual)
+			var dig_ref_str = " [color=#fde047](+%d⚡)[/color]" % dig_refund if dig_refund > 0 else ""
+			log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=red]%s[/color]%s" % [attacker.name, move.name, GameData.tr_text("Missed (Dig)!", "¡Falló (Excavar)!"), dig_ref_str], move_side)
+			spawn_floating_combat_text(defender_visual, "MISS!", Color("#f87171"))
 			shake_node(defender_visual)
 			update_ui()
 			return
@@ -3941,7 +3984,10 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		if eff_acc < 100:
 			var roll = randi_range(1, 100)
 			if roll > eff_acc:
-				log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=red]%s[/color] (%d%%)" % [attacker.name, move.name, GameData.tr_text("Missed!", "¡Falló!"), eff_acc], move_side)
+				var miss_refund = _refund_missed_energy(attacker, eff_cost if is_charged_release else energy_to_spend, attacker_visual)
+				var miss_ref_str = " [color=#fde047](+%d⚡)[/color]" % miss_refund if miss_refund > 0 else ""
+				log_action("[b]%s[/b] → [color=cyan]%s[/color]: [color=red]%s[/color] (%d%%)%s" % [attacker.name, move.name, GameData.tr_text("Missed!", "¡Falló!"), eff_acc, miss_ref_str], move_side)
+				spawn_floating_combat_text(defender_visual, "MISS!", Color("#f87171"))
 				shake_node(defender_visual)
 				update_ui()
 				return
@@ -4173,8 +4219,8 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		if sandstorm_turns > 0:
 			var wb_b = _scale_pct_bonus(raw_damage, 0.45)
 			raw_damage += wb_b
-			attack_type = "GROUND"
-			note_text += " [color=orange]Sandstorm Weather Ball (+45%% / +%d DMG & Ground)![/color]" % wb_b
+			attack_type = "ROCK"
+			note_text += " [color=orange]Sandstorm Weather Ball (+45%% / +%d DMG & Rock)![/color]" % wb_b
 		elif grassy_terrain_turns > 0:
 			var wb_b = _scale_pct_bonus(raw_damage, 0.45)
 			raw_damage += wb_b
@@ -6280,16 +6326,6 @@ func _get_pending_player_evolutions() -> Array[Dictionary]:
 					})
 	return pending
 
-func _check_and_run_end_of_combat_evolutions(on_complete: Callable) -> void:
-	var pending = _get_pending_player_evolutions()
-	if pending.is_empty():
-		if on_complete:
-			on_complete.call()
-		return
-		
-	set_controls_enabled(false)
-	_run_evolution_queue(pending, on_complete)
-
 func _run_evolution_queue(queue: Array, on_complete: Callable) -> void:
 	if queue.is_empty():
 		if evolution_modal:
@@ -6732,123 +6768,6 @@ func calculate_predicted_damage(attacker, defender, move, energy_spent: int, boo
 			dmg = max(0, dmg - max(1, int(round(float(dmg) * p_sh_pct))))
 
 	return max(0, dmg)
-
-func open_energy_select_modal(move, initial_boosted: bool, max_spend: int) -> void:
-	var p = get_active_player()
-	var e = get_active_enemy()
-	if not p or not e:
-		return
-		
-	# Limpiar opciones previas
-	for child in energy_modal_options.get_children():
-		child.queue_free()
-		
-	energy_modal_icon.texture = GameData.get_type_icon_texture(move.type)
-	energy_modal_title.text = "%s [Base Cost: %d⚡]" % [move.name, move.cost]
-	energy_modal_target.text = "🎯 Rival: %s (❤️ %d / %d HP)" % [e.name, e.current_hp, e.max_hp]
-	energy_modal_prompt.text = "Choose how much energy to spend for this attack:"
-	
-	# Indicador de afinidad de tipo frente al rival
-	var type_mod_str = ""
-	if GameData.types_match(e.weakness, move.type):
-		type_mod_str = " (Effective x2!)"
-	elif GameData.is_attack_resisted(e.type, e.resistant, move.type):
-		type_mod_str = " (Resisted x0.5)"
-	
-	# Caso 1: Ataque Múltiple (Fury Attack)
-	if move.effect_type == "MULTI_ATTACK":
-		var eff_multi_cap = get_effective_move_cost(move, p, e)
-		var limit = clamp(p.current_energy, 1, eff_multi_cap)
-		for amt in range(1, limit + 1):
-			var btn = Button.new()
-			btn.custom_minimum_size = Vector2(0, 48)
-			btn.add_theme_font_size_override("font_size", 12)
-			
-			var lightning = ""
-			for l in range(amt):
-				lightning += "⚡"
-				
-			var remate_note = ""
-			var per_min = 9 if move.name == "Icicle Spear" else (8 if move.name in ["Bone Rush", "Fury Swipes"] else 7)
-			if amt * per_min >= e.current_hp:
-				remate_note = "  ✨ [Ideal finisher!]"
-				btn.modulate = Color(0.3, 1.0, 0.4)
-				
-			var hit_desc = "9-10 DMG/hit (25% Crit)" if move.name == "Icicle Spear" else ("8-9 DMG/hit (25% Crit)" if move.name in ["Bone Rush", "Fury Swipes"] else "7-8 DMG/hit (25% Crit)")
-			btn.text = "%s %d Hit%s [Uses %d⚡]%s\n(%s • Save %d⚡)" % [
-				lightning, amt, "s" if amt > 1 else "", amt, remate_note, hit_desc, p.current_energy - amt
-			]
-			var spend_amt = amt
-			btn.pressed.connect(func():
-				energy_modal.visible = false
-				execute_player_move(move, false, spend_amt)
-			)
-			energy_modal_options.add_child(btn)
-			
-		energy_modal.visible = true
-		return
-
-	# Caso 2: Movimiento normal con costo > 1
-	var normal_cost = get_effective_move_cost(move, p, e)
-	var upper_limit = min(p.current_energy, normal_cost)
-	
-	# Opciones parciales y completa normal (1 hasta upper_limit)
-	for amt in range(1, upper_limit + 1):
-		var btn = Button.new()
-		btn.custom_minimum_size = Vector2(0, 52)
-		btn.add_theme_font_size_override("font_size", 12)
-		
-		var lightning = ""
-		for l in range(amt):
-			lightning += "⚡"
-			
-		var dmg = calculate_predicted_damage(p, e, move, amt, false)
-		
-		if amt < normal_cost:
-			# Opción parcial
-			var remate_note = ""
-			if dmg >= e.current_hp:
-				remate_note = "  ✨ Sufficient to defeat! (KO)"
-				btn.modulate = Color(0.3, 1.0, 0.4)
-			else:
-				btn.modulate = Color(1.0, 1.0, 1.0)
-				
-			btn.text = "%s Pay %d/%d⚡ ➔ %d DMG%s [Partial]%s\n(No secondary effect • Save %d⚡)" % [
-				lightning, amt, normal_cost, dmg, type_mod_str, remate_note, p.current_energy - amt
-			]
-		else:
-			# Opción completa normal (amt == normal_cost)
-			var eff_desc = "Active effect"
-			if move.effect_type == "SLOW_FOE":
-				eff_desc = "Reduces foe's SPD"
-			elif move.effect_type == "BURN":
-				eff_desc = "Inflicts Burn"
-			elif move.effect_type == "POISON" or move.effect_type == "POISON_IF_FASTER":
-				eff_desc = "Inflicts Poison (-1 DMG)"
-			elif move.effect_type == "LIFE_DRAIN":
-				eff_desc = "Drains 30% of dealt HP"
-			elif move.effect_type == "SHIELD_BREAKER":
-				eff_desc = "Charges +4 DMG to next move" if "next move" in move.description.to_lower() else "Shatters foe's shield"
-			elif move.effect_type == "SUPPORT_BOOST":
-				eff_desc = "Cures status conditions"
-				
-			var remate_note = ""
-			if dmg >= e.current_hp:
-				remate_note = "  ✨ KO!"
-				
-			btn.text = "%s Pay %d/%d⚡ ➔ %d DMG%s [Full]%s\n(Triggers effect: %s)" % [
-				lightning, amt, normal_cost, dmg, type_mod_str, remate_note, eff_desc
-			]
-			btn.modulate = Color(0.85, 0.95, 1.0)
-			
-		var spend_amt = amt
-		btn.pressed.connect(func():
-			energy_modal.visible = false
-			execute_player_move(move, false, spend_amt)
-		)
-		energy_modal_options.add_child(btn)
-		
-	energy_modal.visible = true
 
 func _on_move_button_pressed(move_idx: int) -> void:
 	if not _is_turn_action_allowed():
@@ -7991,9 +7910,8 @@ func update_ui() -> void:
 	var e_pas = _format_passive_display(active_e, active_p_peek)
 	enemy_type_icon.texture = GameData.get_type_icon_texture(active_e.type)
 	enemy_name_lbl.text = "%s (SPD: %d)" % [active_e.name, get_pokemon_effective_speed(active_e, active_p_peek)]
-	var e_resists = GameData.get_effective_resistances(active_e.type, active_e.resistant)
-	var e_res_str = ", ".join(e_resists) if not e_resists.is_empty() else "NONE"
-	enemy_type_lbl.text = "Type: %s | Weak: %s | Res: %s%s" % [active_e.type, active_e.weakness, e_res_str, e_pas]
+	enemy_type_lbl.text = "%s: %s%s" % [GameData.tr_text("Type", "Tipo"), active_e.type, e_pas]
+	enemy_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_e.type))
 	
 	enemy_bench_lbl.text = ("👥 " + GameData.tr_text("RIVAL'S BENCH:", "BANCA RIVAL:")) if not enemy_benched_idx.is_empty() else ("👥 " + GameData.tr_text("RIVAL'S BENCH: (Empty)", "BANCA RIVAL: (Vacía)"))
 	_update_enemy_bench_card(enemy_bench_1, enemy_team, enemy_benched_idx, 0)
@@ -8027,9 +7945,8 @@ func update_ui() -> void:
 	var p_held = " | 🎒 %s" % GameData.get_item_display_name(active_p.held_item) if ("held_item" in active_p and active_p.held_item != "") else ""
 	player_type_icon.texture = GameData.get_type_icon_texture(active_p.type)
 	player_name_lbl.text = "%s (SPD: %d)" % [active_p.name, get_pokemon_effective_speed(active_p, active_e)]
-	var p_resists = GameData.get_effective_resistances(active_p.type, active_p.resistant)
-	var p_res_str = ", ".join(p_resists) if not p_resists.is_empty() else "NONE"
-	player_type_lbl.text = "Type: %s | Weak: %s | Res: %s%s%s" % [active_p.type, active_p.weakness, p_res_str, p_pas, p_held]
+	player_type_lbl.text = "%s: %s%s%s" % [GameData.tr_text("Type", "Tipo"), active_p.type, p_pas, p_held]
+	player_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_p.type))
 	
 	var is_p2 = (not is_player_turn and GameData.is_pvp_mode)
 	var active_benched_idx = enemy_benched_idx if is_p2 else player_benched_idx
@@ -8099,196 +8016,6 @@ func _on_battle_language_changed(_new_lang: String) -> void:
 	update_ui()
 	_render_combat_log()
 	GameData.apply_language_to_scene_tree()
-
-func get_move_effect_summary(move, boosted: bool) -> String:
-	if not move:
-		return ""
-	var eff = move.effect_type
-	var desc = move.description
-	if eff == "BURN":
-		if boosted and move.name == "Inferno":
-			return "Severe Burn (3 DMG)"
-		elif boosted or ("boost_applies_burn" in move and move.boost_applies_burn):
-			return "Inflicts Burn (2 DMG)" if move.name in ["Burn Up", "Fire Fang", "Fire Blast"] else "Inflicts Burn (1 DMG)"
-		return "Inflicts Burn"
-	elif eff == "POISON":
-		return "Inflicts Poison (-1 DMG)"
-	elif eff == "POISON_IF_FASTER":
-		return "Poison if faster"
-	elif eff == "ENVENOM":
-		return "Envenom (+1 round DMG)"
-	elif eff == "FREEZE":
-		return "Freezes foe"
-	elif eff == "SLEEP":
-		return "Puts foe to Sleep"
-	elif eff == "PARALYZE":
-		return "25% chance Paralyze"
-	elif eff == "CONFUSION":
-		return "Confuses foe"
-	elif eff == "FLINCH":
-		if boosted:
-			return "Inflicts Flinch"
-		elif "30%" in move.description:
-			return "30% chance to Flinch"
-		elif "20%" in move.description:
-			return "20% chance to Flinch"
-		elif "15%" in move.description:
-			return "15% chance to Flinch"
-		elif "extra energy" in move.description.to_lower():
-			return "Boost: Inflicts Flinch"
-		else:
-			return "Inflicts Flinch"
-	elif eff == "CONSTRICT":
-		return "Trap foe (%d DMG/rd)" % (2 if move.name == "Sand Tomb" else 1)
-	elif eff == "SEEDED":
-		return "Leech Seed (saps 2 HP)"
-	elif eff == "LIFE_DRAIN":
-		return "Drains 30% HP"
-	elif eff == "ANTI_TANK":
-		return "Deals 50% foe's HP"
-	elif eff == "WEAK_SPOT" or eff == "ADAPT":
-		return "Hits foe's Weakness"
-	elif eff == "RANDOM_TYPE":
-		return GameData.tr_text("Random element type", "Tipo elemental al azar")
-	elif eff == "DOUBLE_TYPE" or eff == "TRIPLE_TYPE":
-		return "Multi-element attack"
-	elif eff == "CRITICAL":
-		var pct = "35%" if ("35%" in desc or move.name in ["Crabhammer", "Psycho Cut", "Blaze Kick", "Spacial Rend", "Aeroblast", "Stone Edge"]) else "25%"
-		return "%s Critical (+50%% DMG)" % pct
-	elif eff == "MULTI_ATTACK":
-		return "Hits = ⚡ spent (25% Crit)"
-	elif eff in ["DOUBLE_HIT", "EXTRA_HIT"]:
-		return "Chance to hit twice"
-	elif eff == "RECOIL":
-		if move.name == "Flare Blitz":
-			return "30% Recoil (0% vs Burn)"
-		return "No Recoil" if boosted else "25% Recoil DMG"
-	elif eff == "SNOWBALL":
-		return "+%d%% DMG consecutive" % int(round(_get_snowball_pct(move) * 100.0))
-	elif eff == "ROLLING":
-		return "x2 DMG consecutive"
-	elif eff == "REVENGE":
-		return "+45% DMG if 2nd/hit" if move.name == "Payback" else "+35% DMG if took hit"
-	elif eff == "RAGE":
-		return "+20% DMG & +1 Spd if hit"
-	elif eff == "FULL_HP_POWER":
-		return "+15% HP≥80% / -20% <50%"
-	elif eff == "SHELL_SMASH":
-		return "+35% DMG & +3 Spd (-10% HP)"
-	elif eff == "BUFF_PURGE":
-		return "Purges shields & buffs"
-	elif eff == "WEATHER_BALL":
-		return "+45% DMG in Weather"
-	elif eff == "CANNOT_MISS":
-		return "Never misses evasion"
-	elif eff == "THUNDER":
-		return "33% Miss / 35% Paralyze"
-	elif eff == "BENCH_DAMAGE":
-		return "25% splash DMG to bench"
-	elif eff == "DMG_BOOST_CHANCE":
-		return "35% chance +25% DMG"
-	elif eff == "BOOST_IF_FASTER":
-		if move.name == "Quick Attack":
-			return "-1⚡ cost if faster"
-		var f_pct = 30 if move.name in ["Extreme Speed", "Acrobatics", "Sky Uppercut"] else 25
-		return "+%d%% DMG if faster" % f_pct
-	elif eff == "BLAZE":
-		return "+%d%% DMG vs Burn" % (35 if move.name == "Heat Wave" else 45)
-	elif eff == "BOOST_IF_PARALYZED":
-		return "+35% DMG vs Paralyzed"
-	elif eff == "OVERCHARGE":
-		return "+40% DMG vs Paralyzed"
-	elif eff in ["DOUBLE_DMG", "SHOCK"]:
-		return "x2 DMG if Boosted" if "extra energy" in desc.to_lower() else "x2 DMG vs Poison"
-	elif eff == "DROWN":
-		return "+45% DMG vs Poison"
-	elif eff == "BOOST_CONFUSED":
-		return "+%d%% DMG vs Confused" % (35 if move.name == "High Confusion" else 45)
-	elif eff == "BOOST_DMG_TYPE":
-		var du = desc.to_upper()
-		if "NON-NORMAL" in du: return "+25% vs non-Normal"
-		elif "FIGHTING" in du and "GRASS" in du: return "+45% vs Grass/Fighting"
-		elif "FIGHTING" in du: return "+45% vs Fighting"
-		elif "GRASS" in du: return "+45% vs Grass"
-		elif "NORMAL" in du: return "+45% vs Normal"
-		return "+45% Bonus vs Type"
-	elif eff == "MISS":
-		return "33% chance to miss"
-	elif eff == "SHIELD_BREAKER":
-		return "Charges +25% DMG next turn" if "next move" in desc.to_lower() else "Shatters foe's shield"
-	elif eff == "VEIL":
-		return "-30% incoming DMG"
-	elif eff in ["SHIELD", "BLOCK"]:
-		return "-25% incoming DMG"
-	elif eff == "WALL":
-		return "Absorbs 30% HP & counters"
-	elif eff in ["EVASIVE", "MIRAGE"]:
-		return "Evades next attack"
-	elif eff == "DIG":
-		return "2-Turn: Dig & strike"
-	elif eff == "CHARGE":
-		return "2-Turn: Charge & blast"
-	elif eff == "BOUNCE":
-		return "2-Turn: Fly & crash"
-	elif eff == "REST":
-		return "Must rest next round"
-	elif eff == "DMG_BOOST":
-		return "+50% next DMG" if move.name == "Belly Drum" else "+40% next DMG"
-	elif eff == "RELAXED":
-		return "+30% DMG (2 Moves)"
-	elif eff == "GROWING":
-		return "+25% next DMG"
-	elif eff in ["RUSH", "SPEED_UP"]:
-		return "+3 Speed"
-	elif eff in ["SLOW_FOE", "BLIND"]:
-		return "Reduces foe's Speed"
-	elif eff == "WEAKEN":
-		return "-25% foe's DMG (2 rds)"
-	elif eff == "SLOW_USER":
-		return "-3 Speed next round"
-	elif eff == "COVER":
-		return "Cures status & +25% DMG"
-	elif eff == "SUPPORT_BOOST":
-		return "Cures all status effects"
-	elif eff == "TERRAIN_SET":
-		return "+25% Grass DMG (2 rds)"
-	elif eff == "SANDSTORM":
-		return "2 DMG/rd to non-ground"
-	elif eff == "BOOST_GROUND_TYPE":
-		return "+30% Ground DMG (2 rds)"
-	elif eff == "EARNINGS":
-		return "+3 G in Campaign"
-	elif eff == "RECYCLE":
-		return "Restores bag item"
-	elif eff == "METAMORPHOSIS":
-		return "Transforms (-20% DMG)"
-	elif eff == "LOCK":
-		return "Locks foe's last move"
-	elif eff == "MEMORY_FADE":
-		return "Annuls foe's next effect"
-	elif eff == "PICHU_SHOCK":
-		return "50% Recoil/Recharge"
-	elif eff == "EXECUTE":
-		return "+50% DMG if foe < 50% HP"
-	elif eff == "BOOST_IF_SLOWER":
-		return "+45% DMG if slower"
-	elif eff == "STEAL_ENERGY":
-		return "Steals 1⚡ Energy"
-	elif eff == "FORCE_SWITCH":
-		return "Forces foe switch"
-	elif eff == "FIXED_DMG":
-		return "Fixed true DMG (pierces)"
-	elif eff == "TRICK_ROOM":
-		return "Inverts Speed (2 rds)"
-	elif eff == "FALSE_SWIPE":
-		return "Spares 1 HP (+2 G)"
-	elif eff == "DESPERATION":
-		return "+35% DMG if HP < 35%" if move.name == "Last Resort" else "+50% DMG if HP < 50%"
-	elif eff == "BOOST_DMG":
-		return "+%d extra DMG" % move.boost_damage if move.boost_damage > 0 else ""
-	elif desc != "":
-		return desc.substr(0, 28)
-	return ""
 
 func _create_slot_button(slot_val: int, current_selected: int, move_idx: int, is_affordable: bool, is_boost_slot: bool, label_text: String) -> Button:
 	var btn = Button.new()
@@ -10022,10 +9749,29 @@ func play_heal_flash(target_idx: int) -> void:
 
 func _on_type_chart_pressed() -> void:
 	if type_chart_panel:
-		var tc_w: float = minf(460.0, get_viewport_rect().size.x - 20.0)
+		var tc_w: float = minf(492.0, get_viewport_rect().size.x - 16.0)
 		type_chart_panel.custom_minimum_size = Vector2(tc_w, 0)
+	_build_type_chart_matrix()
+	_localize_type_chart_static_labels()
 	_update_type_chart_matchup()
 	type_chart_modal.visible = true
+
+func _localize_type_chart_static_labels() -> void:
+	var leg_plus = get_node_or_null("TypeChartModal/CenterBox/Panel/Margin/VBox/LegendRow/LegPlus")
+	var leg_minus = get_node_or_null("TypeChartModal/CenterBox/Panel/Margin/VBox/LegendRow/LegMinus")
+	var leg_neut = get_node_or_null("TypeChartModal/CenterBox/Panel/Margin/VBox/LegendRow/LegNeutral")
+	var inc_lbl = get_node_or_null("TypeChartModal/CenterBox/Panel/Margin/VBox/IncPanel/IncMargin/IncLbl")
+	if leg_plus:
+		leg_plus.text = GameData.tr_text("🟩 x2 Super Effective", "🟩 x2 Súper Efectivo")
+	if leg_minus:
+		leg_minus.text = GameData.tr_text("🟥 x0.5 Resisted", "🟥 x0.5 Resistido")
+	if leg_neut:
+		leg_neut.text = GameData.tr_text("⬛ · Neutral", "⬛ · Neutral")
+	if inc_lbl:
+		inc_lbl.text = GameData.tr_text(
+			"[color=#ffd54f][b]⚖️ 18-Type Rules:[/b][/color] Max weakness is [color=#69f0ae][b]x2[/b][/color] and max resistance is [color=#ff8a80][b]x0.5[/b][/color] (no stacking, no x0 immunities).\n[color=#90caf9][b]Self-Weak Types (x2 vs same type):[/b][/color] [color=#ffab91]FIGHTING[/color], [color=#ce93d8]GHOST[/color], [color=#81d4fa]DRAGON[/color] • Tap any icon or cell for details.",
+			"[color=#ffd54f][b]⚖️ Reglas de 18 Tipos:[/b][/color] La debilidad máxima es [color=#69f0ae][b]x2[/b][/color] y la resistencia máxima es [color=#ff8a80][b]x0.5[/b][/color] (sin acumulación ni inmunidades x0).\n[color=#90caf9][b]Débiles a sí mismos (x2):[/b][/color] [color=#ffab91]FIGHTING[/color], [color=#ce93d8]GHOST[/color], [color=#81d4fa]DRAGON[/color] • Toca cualquier ícono o celda para ver detalle."
+		)
 
 func _build_type_chart_matrix() -> void:
 	if not type_chart_matrix_grid:
@@ -10033,23 +9779,55 @@ func _build_type_chart_matrix() -> void:
 	for c in type_chart_matrix_grid.get_children():
 		c.queue_free()
 	type_chart_cell_buttons.clear()
+	type_chart_matrix_grid.columns = TYPE_CHART_ORDER.size() + 1
+	type_chart_matrix_grid.add_theme_constant_override("h_separation", 1)
+	type_chart_matrix_grid.add_theme_constant_override("v_separation", 1)
+	
+	# Ajuste dinámico para que toda la matriz 18x18 quepa sin barras deslizables molestas
+	var vp_w: float = get_viewport_rect().size.x if get_viewport() else 450.0
+	var tc_w: float = minf(492.0, vp_w - 16.0)
+	var avail_w: float = maxf(340.0, tc_w - 36.0)
+	var cols: int = TYPE_CHART_ORDER.size() + 1
+	var cell_w: int = clampi(int(floor((avail_w - float(cols - 1)) / float(cols))), 18, 23)
+	var cell_h: int = clampi(cell_w - 2, 16, 19)
+	
+	var scroll_node = type_chart_matrix_grid.get_parent()
+	if scroll_node is ScrollContainer:
+		var total_w: int = cols * cell_w + (cols - 1)
+		var total_h: int = cols * cell_h + (cols - 1)
+		scroll_node.custom_minimum_size = Vector2(0, total_h + 4)
+		scroll_node.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if total_w <= int(avail_w) + 4 else ScrollContainer.SCROLL_MODE_AUTO
+		scroll_node.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+
+	var hdr_sb = StyleBoxEmpty.new()
 	
 	# Celda (0, 0): Esquina con etiqueta ejes
 	var corner_btn = Button.new()
-	corner_btn.custom_minimum_size = Vector2(46, 26)
-	corner_btn.text = "⚔\\🛡"
+	corner_btn.custom_minimum_size = Vector2(cell_w, cell_h)
+	corner_btn.text = "⚔"
 	corner_btn.add_theme_font_size_override("font_size", 9)
-	corner_btn.flat = true
+	corner_btn.add_theme_stylebox_override("normal", hdr_sb)
+	corner_btn.add_theme_stylebox_override("hover", hdr_sb)
+	corner_btn.add_theme_stylebox_override("pressed", hdr_sb)
+	corner_btn.focus_mode = Control.FOCUS_NONE
+	corner_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	corner_btn.pressed.connect(func():
-		type_chart_detail_lbl.text = "⚔️ [b]Rows:[/b] Attack Type | 🛡️ [b]Columns:[/b] Defender Type"
+		type_chart_detail_lbl.text = GameData.tr_text(
+			"⚔️ [b]Rows:[/b] Attack Type | 🛡️ [b]Columns:[/b] Defender Type",
+			"⚔️ [b]Filas:[/b] Tipo de Ataque | 🛡️ [b]Columnas:[/b] Tipo Defensor"
+		)
 	)
 	type_chart_matrix_grid.add_child(corner_btn)
 	
-	# Fila 0, Columnas 1..9: Encabezados de tipos defensores
+	# Fila 0, Columnas 1..18: Encabezados de tipos defensores
 	for def_type in TYPE_CHART_ORDER:
 		var hdr_btn = Button.new()
-		hdr_btn.custom_minimum_size = Vector2(46, 26)
-		hdr_btn.flat = true
+		hdr_btn.custom_minimum_size = Vector2(cell_w, cell_h)
+		hdr_btn.add_theme_stylebox_override("normal", hdr_sb)
+		hdr_btn.add_theme_stylebox_override("hover", hdr_sb)
+		hdr_btn.add_theme_stylebox_override("pressed", hdr_sb)
+		hdr_btn.focus_mode = Control.FOCUS_NONE
+		hdr_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		var icon_tex = GameData.get_type_icon_texture(def_type)
 		if icon_tex:
 			hdr_btn.icon = icon_tex
@@ -10057,29 +9835,35 @@ func _build_type_chart_matrix() -> void:
 			hdr_btn.expand_icon = true
 		else:
 			hdr_btn.text = def_type.substr(0, 3)
-			hdr_btn.add_theme_font_size_override("font_size", 9)
+			hdr_btn.add_theme_font_size_override("font_size", 7)
 			
 		var dt = def_type
 		hdr_btn.pressed.connect(func():
 			var w = GameData.get_default_weakness_for_type(dt)
-			var r = GameData.get_default_resistance_for_type(dt)
-			var w_str = TYPE_NAMES_EN.get(w, w) if (w != "" and w != "VARIABLE" and w != "NONE") else "None / Variable"
-			var r_list = []
-			if r != "" and r != "VARIABLE" and r != "NONE":
-				r_list.append(TYPE_NAMES_EN.get(r, r))
-			if dt != "NORMAL" and not r_list.has(TYPE_NAMES_EN.get(dt, dt)):
-				r_list.append("%s (Natural)" % TYPE_NAMES_EN.get(dt, dt))
-			var r_str = ", ".join(r_list) if not r_list.is_empty() else "None / Variable"
-			type_chart_detail_lbl.text = "🛡️ [b]%s (Defender):[/b] Weak to [color=#69f0ae]%s (x2)[/color] | Resists [color=#ff8a80]%s (x0.5)[/color]" % [TYPE_NAMES_EN.get(dt, dt), w_str, r_str]
+			var r_arr = GameData.get_effective_resistances(dt, GameData.get_default_resistance_for_type(dt))
+			var w_str = GameData.format_type_list_full(w)
+			var r_str = ", ".join(r_arr) if not r_arr.is_empty() else "NONE"
+			type_chart_detail_lbl.text = "🛡️ [b]%s (%s):[/b] %s [color=#69f0ae]%s (x2)[/color] | %s [color=#ff8a80]%s (x0.5)[/color]" % [
+				TYPE_NAMES_EN.get(dt, dt),
+				GameData.tr_text("Defender", "Defensor"),
+				GameData.tr_text("Weak to", "Débil a"),
+				w_str,
+				GameData.tr_text("Resists", "Resiste"),
+				r_str
+			]
 		)
 		type_chart_matrix_grid.add_child(hdr_btn)
 		
-	# Filas 1..9: Tipos atacantes y celdas de intersección
+	# Filas 1..18: Tipos atacantes y celdas de intersección
 	for atk_type in TYPE_CHART_ORDER:
 		# Columna 0: Encabezado atacante
 		var atk_btn = Button.new()
-		atk_btn.custom_minimum_size = Vector2(46, 25)
-		atk_btn.flat = true
+		atk_btn.custom_minimum_size = Vector2(cell_w, cell_h)
+		atk_btn.add_theme_stylebox_override("normal", hdr_sb)
+		atk_btn.add_theme_stylebox_override("hover", hdr_sb)
+		atk_btn.add_theme_stylebox_override("pressed", hdr_sb)
+		atk_btn.focus_mode = Control.FOCUS_NONE
+		atk_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		var atk_icon = GameData.get_type_icon_texture(atk_type)
 		if atk_icon:
 			atk_btn.icon = atk_icon
@@ -10087,67 +9871,79 @@ func _build_type_chart_matrix() -> void:
 			atk_btn.expand_icon = true
 		else:
 			atk_btn.text = atk_type.substr(0, 3)
-			atk_btn.add_theme_font_size_override("font_size", 9)
+			atk_btn.add_theme_font_size_override("font_size", 7)
 			
 		var at = atk_type
 		atk_btn.pressed.connect(func():
-			type_chart_detail_lbl.text = "⚔️ [b]%s (Attack):[/b] Check row cells horizontally to see damage against each type." % TYPE_NAMES_EN.get(at, at)
+			var se_list: Array[String] = []
+			var res_list: Array[String] = []
+			for d_t in TYPE_CHART_ORDER:
+				if GameData.types_match(GameData.get_default_weakness_for_type(d_t), at):
+					se_list.append(d_t)
+				elif GameData.is_attack_resisted(d_t, GameData.get_default_resistance_for_type(d_t), at):
+					res_list.append(d_t)
+			var se_s = ", ".join(se_list) if not se_list.is_empty() else "NONE"
+			var rs_s = ", ".join(res_list) if not res_list.is_empty() else "NONE"
+			type_chart_detail_lbl.text = "⚔️ [b]%s (%s):[/b] [color=#69f0ae]x2 vs %s[/color] | [color=#ff8a80]x0.5 vs %s[/color]" % [
+				TYPE_NAMES_EN.get(at, at),
+				GameData.tr_text("Attack", "Ataque"),
+				se_s, rs_s
+			]
 		)
 		type_chart_matrix_grid.add_child(atk_btn)
 		
-		# Columnas 1..9: Celdas de intersección
+		# Columnas 1..18: Celdas de intersección
 		for def_type in TYPE_CHART_ORDER:
 			var cell_btn = Button.new()
-			cell_btn.custom_minimum_size = Vector2(46, 25)
+			cell_btn.custom_minimum_size = Vector2(cell_w, cell_h)
+			cell_btn.focus_mode = Control.FOCUS_NONE
+			cell_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 			
 			var def_weakness = GameData.get_default_weakness_for_type(def_type)
 			var def_resistance = GameData.get_default_resistance_for_type(def_type)
 			
 			var is_weak = GameData.types_match(def_weakness, atk_type)
-			var is_resist = GameData.is_attack_resisted(def_type, def_resistance, atk_type)
-			var is_same_type_resist = is_resist and not GameData.types_match(def_resistance, atk_type)
+			var is_resist = (not is_weak) and GameData.is_attack_resisted(def_type, def_resistance, atk_type)
 			
 			var cell_sb = StyleBoxFlat.new()
-			cell_sb.set_corner_radius_all(3)
+			cell_sb.set_corner_radius_all(2)
+			cell_sb.content_margin_left = 0
+			cell_sb.content_margin_right = 0
+			cell_sb.content_margin_top = 0
+			cell_sb.content_margin_bottom = 0
 			
 			var dt = def_type
 			var at_copy = atk_type
 			
 			if is_weak:
-				cell_btn.text = "x2"
+				cell_btn.text = "2"
 				cell_btn.add_theme_color_override("font_color", Color("#a7f3d0"))
-				cell_btn.add_theme_font_size_override("font_size", 11)
+				cell_btn.add_theme_font_size_override("font_size", 9)
 				cell_sb.bg_color = Color(0.08, 0.35, 0.18, 0.95)
 				cell_sb.border_color = Color(0.2, 0.7, 0.4, 0.9)
 				cell_sb.set_border_width_all(1)
 				cell_btn.pressed.connect(func():
-					type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: [color=#69f0ae][b]SUPER EFFECTIVE! (x2 DMG)[/b][/color]" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt)]
+					type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: [color=#69f0ae][b]%s (x2 DMG)[/b][/color]" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt), GameData.tr_text("SUPER EFFECTIVE!", "¡SÚPER EFECTIVO!")]
 				)
 			elif is_resist:
-				cell_btn.text = "x0.5"
+				cell_btn.text = "½"
 				cell_btn.add_theme_color_override("font_color", Color("#fca5a5"))
-				cell_btn.add_theme_font_size_override("font_size", 10)
+				cell_btn.add_theme_font_size_override("font_size", 9)
 				cell_sb.bg_color = Color(0.38, 0.12, 0.12, 0.95)
 				cell_sb.border_color = Color(0.75, 0.25, 0.25, 0.9)
 				cell_sb.set_border_width_all(1)
 				cell_btn.pressed.connect(func():
-					if is_same_type_resist:
-						type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: [color=#ff8a80][b]RESISTED! (x0.5 DMG)[/b][/color] (Natural same-type resistance)" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt)]
-					else:
-						type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: [color=#ff8a80][b]RESISTED! (x0.5 DMG)[/b][/color]" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt)]
+					type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: [color=#ff8a80][b]%s (x0.5 DMG)[/b][/color]" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt), GameData.tr_text("RESISTED!", "¡RESISTIDO!")]
 				)
 			else:
 				cell_btn.text = "·"
 				cell_btn.add_theme_color_override("font_color", Color(0.4, 0.48, 0.58, 0.8))
-				cell_btn.add_theme_font_size_override("font_size", 12)
+				cell_btn.add_theme_font_size_override("font_size", 9)
 				cell_sb.bg_color = Color(0.10, 0.13, 0.18, 0.7)
 				cell_sb.border_color = Color(0.16, 0.22, 0.28, 0.4)
 				cell_sb.set_border_width_all(1)
 				cell_btn.pressed.connect(func():
-					if at_copy == "NORMAL" and dt == "NORMAL":
-						type_chart_detail_lbl.text = "⚔️ [color=#ffab91]NORMAL[/color] vs 🛡️ [color=#80deea]NORMAL[/color]: Standard neutral damage (Normal types do not resist Normal attacks)."
-					else:
-						type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: Standard neutral damage (no bonus/reduction)." % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt)]
+					type_chart_detail_lbl.text = "⚔️ [color=#ffab91]%s[/color] vs 🛡️ [color=#80deea]%s[/color]: %s" % [TYPE_NAMES_EN.get(at_copy, at_copy), TYPE_NAMES_EN.get(dt, dt), GameData.tr_text("Standard neutral damage (x1.0).", "Daño neutral estándar (x1.0).")]
 				)
 				
 			cell_btn.add_theme_stylebox_override("normal", cell_sb)
@@ -10160,7 +9956,6 @@ func _build_type_chart_matrix() -> void:
 				"base_sb": cell_sb,
 				"is_weak": is_weak,
 				"is_resist": is_resist,
-				"is_same_type_resist": is_same_type_resist,
 				"atk": atk_type,
 				"def": def_type
 			}
@@ -10172,37 +9967,25 @@ func _update_type_chart_matchup() -> void:
 	var active_p = get_active_player()
 	var active_e = get_active_enemy()
 	if not active_p or not active_e:
-		type_chart_matchup_body.text = "Start the battle to view active matchup."
+		type_chart_matchup_body.text = GameData.tr_text("Start the battle to view active matchup.", "Inicia la batalla para ver el enfrentamiento activo.")
 		return
 		
 	var p_type = GameData.normalize_type_key(str(active_p.type))
 	var e_type = GameData.normalize_type_key(str(active_e.type))
 	
-	var p_weak = str(active_p.weakness)
-	var p_res = str(active_p.resistant)
-	var e_weak = str(active_e.weakness)
-	var e_res = str(active_e.resistant)
+	var p_weak_str = GameData.format_type_list_full(str(active_p.weakness))
+	var e_weak_str = GameData.format_type_list_full(str(active_e.weakness))
 	
-	var p_weak_str = TYPE_NAMES_EN.get(p_weak, p_weak) if (p_weak != "NONE" and p_weak != "VARIABLE" and p_weak != "") else "None"
-	var e_weak_str = TYPE_NAMES_EN.get(e_weak, e_weak) if (e_weak != "NONE" and e_weak != "VARIABLE" and e_weak != "") else "None"
-	
-	var p_res_list = []
-	if p_res != "NONE" and p_res != "VARIABLE" and p_res != "":
-		p_res_list.append(TYPE_NAMES_EN.get(p_res, p_res))
-	if p_type != "NORMAL" and not p_res_list.has(TYPE_NAMES_EN.get(p_type, p_type)):
-		p_res_list.append("%s (Natural)" % TYPE_NAMES_EN.get(p_type, p_type))
-	var p_res_str = ", ".join(p_res_list) if not p_res_list.is_empty() else "None"
+	var p_res_arr = GameData.get_effective_resistances(p_type, str(active_p.resistant))
+	var p_res_str = ", ".join(p_res_arr) if not p_res_arr.is_empty() else "NONE"
 
-	var e_res_list = []
-	if e_res != "NONE" and e_res != "VARIABLE" and e_res != "":
-		e_res_list.append(TYPE_NAMES_EN.get(e_res, e_res))
-	if e_type != "NORMAL" and not e_res_list.has(TYPE_NAMES_EN.get(e_type, e_type)):
-		e_res_list.append("%s (Natural)" % TYPE_NAMES_EN.get(e_type, e_type))
-	var e_res_str = ", ".join(e_res_list) if not e_res_list.is_empty() else "None"
+	var e_res_arr = GameData.get_effective_resistances(e_type, str(active_e.resistant))
+	var e_res_str = ", ".join(e_res_arr) if not e_res_arr.is_empty() else "NONE"
 	
-	type_chart_matchup_body.text = "[b]Your Pokémon:[/b] [color=#66bb6a]%s (%s)[/color] ➔ Weak to: [color=#ff7043]%s (x2)[/color] | Resists: [color=#d7ccc8]%s (x0.5)[/color]\n[b]Rival:[/b] [color=#ff7043]%s (%s)[/color] ➔ Weak to: [color=#4fc3f7]%s (x2)[/color] | Resists: [color=#66bb6a]%s (x0.5)[/color]" % [
-		active_p.name, TYPE_NAMES_EN.get(p_type, p_type), p_weak_str, p_res_str,
-		active_e.name, TYPE_NAMES_EN.get(e_type, e_type), e_weak_str, e_res_str
+	type_chart_matchup_body.text = "[b]%s:[/b] [color=#66bb6a]%s (%s)[/color] ➔ %s: [color=#ff7043]%s (x2)[/color] | Res: [color=#d7ccc8]%s (x0.5)[/color]\n[b]Rival:[/b] [color=#ff7043]%s (%s)[/color] ➔ %s: [color=#4fc3f7]%s (x2)[/color] | Res: [color=#66bb6a]%s (x0.5)[/color]" % [
+		GameData.tr_text("Your Pokémon", "Tu Pokémon"),
+		active_p.name, TYPE_NAMES_EN.get(p_type, p_type), GameData.tr_text("Weak", "Débil"), p_weak_str, p_res_str,
+		active_e.name, TYPE_NAMES_EN.get(e_type, e_type), GameData.tr_text("Weak", "Débil"), e_weak_str, e_res_str
 	]
 	
 	# Restaurar estilos base de todas las celdas
@@ -10228,10 +10011,11 @@ func _update_type_chart_matchup() -> void:
 			btn.add_theme_stylebox_override("normal", sb)
 		var is_weak = GameData.types_match(active_e.weakness, m.type)
 		var is_res = GameData.is_attack_resisted(active_e.type, active_e.resistant, m.type)
-		var eff_tag = "[color=#69f0ae]SUPER EFFECTIVE! (x2 DMG)[/color]" if is_weak else ("[color=#ff8a80]RESISTED (x0.5 DMG)[/color]" if is_res else "[color=#ffffff]Neutral (x1.0 DMG)[/color]")
+		var eff_tag = "[color=#69f0ae]%s (x2 DMG)[/color]" % GameData.tr_text("SUPER EFFECTIVE!", "¡SÚPER EFECTIVO!") if is_weak else ("[color=#ff8a80]%s (x0.5 DMG)[/color]" % GameData.tr_text("RESISTED", "RESISTIDO") if is_res else "[color=#ffffff]%s (x1.0 DMG)[/color]" % GameData.tr_text("Neutral", "Neutral"))
 		move_hints.append("• [b]%s[/b] (%s): %s" % [m.name, TYPE_NAMES_EN.get(m_type, m_type), eff_tag])
 	
 	if not move_hints.is_empty():
-		type_chart_detail_lbl.text = "🎯 [b]%s's Moves vs %s (%s):[/b]\n%s" % [
-			active_p.name, active_e.name, TYPE_NAMES_EN.get(e_type, e_type), "\n".join(move_hints)
+		type_chart_detail_lbl.text = "🎯 [b]%s vs %s (%s):[/b]\n%s" % [
+			GameData.tr_text("%s's Moves" % active_p.name, "Ataques de %s" % active_p.name),
+			active_e.name, TYPE_NAMES_EN.get(e_type, e_type), "\n".join(move_hints)
 		]

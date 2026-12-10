@@ -20,6 +20,7 @@ config/icon="res://icon.png"
 GameData="*res://scripts/game_data.gd"
 CloudSync="*res://scripts/cloud_sync.gd"
 OnlineManager="*res://scripts/online_manager.gd"
+BugMonitor="*res://scripts/bug_monitor.gd"
 
 [display]
 

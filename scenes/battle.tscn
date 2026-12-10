@@ -1206,11 +1206,20 @@ theme_override_constants/margin_top = 4
 theme_override_constants/margin_right = 4
 theme_override_constants/margin_bottom = 4
 
-[node name="MatrixGrid" type="GridContainer" parent="TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel/GridMargin" unique_id=1943096185]
+[node name="MatrixScroll" type="ScrollContainer" parent="TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel/GridMargin" unique_id=1943096184]
+custom_minimum_size = Vector2(0, 364)
 layout_mode = 2
-theme_override_constants/h_separation = 2
-theme_override_constants/v_separation = 2
-columns = 10
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 0
+
+[node name="MatrixGrid" type="GridContainer" parent="TypeChartModal/CenterBox/Panel/Margin/VBox/GridPanel/GridMargin/MatrixScroll" unique_id=1943096185]
+layout_mode = 2
+size_flags_horizontal = 6
+size_flags_vertical = 6
+theme_override_constants/h_separation = 1
+theme_override_constants/v_separation = 1
+columns = 19
 
 [node name="DetailPanel" type="PanelContainer" parent="TypeChartModal/CenterBox/Panel/Margin/VBox" unique_id=503234211]
 layout_mode = 2
@@ -1244,13 +1253,13 @@ text = "🟩 x2 Super Effective"
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.54, 0.5, 1)
 theme_override_font_sizes/font_size = 10
-text = "🟥 x0.5 Resisted (Table / Same Type)"
+text = "🟥 x0.5 Resisted"
 
 [node name="LegNeutral" type="Label" parent="TypeChartModal/CenterBox/Panel/Margin/VBox/LegendRow" unique_id=849094205]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.56, 0.64, 0.68, 1)
 theme_override_font_sizes/font_size = 10
-text = "⬛ · Neutral Damage"
+text = "⬛ · Neutral"
 
 [node name="IncPanel" type="PanelContainer" parent="TypeChartModal/CenterBox/Panel/Margin/VBox" unique_id=1731671988]
 layout_mode = 2
@@ -1266,8 +1275,8 @@ theme_override_constants/margin_bottom = 4
 layout_mode = 2
 theme_override_font_sizes/normal_font_size = 9
 bbcode_enabled = true
-text = "[color=#ffd54f][b]🛡️ Natural Same-Type Resistance:[/b][/color] Attacks against a Pokémon of the [b]same type[/b] (except [b]NORMAL[/b]) deal [color=#ff8a80][b]-2 DMG[/b][/color].
-[color=#90caf9][b]Grouped types:[/b][/color] • [color=#ba68c8]🌑 DARK:[/color] Ghost, Bug  • [color=#d7ccc8]⛰️ GROUND:[/color] Rock, Steel  • [color=#cfd8dc]⚪ NORMAL:[/color] Fairy, Dragon, Flying  • [color=#4fc3f7]💧 WATER:[/color] Ice"
+text = "[color=#ffd54f][b]⚖️ 18-Type Battle Rules:[/b][/color] Max weakness is [color=#69f0ae][b]x2[/b][/color] and max resistance is [color=#ff8a80][b]x0.5[/b][/color] (no stacking, no x0 immunities).
+[color=#90caf9][b]Self-Weak Types (x2 vs same type):[/b][/color] [color=#ffab91]FIGHTING[/color], [color=#ce93d8]GHOST[/color], [color=#81d4fa]DRAGON[/color] • Swipe the matrix to inspect all 18 types."
 fit_content = true
 
 [node name="BtnCloseTypeChartBottom" type="Button" parent="TypeChartModal/CenterBox/Panel/Margin/VBox" unique_id=333467940]

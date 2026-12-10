@@ -45,10 +45,19 @@ func _get_type_tint(move_type: String) -> Color:
 		"WATER": return Color(0.32, 0.76, 1.0, 1.0)
 		"GRASS": return Color(0.38, 0.95, 0.45, 1.0)
 		"ELECTRIC": return Color(1.0, 0.92, 0.25, 1.0)
+		"ICE": return Color(0.55, 0.92, 1.0, 1.0)
 		"PSYCHIC": return Color(0.95, 0.45, 1.0, 1.0)
 		"FIGHTING": return Color(1.0, 0.48, 0.28, 1.0)
+		"POISON": return Color(0.75, 0.35, 0.95, 1.0)
 		"GROUND": return Color(0.92, 0.72, 0.36, 1.0)
-		"DARK": return Color(0.68, 0.42, 0.95, 1.0)
+		"FLYING": return Color(0.65, 0.85, 1.0, 1.0)
+		"BUG": return Color(0.72, 0.92, 0.28, 1.0)
+		"ROCK": return Color(0.84, 0.72, 0.46, 1.0)
+		"GHOST": return Color(0.58, 0.42, 0.92, 1.0)
+		"DRAGON": return Color(0.48, 0.45, 1.0, 1.0)
+		"DARK": return Color(0.55, 0.42, 0.72, 1.0)
+		"STEEL": return Color(0.76, 0.82, 0.90, 1.0)
+		"FAIRY": return Color(1.0, 0.62, 0.86, 1.0)
 		"NORMAL": return Color(1.0, 0.98, 0.92, 1.0)
 		_: return Color.WHITE
 
@@ -99,9 +108,9 @@ static func resolve_archetype(move_name: String, move_type: String, effect_type:
 		return "WEB"
 	if n in ["vine whip", "power whip", "bind", "wrap", "constrict"]:
 		return "VINE"
-	if n in ["moonblast", "moonlight"]:
+	if n in ["moonblast", "moonlight", "dazzling gleam"]:
 		return "MOON"
-	if n in ["absorb", "mega drain", "giga drain", "leech life", "dream eater"] or ef == "LIFE_DRAIN":
+	if n in ["absorb", "mega drain", "giga drain", "leech life", "dream eater", "draining kiss"] or ef == "LIFE_DRAIN":
 		return "DRAIN"
 	if n in ["fire blast", "flare blitz", "overheat", "inferno", "sacred fire", "eruption", "v-create", "lava plume"]:
 		return "FIRE_COMET"

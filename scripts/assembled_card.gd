@@ -385,20 +385,20 @@ func setup(d: Dictionary, is_unlocked: bool = true) -> void:
 	m2_dmg.text = "%d PWR" % int(d.get("m2_dmg", 0))
 
 	# 8. Pie de Carta (Debilidad, Resistencia, Velocidad) con Iconos Oficiales
-	var weak_key = str(d.get("weakness", "NONE")).to_upper()
-	if weak_key != "NONE" and GameData.TYPE_ICON_FILES.has(weak_key):
+	var weak_list = GameData.parse_type_list(str(d.get("weakness", "NONE")))
+	if not weak_list.is_empty() and GameData.TYPE_ICON_FILES.has(weak_list[0]):
 		weak_icon.visible = true
-		weak_icon.texture = GameData.get_type_icon_texture(weak_key)
-		weak_val.text = "x2"
+		weak_icon.texture = GameData.get_type_icon_texture(weak_list[0])
+		weak_val.text = "x2" if weak_list.size() == 1 else "x2 +%d" % (weak_list.size() - 1)
 	else:
 		weak_icon.visible = false
 		weak_val.text = "—"
 
-	var res_key = str(d.get("resistant", "NONE")).to_upper()
-	if res_key != "NONE" and GameData.TYPE_ICON_FILES.has(res_key):
+	var res_list = GameData.get_effective_resistances(type_key, str(d.get("resistant", "")))
+	if not res_list.is_empty() and GameData.TYPE_ICON_FILES.has(res_list[0]):
 		res_icon.visible = true
-		res_icon.texture = GameData.get_type_icon_texture(res_key)
-		res_val.text = "x0.5"
+		res_icon.texture = GameData.get_type_icon_texture(res_list[0])
+		res_val.text = "x0.5" if res_list.size() == 1 else "x0.5 +%d" % (res_list.size() - 1)
 	else:
 		res_icon.visible = false
 		res_val.text = "—"

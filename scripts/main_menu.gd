@@ -1461,10 +1461,11 @@ func refresh_cards_data_from_catalog() -> void:
 			
 		var r_info = GameData.get_rarity_display_info(entry["rarity"])
 		var eff_resists = GameData.get_effective_resistances(d["type"], d["resistant"])
+		var weak_str = GameData.format_type_list_full(str(d["weakness"]))
 		var res_str = ", ".join(eff_resists) if not eff_resists.is_empty() else "NONE"
 		entry["info"] = "HP: %d | SPD: %d | Type: %s | %s\nStage: %s | Weak: %s | Res: %s\n%s• %s (%d DMG) [%s]\n• %s (%d DMG) [%s]" % [
 			d["hp"], d["speed"], d["type"], r_info.get("name", "Common"),
-			d.get("stage", "Basic"), d["weakness"], res_str,
+			d.get("stage", "Basic"), weak_str, res_str,
 			passive_str,
 			d["m1_name"], d["m1_dmg"], d["m1_type"],
 			d["m2_name"], d["m2_dmg"], d["m2_type"]
@@ -8558,7 +8559,8 @@ func open_pokemon_inspector(p: Dictionary, from_camp: bool = false) -> void:
 	wr_lbl.fit_content = true
 	wr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var none_lbl = GameData.tr_text("None", "Ninguna")
-	var weak_disp = weak if (weak != "" and weak != "NONE") else none_lbl
+	var weak_arr = GameData.parse_type_list(weak)
+	var weak_disp = ", ".join(weak_arr) if not weak_arr.is_empty() else none_lbl
 	var res_str = ", ".join(res) if not res.is_empty() else none_lbl
 	wr_lbl.text = GameData.tr_text(
 		"[color=#FF8A80]Weakness (x2):[/color] %s   |   [color=#81D4FA]Resistance (x0.5):[/color] %s",
@@ -11932,19 +11934,6 @@ func _on_btn_championship_history_pressed() -> void:
 func _create_pokemon_panel_stylebox() -> StyleBox:
 	return GameData.create_gba_frame_stylebox("", 14, 12, 0.96)
 
-func _create_pokemon_textbox_stylebox() -> StyleBoxTexture:
-	var sb = StyleBoxTexture.new()
-	sb.texture = preload("res://assets/ui/menu_textbox.png")
-	sb.texture_margin_left = 12
-	sb.texture_margin_top = 8
-	sb.texture_margin_right = 12
-	sb.texture_margin_bottom = 8
-	sb.content_margin_left = 10
-	sb.content_margin_top = 6
-	sb.content_margin_right = 10
-	sb.content_margin_bottom = 6
-	return sb
-
 # --- SHOP EXPANSION: TABS, RECYCLING & HIDDEN SHOP ---
 func _setup_shop_sections() -> void:
 	if not shop_box or shop_tabs_row != null:
@@ -14142,23 +14131,33 @@ func _setup_collection_filters() -> void:
 	)
 	grid.add_child(opt_col_owned)
 	
-	# 2. Filtro Types (Tipos elementales)
+	# 2. Filtro Types (18 Tipos elementales)
 	opt_col_type = OptionButton.new()
 	opt_col_type.name = "OptColType"
 	opt_col_type.add_item("⚡ Type: All", 0)
 	opt_col_type.add_item("⚪ Normal", 1)
-	opt_col_type.add_item("🌿 Grass", 2)
-	opt_col_type.add_item("🔥 Fire", 3)
-	opt_col_type.add_item("💧 Water", 4)
+	opt_col_type.add_item("🔥 Fire", 2)
+	opt_col_type.add_item("💧 Water", 3)
+	opt_col_type.add_item("🌿 Grass", 4)
 	opt_col_type.add_item("⚡ Electric", 5)
-	opt_col_type.add_item("🌑 Dark", 6)
-	opt_col_type.add_item("🔮 Psychic", 7)
-	opt_col_type.add_item("🥊 Fighting", 8)
+	opt_col_type.add_item("❄️ Ice", 6)
+	opt_col_type.add_item("🥊 Fighting", 7)
+	opt_col_type.add_item("☠️ Poison", 8)
 	opt_col_type.add_item("🏜️ Ground", 9)
+	opt_col_type.add_item("🕊️ Flying", 10)
+	opt_col_type.add_item("🔮 Psychic", 11)
+	opt_col_type.add_item("🐛 Bug", 12)
+	opt_col_type.add_item("🪨 Rock", 13)
+	opt_col_type.add_item("👻 Ghost", 14)
+	opt_col_type.add_item("🐉 Dragon", 15)
+	opt_col_type.add_item("🌑 Dark", 16)
+	opt_col_type.add_item("⚙️ Steel", 17)
+	opt_col_type.add_item("🧚 Fairy", 18)
 	_style_filter_option(opt_col_type)
 	var type_map = [
-		"ALL", "NORMAL", "GRASS", "FIRE", "WATER",
-		"ELECTRIC", "DARK", "PSYCHIC", "FIGHTING", "GROUND"
+		"ALL", "NORMAL", "FIRE", "WATER", "GRASS", "ELECTRIC", "ICE",
+		"FIGHTING", "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG",
+		"ROCK", "GHOST", "DRAGON", "DARK", "STEEL", "FAIRY"
 	]
 	opt_col_type.item_selected.connect(func(idx: int):
 		if idx >= 0 and idx < type_map.size():
@@ -14913,30 +14912,26 @@ func show_collection_card(index: int) -> void:
 		stats_spd.text = GameData.tr_text("👟 SPD: %d | ⚔️ ATK: %d | 🛡️ DEF: %d", "👟 VEL: %d | ⚔️ ATQ: %d | 🛡️ DEF: %d") % [eff.speed, eff.attack, eff.defense]
 		stats_energy.text = GameData.tr_text("🔋 Recovery: +%d EN / turn (Max: %d)  |  🏆 Rank: Tier %s", "🔋 Recarga: +%d EN / turno (Máx: %d)  |  🏆 Rango: Tier %s") % [int(card.get("recover", 1)), int(card.get("energy", 3)), tier_str]
 		
-		var weak_key = str(card.get("weakness", "NONE")).to_upper()
-		if weak_key != "NONE" and GameData.TYPE_ICON_FILES.has(weak_key):
+		var weak_list = GameData.parse_type_list(str(card.get("weakness", "NONE")))
+		if not weak_list.is_empty():
 			deb_row.visible = true
-			deb_icon.visible = true
-			deb_icon.texture = GameData.get_type_icon_texture(weak_key)
-			deb_val.text = GameData.tr_text("%s (x2 damage taken)", "%s (x2 daño recibido)") % weak_key
+			deb_icon.visible = GameData.TYPE_ICON_FILES.has(weak_list[0])
+			if deb_icon.visible:
+				deb_icon.texture = GameData.get_type_icon_texture(weak_list[0])
+			deb_val.text = GameData.tr_text("%s (x2 damage taken)", "%s (x2 daño recibido)") % ", ".join(weak_list)
 		else:
 			deb_row.visible = true
 			deb_icon.visible = false
 			deb_val.text = GameData.tr_text("None", "Ninguna")
 			
 		var card_type = GameData.normalize_type_key(str(card.get("type", "NORMAL")))
-		var eff_resists = GameData.get_effective_resistances(card_type, str(card.get("resistant", "NONE")))
+		var eff_resists = GameData.get_effective_resistances(card_type, str(card.get("resistant", "")))
 		if not eff_resists.is_empty():
 			res_row.visible = true
-			res_icon.visible = true
-			res_icon.texture = GameData.get_type_icon_texture(eff_resists[0])
-			var res_desc_list = []
-			for r in eff_resists:
-				if r == card_type:
-					res_desc_list.append("%s (Natural)" % r)
-				else:
-					res_desc_list.append(r)
-			res_val.text = GameData.tr_text("%s (x0.5 damage taken)", "%s (x0.5 daño recibido)") % ", ".join(res_desc_list)
+			res_icon.visible = GameData.TYPE_ICON_FILES.has(eff_resists[0])
+			if res_icon.visible:
+				res_icon.texture = GameData.get_type_icon_texture(eff_resists[0])
+			res_val.text = GameData.tr_text("%s (x0.5 damage taken)", "%s (x0.5 daño recibido)") % ", ".join(eff_resists)
 		else:
 			res_row.visible = true
 			res_icon.visible = false
@@ -15493,9 +15488,32 @@ func _on_settings_pressed() -> void:
 	_apply_audio_settings()
 	_refresh_settings_gba_frame_buttons()
 	_refresh_notif_settings_ui()
+	_ensure_settings_qa_button()
 	if info_version_lbl:
 		info_version_lbl.text = "Version: %s • Pokémon Battle Frontier" % GameData.GAME_VERSION
 	settings_modal.visible = true
+
+func _ensure_settings_qa_button() -> void:
+	var settings_box = get_node_or_null("SettingsModal/SettingsBox")
+	if not settings_box:
+		return
+	var btn: Button = settings_box.get_node_or_null("BtnQADiagnostics")
+	if not btn:
+		btn = Button.new()
+		btn.name = "BtnQADiagnostics"
+		btn.custom_minimum_size = Vector2(0, 30)
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.pressed.connect(func():
+			if has_node("/root/BugMonitor"):
+				get_node("/root/BugMonitor").open_diagnostics_overlay(self)
+		)
+		settings_box.add_child(btn)
+		if btn_close_settings and btn_close_settings.get_parent() == settings_box:
+			settings_box.move_child(btn, max(0, btn_close_settings.get_index()))
+	var bm = get_node_or_null("/root/BugMonitor")
+	var errs = bm.error_count if bm else 0
+	var badge = " (⚠️ %d)" % errs if errs > 0 else " (OK)"
+	btn.text = ("🛠️ QA / Diagnóstico" if GameData.is_spanish() else "🛠️ QA / Diagnostics") + badge
 
 var _gba_frame_picker_btns: Dictionary = {}
 var _gba_frame_header_lbl: Label = null
@@ -16636,14 +16654,35 @@ func _populate_avatar_modal() -> void:
 		c.queue_free()
 		
 	var avatar_list = [
+		# Trainers
 		{"id": "leaf", "name": "Trainer Leaf"},
 		{"id": "red", "name": "Trainer Red"},
+		# Gen 1
 		{"id": "pikachu", "name": "Pikachu"},
 		{"id": "charizard", "name": "Charizard"},
+		{"id": "blastoise", "name": "Blastoise"},
+		{"id": "venusaur", "name": "Venusaur"},
+		{"id": "eevee", "name": "Eevee"},
 		{"id": "gengar", "name": "Gengar"},
+		{"id": "snorlax", "name": "Snorlax"},
+		{"id": "dragonite", "name": "Dragonite"},
+		{"id": "gyarados", "name": "Gyarados"},
 		{"id": "mewtwo", "name": "Mewtwo"},
+		# Gen 2
+		{"id": "umbreon", "name": "Umbreon"},
+		{"id": "espeon", "name": "Espeon"},
+		{"id": "scizor", "name": "Scizor"},
+		{"id": "tyranitar", "name": "Tyranitar"},
+		{"id": "lugia", "name": "Lugia"},
+		# Gen 3
+		{"id": "blaziken", "name": "Blaziken"},
+		{"id": "gardevoir", "name": "Gardevoir"},
+		{"id": "metagross", "name": "Metagross"},
+		{"id": "rayquaza", "name": "Rayquaza"},
+		# Gen 4
 		{"id": "lucario", "name": "Lucario"},
-		{"id": "eevee", "name": "Eevee"}
+		{"id": "garchomp", "name": "Garchomp"},
+		{"id": "darkrai", "name": "Darkrai"}
 	]
 	
 	for av in avatar_list:
