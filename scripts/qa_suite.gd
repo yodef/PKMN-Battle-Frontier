@@ -170,12 +170,22 @@ func _test_3_campaigns_and_bosses(gd) -> void:
 	for pid in gd.pokemon_catalog:
 		valid_names[str(gd.pokemon_catalog[pid].get("name", "")).strip_edges().to_lower()] = true
 
+	var es_leak_words := ["Domador", "Montañista", "Montañero", "Exorcista", "Luchador", "Cazabichos", "Recluta", "Alto Mando", "Líder ", "Psíquico ", "Esquiadora", "Marinero", "Caballero", "Karateka"]
 	var validate_stage := func(label: String, st: Dictionary):
 		var names = st.get("team_pokemon_names", [])
 		var ids = st.get("team_pokemon_ids", [])
 		if names.is_empty() and ids.is_empty():
 			_fail("CAMPAIGN", "%s has empty team" % label)
 			return
+		var tn_en = str(st.get("trainer_name", ""))
+		var tt_en = str(st.get("trainer_title", ""))
+		if tn_en != "" and str(st.get("trainer_name_es", "")) == "":
+			_fail("CAMPAIGN", "%s missing trainer_name_es for '%s'" % [label, tn_en])
+		if tt_en != "" and str(st.get("trainer_title_es", "")) == "":
+			_fail("CAMPAIGN", "%s missing trainer_title_es for '%s'" % [label, tt_en])
+		for bad_w in es_leak_words:
+			if bad_w in tn_en or bad_w in tt_en:
+				_fail("CAMPAIGN", "%s has Spanish text '%s' in EN trainer field (%s / %s)" % [label, bad_w, tt_en, tn_en])
 		for pname in names:
 			var low = str(pname).strip_edges().to_lower()
 			if not valid_names.has(low):
@@ -212,10 +222,104 @@ func _test_3_campaigns_and_bosses(gd) -> void:
 		if not gd.pokemon_catalog.has(int(bid)):
 			_fail("CAMPAIGN", "Boss ID %s missing in pokemon_catalog" % str(bid))
 
+	# Verify Stadium 10-Match progression (zero 3v1, Lv.5 Aces in 7-9, 5 Champions Lv.10 Foil Ace in 10)
+	if gd.TOURNAMENT_TOTAL_MATCHES != 10:
+		_fail("CAMPAIGN", "TOURNAMENT_TOTAL_MATCHES expected 10, got %d" % gd.TOURNAMENT_TOTAL_MATCHES)
+	if gd.STADIUM_CHAMPIONS.size() != 5:
+		_fail("CAMPAIGN", "Expected 5 Stadium Champions, got %d" % gd.STADIUM_CHAMPIONS.size())
+	for c_key in gd.STADIUM_CHAMPIONS:
+		var c_data = gd.STADIUM_CHAMPIONS[c_key]
+		var c_ids = c_data.get("team_ids", [])
+		if c_ids.size() != 3:
+			_fail("CAMPAIGN", "Champion %s expected 3 team_ids, got %d" % [c_key, c_ids.size()])
+		for cid in c_ids:
+			if not gd.pokemon_catalog.has(int(cid)):
+				_fail("CAMPAIGN", "Champion %s invalid Pokemon ID %s" % [c_key, str(cid)])
+	for m_num in range(1, 11):
+		var m_team = gd.generate_tournament_rival_team(m_num)
+		var exp_sz = gd.get_tournament_expected_team_size(m_num)
+		if m_team.size() < 2 or m_team.size() != exp_sz:
+			_fail("CAMPAIGN", "Stadium match %d invalid team size: got %d, exp %d (must be >=2)" % [m_num, m_team.size(), exp_sz])
+		var ace_cfg = gd.get_tournament_ace_config(m_num)
+		if m_num <= 6 and bool(ace_cfg.get("has_ace", false)):
+			_fail("CAMPAIGN", "Stadium match %d should not have Foil Ace" % m_num)
+		elif m_num >= 7 and m_num <= 9:
+			if int(ace_cfg.get("level", 0)) != 5 or str(ace_cfg.get("foil_type", "")) != "gym_leader_ace":
+				_fail("CAMPAIGN", "Stadium match %d expected Lv.5 gym_leader_ace" % m_num)
+		elif m_num == 10:
+			if int(ace_cfg.get("level", 0)) != gd.MAX_CARD_LEVEL or str(ace_cfg.get("foil_type", "")) != "champion_ace":
+				_fail("CAMPAIGN", "Stadium match 10 expected Lv.%d champion_ace" % gd.MAX_CARD_LEVEL)
+			var ace_test = gd.create_pokemon_instance(int(m_team[2]), false)
+			var base_bst = ace_test.max_hp + ace_test.attack + ace_test.defense
+			gd.apply_upgrade_level_to_instance(ace_test, gd.MAX_CARD_LEVEL, str(ace_cfg.get("nature", "")))
+			var upg_bst = ace_test.max_hp + ace_test.attack + ace_test.defense
+			if ace_test.level != gd.MAX_CARD_LEVEL or upg_bst <= base_bst:
+				_fail("CAMPAIGN", "Champion Ace Lv.10 upgrade failed on %s (bst %d -> %d)" % [ace_test.name, base_bst, upg_bst])
+
+	# Verify Online Co-op 2v2 Doubles Adventures (2x3 vs 2x(2-3) AI, Team Rocket 6 + Duo League 9 + 3-item cap)
+	var coop_script = load("res://scripts/coop_campaign_data.gd")
+	if not coop_script:
+		_fail("CAMPAIGN", "Failed to load res://scripts/coop_campaign_data.gd")
+	else:
+		if coop_script.COOP_MAX_BAG_ITEMS != 3 or coop_script.COOP_TEAM_SIZE_PER_PLAYER != 3:
+			_fail("CAMPAIGN", "Co-op constants mismatch (expected bag=3, team=3)")
+		if coop_script.get_total_matches("team_rocket") != 6 or coop_script.get_total_matches("duo_league") != 9:
+			_fail("CAMPAIGN", "Co-op total match counts mismatch (expected 6 and 9)")
+		for leg_id in coop_script.ROCKET_LEGENDARY_BOSS_POOL:
+			if not gd.pokemon_catalog.has(int(leg_id)):
+				_fail("CAMPAIGN", "Co-op Legendary boss ID %s missing in catalog" % str(leg_id))
+		var test_seed := 13579
+		var test_leg = coop_script.pick_random_legendary_boss_id(test_seed)
+		for rm in range(1, 7):
+			var duo_h = coop_script.generate_enemy_duo_teams(gd, "team_rocket", rm, test_seed, test_leg, false)
+			var duo_g = coop_script.generate_enemy_duo_teams(gd, "team_rocket", rm, test_seed, test_leg, false)
+			var a_ids: Array = duo_h["enemy_a"]["ids"]
+			var b_ids: Array = duo_h["enemy_b"]["ids"]
+			if a_ids != duo_g["enemy_a"]["ids"] or b_ids != duo_g["enemy_b"]["ids"]:
+				_fail("CAMPAIGN", "Co-op Team Rocket match %d non-deterministic" % rm)
+			if rm < 6 and (a_ids.size() < 2 or b_ids.size() < 2):
+				_fail("CAMPAIGN", "Co-op Team Rocket match %d expected 2 AI trainers with 2-3 PKMN each" % rm)
+			if rm == 6 and (a_ids.size() != 1 or not b_ids.is_empty()):
+				_fail("CAMPAIGN", "Co-op Team Rocket match 6 expected 1 Legendary Raid Boss")
+			for eid in (a_ids + b_ids):
+				if not gd.pokemon_catalog.has(int(eid)):
+					_fail("CAMPAIGN", "Co-op Team Rocket match %d invalid enemy ID %s" % [rm, str(eid)])
+		var r6_info = coop_script.get_match_info("team_rocket", 6, false, test_leg, "", gd)
+		if int(r6_info.get("ace_level", 0)) != gd.MAX_CARD_LEVEL or float(r6_info.get("boss_hp_mult", 1.0)) <= 2.0:
+			_fail("CAMPAIGN", "Co-op Team Rocket Battle 6 Boss expected Lv.%d and >2.0x HP" % gd.MAX_CARD_LEVEL)
+		for dm in range(1, 10):
+			var d_h = coop_script.generate_enemy_duo_teams(gd, "duo_league", dm, test_seed, test_leg, false)
+			var d_g = coop_script.generate_enemy_duo_teams(gd, "duo_league", dm, test_seed, test_leg, false)
+			var da: Array = d_h["enemy_a"]["ids"]
+			var db: Array = d_h["enemy_b"]["ids"]
+			if da != d_g["enemy_a"]["ids"] or db != d_g["enemy_b"]["ids"]:
+				_fail("CAMPAIGN", "Co-op Duo League match %d non-deterministic" % dm)
+			if da.size() < 2 or da.size() > 3 or db.size() < 2 or db.size() > 3:
+				_fail("CAMPAIGN", "Co-op Duo League match %d expected 2-3 PKMN per AI trainer (got %d & %d)" % [dm, da.size(), db.size()])
+			for eid in (da + db):
+				if not gd.pokemon_catalog.has(int(eid)):
+					_fail("CAMPAIGN", "Co-op Duo League match %d invalid enemy ID %s" % [dm, str(eid)])
+		var d9_info = coop_script.get_match_info("duo_league", 9, false, test_leg, "", gd)
+		if d9_info.has("enemy_a_ids") or str(d9_info.get("ace_foil", "")) != "gym_leader_ace":
+			_fail("CAMPAIGN", "Co-op Duo League match 9 must be random teams with gym_leader_ace (not fixed Champions)")
+		var d9_a = coop_script.generate_enemy_team_ids(gd, "duo_league", 9, 11111, test_leg, "")
+		var d9_b = coop_script.generate_enemy_team_ids(gd, "duo_league", 9, 99999, test_leg, "")
+		if d9_a.size() != 6 or d9_b.size() != 6 or d9_a == d9_b:
+			_fail("CAMPAIGN", "Co-op Duo League match 9 should generate 6 random PKMN (3+3) varying across room seeds")
+		# Validate Legendary ban in Co-op team validation (3 PKMN team)
+		var saved_unlocked = gd.player_unlocked_ids.duplicate()
+		for uid_t in [0, 3, test_leg]:
+			if not (uid_t in gd.player_unlocked_ids):
+				gd.player_unlocked_ids.append(uid_t)
+		var v_leg = gd.validate_coop_team([0, 3, test_leg])
+		if bool(v_leg.get("ok", true)):
+			_fail("CAMPAIGN", "validate_coop_team failed to ban Legendary ID %d" % test_leg)
+		gd.player_unlocked_ids = saved_unlocked
+
 	if errors.size() == before:
 		passed_suites += 1
-	print("[3/6] Campaigns & Bosses: %d episodes, %d stages, %d E4, %d bosses" % [
-		gd.ADVENTURE_EPISODES.size(), stage_count, gd.ELITE_FOUR_ROSTER.size(), gd.ALL_BOSS_IDS.size()
+	print("[3/6] Campaigns, Stadium & Co-op 2v2: %d episodes, %d stages, 10 Stadium + 6 Rocket + 9 Duo League" % [
+		gd.ADVENTURE_EPISODES.size(), stage_count
 	])
 
 func _test_4_combat_engine_fuzz(gd, bm) -> void:
@@ -350,6 +454,46 @@ func _test_6_scenes_and_cards(gd) -> void:
 		card.queue_free()
 		await process_frame
 
+	var coop_ui_script = load("res://scripts/coop_camp_ui.gd")
+	if not coop_ui_script:
+		_fail("SCENES", "Failed to load res://scripts/coop_camp_ui.gd")
+	else:
+		var cui = coop_ui_script.new()
+		root.add_child(cui)
+		await process_frame
+		cui.refresh_ui()
+		cui.queue_free()
+		await process_frame
+
+	var coop_battle_scn = load("res://scenes/coop_battle_2v2.tscn")
+	if not coop_battle_scn:
+		_fail("SCENES", "Failed to load res://scenes/coop_battle_2v2.tscn")
+	else:
+		gd.coop_adventure_id = "duo_league"
+		gd.coop_match_number = 9
+		gd.coop_room_seed = 42424
+		var cb2 = coop_battle_scn.instantiate()
+		root.add_child(cb2)
+		await process_frame
+		if cb2.teams["P1"].size() != 3 or cb2.teams["P2"].size() != 3 or cb2.teams["E1"].size() != 3 or cb2.teams["E2"].size() != 3:
+			_fail("SCENES", "CoopBattle2v2 Match 9 expected 3+3 vs 3+3 active teams")
+		var active_count := 0
+		for sk in ["P1", "P2", "E1", "E2"]:
+			if cb2._get_alive_active(sk) != null:
+				active_count += 1
+		if active_count != 4:
+			_fail("SCENES", "CoopBattle2v2 expected 4 active Pokemon on field, got %d" % active_count)
+		# Simulate a 2v2 attack & target switch
+		cb2._select_target("E2")
+		if cb2.selected_target_slot != "E2":
+			_fail("SCENES", "CoopBattle2v2 failed to switch target to E2")
+		var p1_act = cb2._get_alive_active("P1")
+		if p1_act and not p1_act.moves.is_empty():
+			p1_act.current_energy = p1_act.max_energy
+			cb2._execute_move_core("P1", "E2", p1_act.moves[0], int(p1_act.moves[0].cost))
+		cb2.queue_free()
+		await process_frame
+
 	if errors.size() == before:
 		passed_suites += 1
-	print("[6/6] Scenes & 18-Type Card Rendering: OK")
+	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")

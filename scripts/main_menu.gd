@@ -337,6 +337,12 @@ var showoff_timer_token: int = 0
 var current_showoff_cards: Array = []
 var current_showoff_index: int = 0
 var showoff_active_tween: Tween = null
+var showoff_hype_pill: PanelContainer = null
+var showoff_hype_lbl: Label = null
+var showoff_flash_rect: ColorRect = null
+var showoff_hype_tween: Tween = null
+var _pack_has_epic: bool = false
+var _pack_has_legendary: bool = false
 
 # --- SHOP SHOWCASE ROTATION (EPIC & LEGENDARY FOILS ONLY) ---
 const SHOWCASE_ROTATION_INTERVAL: float = 6.0
@@ -610,10 +616,12 @@ var selected_player_held_items: Array[String] = ["", "", ""]
 var slot_item_btns: Array[Button] = []
 var team_slot_views: Array = []
 
-# Online Battle Hub & Online Tourney UI modals
+# Online Battle Hub & Online Tourney / Co-op 2v2 UI modals
+const CoopCampUIScript = preload("res://scripts/coop_camp_ui.gd")
 var online_mode_hub_modal: Control = null
 var online_hub_shiny_lbl: Label = null
 var online_tourney_modal: Control = null
+var online_coop_modal: Control = null
 var tourney_title_lbl: Label = null
 var tourney_sub_lbl: Label = null
 var tourney_body_scroll: ScrollContainer = null
@@ -678,6 +686,23 @@ func _ready() -> void:
 		footer_lbl.text = ver_str
 	if login_feedback_lbl:
 		login_feedback_lbl.text = ver_str
+		var lf_parent = login_feedback_lbl.get_parent()
+		if lf_parent and not lf_parent.has_node("PkmnCopyrightLink"):
+			var cp_link := LinkButton.new()
+			cp_link.name = "PkmnCopyrightLink"
+			cp_link.text = GameData.tr_text(
+				"© The Pokémon Company — Legal & Copyright",
+				"© The Pokémon Company — Aviso Legal y Copyright"
+			)
+			cp_link.uri = "https://www.pokemon.com/us/legal/copyright"
+			cp_link.underline = LinkButton.UNDERLINE_MODE_ALWAYS
+			cp_link.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			cp_link.add_theme_font_size_override("font_size", 11)
+			cp_link.add_theme_color_override("font_color", Color("#60A5FA"))
+			cp_link.add_theme_color_override("font_hover_color", Color("#93C5FD"))
+			cp_link.add_theme_color_override("font_pressed_color", Color("#38BDF8"))
+			lf_parent.add_child(cp_link)
+			lf_parent.move_child(cp_link, login_feedback_lbl.get_index() + 1)
 	
 	# Modal Selección de Equipo
 	btn_tab_player.pressed.connect(_on_tab_player_pressed)
@@ -1274,8 +1299,13 @@ func _ready() -> void:
 	else:
 		login_modal.visible = false
 		
+	# Si regresamos de un combate Co-op 2v2, reabrir el Campamento Compartido Co-op
+	if GameData.online_coop_return_to_camp:
+		GameData.online_coop_return_to_camp = false
+		GameData.is_online_coop_mode = false
+		_open_online_coop_modal()
 	# Si regresamos de un combate de Online Tourney, reabrir el Campamento del Torneo
-	if GameData.online_tourney_return_to_camp:
+	elif GameData.online_tourney_return_to_camp:
 		GameData.online_tourney_return_to_camp = false
 		GameData.is_online_tourney_mode = false
 		_open_online_tourney_camp_after_battle()
@@ -1682,9 +1712,9 @@ func update_campaign_hub_ui() -> void:
 
 	# 3. Estado de Pokémon Stadium (Arcade Tournament)
 	if btn_stadium_guide:
-		btn_stadium_guide.text = "📖 Guía (9 Rondas)" if is_sp else "📖 Guide (9 Rounds)"
+		btn_stadium_guide.text = "📖 Guía (10 Rondas)" if is_sp else "📖 Guide (10 Rounds)"
 	if GameData.campaign_player_team_state.is_empty():
-		tourn_status_lbl.text = "9 Rondas • 3 Fases" if is_sp else "9 Rounds • 3 Phases"
+		tourn_status_lbl.text = "10 Rondas • 4 Fases" if is_sp else "10 Rounds • 4 Phases"
 		tourn_status_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 		btn_hub_tournament.text = "⚔️ Entrar al Stadium" if is_sp else "⚔️ Enter Stadium"
 	else:
@@ -6066,7 +6096,7 @@ func update_campaign_ui() -> void:
 		if GameData.campaign_submode == "CHAOS":
 			btn_camp_stadium_guide.text = "📖 Guía de la Odisea del Caos" if GameData.is_spanish() else "📖 View Chaos Odyssey Guide"
 		else:
-			btn_camp_stadium_guide.text = "📖 Guía de Encuentros (9 Rondas)" if GameData.is_spanish() else "📖 View Encounters Guide (All 9 Rounds)"
+			btn_camp_stadium_guide.text = "📖 Guía de Encuentros (10 Rondas)" if GameData.is_spanish() else "📖 View Encounters Guide (All 10 Rounds)"
 	if btn_championship_history:
 		btn_championship_history.visible = (GameData.campaign_submode == "CHAMPIONSHIP")
 	if GameData.campaign_submode == "ADVENTURE":
@@ -6121,13 +6151,13 @@ func update_campaign_ui() -> void:
 				campaign_track_diagram.set_campaign_progress(total_stages, total_stages, true, true)
 		else:
 			var stage_info = GameData.get_adventure_stage_info(ep_id, cur_stage)
-			var trainer_name = stage_info.get("trainer_name", "Trainer")
-			campaign_match_lbl.text = "🗺️ %s • %s" % [
-				stage_info.get("trainer_title", "Stage %d" % cur_stage),
-				trainer_name
-			]
-			btn_start_campaign_battle.text = "⚔️ BATTLE %s (%d/%d)" % [
-				stage_info.get("trainer_title", trainer_name).to_upper(),
+			var trainer_name = GameData.get_localized_trainer_name(stage_info, GameData.tr_text("Trainer", "Entrenador"))
+			var trainer_title = GameData.get_localized_trainer_title(stage_info, GameData.tr_text("Stage %d", "Fase %d") % cur_stage)
+			campaign_match_lbl.text = "🗺️ %s • %s" % [trainer_title, trainer_name]
+			btn_start_campaign_battle.text = (
+				"⚔️ COMBATE: %s (%d/%d)" if GameData.is_spanish() else "⚔️ BATTLE %s (%d/%d)"
+			) % [
+				trainer_title.to_upper(),
 				cur_stage,
 				total_stages
 			]
@@ -6199,13 +6229,19 @@ func update_campaign_ui() -> void:
 			var match_info = GameData.get_championship_match_info(cur_match)
 			var rew_d = GameData.CHAMPIONSHIP_DIAMOND_REWARDS[cur_match - 1]
 			var is_champ = match_info.get("is_champion", false)
-			var t_name = match_info.get("trainer_name", "Alto Mando")
+			var t_name = GameData.get_localized_trainer_name(match_info, GameData.tr_text("Elite Four", "Alto Mando"))
 			if is_champ:
-				campaign_match_lbl.text = "👑 FASE FINAL: Campeón Rival %s (+💎%d)" % [t_name, rew_d]
-				btn_start_campaign_battle.text = "⚔️ DESAFIAR AL CAMPEÓN (5/5)"
+				campaign_match_lbl.text = (
+					"👑 FASE FINAL: Campeón Rival %s (+💎%d)" if GameData.is_spanish() else "👑 FINAL STAGE: Champion Rival %s (+💎%d)"
+				) % [t_name, rew_d]
+				btn_start_campaign_battle.text = GameData.tr_text("⚔️ CHALLENGE THE CHAMPION (5/5)", "⚔️ DESAFIAR AL CAMPEÓN (5/5)")
 			else:
-				campaign_match_lbl.text = "🏆 Fase %d: Alto Mando %s (+💎%d)" % [cur_match, t_name, rew_d]
-				btn_start_campaign_battle.text = "⚔️ COMBATIR FASE %d (vs %s)" % [cur_match, t_name]
+				campaign_match_lbl.text = (
+					"🏆 Fase %d: Alto Mando %s (+💎%d)" if GameData.is_spanish() else "🏆 Stage %d: Elite Four %s (+💎%d)"
+				) % [cur_match, t_name, rew_d]
+				btn_start_campaign_battle.text = (
+					"⚔️ COMBATIR FASE %d (vs %s)" if GameData.is_spanish() else "⚔️ BATTLE STAGE %d (vs %s)"
+				) % [cur_match, t_name]
 				
 			var any_alive = false
 			for p in cur_team:
@@ -6336,12 +6372,12 @@ func update_campaign_ui() -> void:
 		if camp_title:
 			camp_title.text = "🏟️ POKÉMON STADIUM"
 		if camp_desc:
-			camp_desc.text = GameData.tr_text("Compete across 3 phases (9 battles). HP does not restore automatically.", "Compite en 3 fases (9 combates). El HP no se cura entre rondas.")
+			camp_desc.text = GameData.tr_text("Compete across 4 phases (10 battles) ending in a League Champion Match! HP does not restore automatically.", "Compite en 4 fases (10 combates) cerrando contra un Campeón de la Liga. El HP no se cura entre rondas.")
 		if camp_team_header:
 			camp_team_header.text = GameData.tr_text("👥 YOUR TEAM:", "👥 TU EQUIPO:")
 			
 		if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
-			campaign_match_lbl.text = "🎉 STADIUM CHAMPION!"
+			campaign_match_lbl.text = "👑 STADIUM CHAMPION!"
 			btn_start_campaign_battle.text = "🏆 Start New Stadium Run!"
 			btn_start_campaign_battle.disabled = false
 			if campaign_track_diagram:
@@ -6354,11 +6390,17 @@ func update_campaign_ui() -> void:
 			if not already_claimed and milestone_d > 0:
 				bonus_str = " (+💎%d)" % milestone_d
 			elif already_claimed:
-				bonus_str = " (Reward Claimed Today)"
-			campaign_match_lbl.text = "🏆 %s%s" % [
-				match_info["phase_name"],
-				bonus_str
-			]
+				bonus_str = " (%s)" % GameData.tr_text("Reward Claimed Today", "Recompensa reclamada hoy")
+			if GameData.campaign_match_number == GameData.TOURNAMENT_TOTAL_MATCHES:
+				var c_name = str(match_info.get("champion_name", "League Champion"))
+				var c_ace = str(match_info.get("ace_name", "Ace"))
+				campaign_match_lbl.text = "👑 %s • %s Lv.10 Foil%s" % [c_name, c_ace, bonus_str]
+			else:
+				var p_raw = str(match_info.get("phase_name", "Tournament"))
+				var p_es_map = {"Classification": "Clasificación", "Elimination": "Eliminatoria", "Grand Finale": "Gran Final"}
+				var p_disp = p_es_map.get(p_raw, p_raw) if GameData.is_spanish() else p_raw
+				var ace_hint = " • Lv.5 Foil Ace" if GameData.campaign_match_number >= 7 else ""
+				campaign_match_lbl.text = "🏆 %s%s%s" % [p_disp, ace_hint, bonus_str]
 			btn_start_campaign_battle.text = ("⚔️ INICIAR COMBATE (%d/%d)" if GameData.is_spanish() else "⚔️ START BATTLE (%d/%d)") % [
 				GameData.campaign_match_number,
 				GameData.TOURNAMENT_TOTAL_MATCHES
@@ -9510,6 +9552,11 @@ func _on_close_team_select_pressed() -> void:
 			_open_online_tourney_modal()
 		else:
 			_open_online_mode_hub()
+	elif team_select_mode == "ONLINE_COOP":
+		if OnlineManager.is_in_coop or not GameData.coop_my_team_state.is_empty():
+			_open_online_coop_modal()
+		else:
+			_open_online_mode_hub()
 	elif team_select_mode == "CAMPAIGN":
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
 			GameData.campaign_submode = "ADVENTURE"
@@ -9599,7 +9646,7 @@ func build_team_select_cards_grid() -> void:
 	card_buttons_map.clear()
 	team_card_views_map.clear()
 	
-	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY"] or current_team_tab == "PLAYER")
+	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY", "ONLINE_COOP"] or current_team_tab == "PLAYER")
 	# Tanto jugador como rival/jugador 2 solo usan cartas desbloqueadas en el perfil
 	var pool = cards_data
 	if team_select_mode == "ONLINE_TOURNEY":
@@ -9610,6 +9657,20 @@ func build_team_select_cards_grid() -> void:
 				continue
 			var cat_role = GameData.get_pokemon_tourney_slot_category(cid)
 			if cat_role in ["HIGH_BASIC", "MID_EVO", "HIGH_ACE"]:
+				allowed_pool.append(c)
+		pool = allowed_pool
+	elif team_select_mode == "ONLINE_COOP":
+		var allowed_pool = []
+		for c in cards_data:
+			var cid = int(c.get("id", -1))
+			if not GameData.is_pokemon_unlocked(cid):
+				continue
+			if cid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_CARD_ID, GameData.RED_GYARADOS_BOSS_ID]:
+				continue
+			if not GameData.is_valid_tournament_rival_id(cid, true):
+				continue
+			var st = str(c.get("stage", "Basic")).strip_edges().to_lower()
+			if st == "basic":
 				allowed_pool.append(c)
 		pool = allowed_pool
 	elif team_select_mode == "CAMPAIGN":
@@ -10088,8 +10149,19 @@ func toggle_pokemon_selection(pkmn_id: int) -> void:
 			else:
 				if st != "basic" or is_legendary:
 					return
-	var is_player = (team_select_mode == "CAMPAIGN" or current_team_tab == "PLAYER")
+	elif team_select_mode == "ONLINE_COOP":
+		if not GameData.is_pokemon_unlocked(pkmn_id):
+			return
+		if pkmn_id in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_CARD_ID, GameData.RED_GYARADOS_BOSS_ID]:
+			return
+		if not GameData.is_valid_tournament_rival_id(pkmn_id, true):
+			return
+		var cat_c = GameData.pokemon_catalog.get(pkmn_id, {})
+		if str(cat_c.get("stage", "Basic")).strip_edges().to_lower() != "basic":
+			return
+	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY", "ONLINE_COOP"] or current_team_tab == "PLAYER")
 	var team = selected_player_ids if is_player else selected_enemy_ids
+	var max_team_size = 3
 	var idx = team.find(pkmn_id)
 	if idx != -1:
 		team.remove_at(idx)
@@ -10097,7 +10169,7 @@ func toggle_pokemon_selection(pkmn_id: int) -> void:
 			selected_player_held_items.remove_at(idx)
 			selected_player_held_items.append("")
 	else:
-		if team.size() < 3:
+		if team.size() < max_team_size:
 			team.append(pkmn_id)
 			
 	update_team_select_ui()
@@ -10132,10 +10204,21 @@ func update_team_select_ui() -> void:
 		if clean_ids.size() != selected_player_ids.size():
 			selected_player_ids = clean_ids
 
-	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY"] or current_team_tab == "PLAYER")
+	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY", "ONLINE_COOP"] or current_team_tab == "PLAYER")
 	var active_team = selected_player_ids if is_player else selected_enemy_ids
 	
-	if team_select_mode == "ONLINE_TOURNEY":
+	if team_select_mode == "ONLINE_COOP":
+		if qb_mode_row:
+			qb_mode_row.visible = false
+		team_select_title.text = GameData.tr_text("🤝 CO-OP 2v2 TEAM (3 PKMN)", "🤝 EQUIPO CO-OP 2v2 (3 PKMN)")
+		team_select_subtitle.text = GameData.tr_text(
+			"Choose 3 BASIC Pokémon (Legendaries banned). You & your partner each command 1 active Pokémon on field (4 active total)! Max 3 bag items.",
+			"Elige 3 Pokémon BÁSICOS (sin Legendarios). Tú y tu compañero usan 1 Pokémon activo cada uno en campo (¡4 activos a la vez!). Mochila máx. 3."
+		)
+		btn_tab_player.text = GameData.tr_text("🤝 Your Team (%d/3)", "🤝 Tu Equipo (%d/3)") % selected_player_ids.size()
+		btn_tab_enemy.visible = false
+		btn_random_enemy.visible = false
+	elif team_select_mode == "ONLINE_TOURNEY":
 		if qb_mode_row:
 			qb_mode_row.visible = false
 		var val_res = GameData.validate_online_tourney_team(selected_player_ids)
@@ -10214,7 +10297,7 @@ func update_team_select_ui() -> void:
 		"🔄 2° BANCA" if is_es else "🔄 2nd BENCH",
 		"🔄 3° BANCA" if is_es else "🔄 3rd BENCH"
 	]
-	if team_select_mode != "CAMPAIGN" and team_select_mode != "ONLINE_LOBBY" and team_select_mode != "ONLINE_TOURNEY":
+	if team_select_mode != "CAMPAIGN" and team_select_mode != "ONLINE_LOBBY" and team_select_mode != "ONLINE_TOURNEY" and team_select_mode != "ONLINE_COOP":
 		var tag = ("P1" if is_player else "P2") if GameData.is_pvp_mode else (("TÚ" if is_es else "YOU") if is_player else ("IA" if is_es else "AI"))
 		s_titles = [
 			("👑 LÍDER (%s)" if is_es else "👑 LEADER (%s)") % tag,
@@ -10226,6 +10309,7 @@ func update_team_select_ui() -> void:
 		for i in range(3):
 			var sv: Dictionary = team_slot_views[i]
 			var spanel: PanelContainer = sv["panel"]
+			spanel.visible = true
 			var rpill: PanelContainer = sv["role_pill"]
 			var rlbl: Label = sv["role_lbl"]
 			var sbtn: Button = sv["sprite_btn"]
@@ -10317,7 +10401,7 @@ func update_team_select_ui() -> void:
 		selected_player_held_items.append("")
 	for i in range(slot_item_btns.size()):
 		var s_btn = slot_item_btns[i]
-		if is_player and active_team.size() > i and team_select_mode != "ONLINE_TOURNEY":
+		if is_player and active_team.size() > i and team_select_mode != "ONLINE_TOURNEY" and team_select_mode != "ONLINE_COOP":
 			s_btn.visible = true
 			var cur_held = selected_player_held_items[i] if i < selected_player_held_items.size() else ""
 			if cur_held != "":
@@ -10387,7 +10471,15 @@ func update_team_select_ui() -> void:
 			
 			name_lbl.add_theme_color_override("font_color", Color("#e2e8f0"))
 			
-	if team_select_mode == "ONLINE_TOURNEY":
+	if team_select_mode == "ONLINE_COOP":
+		var val_c = GameData.validate_coop_team(selected_player_ids)
+		var is_ok_c = bool(val_c["ok"])
+		btn_start_battle.disabled = not is_ok_c
+		if is_ok_c:
+			btn_start_battle.text = GameData.tr_text("🤝 CONFIRM CO-OP TEAM (3/3)!", "🤝 ¡CONFIRMAR EQUIPO CO-OP (3/3)!")
+		else:
+			btn_start_battle.text = "❌ " + str(val_c.get("reason", ""))
+	elif team_select_mode == "ONLINE_TOURNEY":
 		var val_t = GameData.validate_online_tourney_team(selected_player_ids)
 		var is_ok = bool(val_t["valid"])
 		btn_start_battle.disabled = not is_ok
@@ -10448,7 +10540,17 @@ func update_team_select_ui() -> void:
 			btn_start_battle.text = "Choose at least 1 for %s" % ("Player 2" if GameData.is_pvp_mode else "Rival AI")
 
 func _on_start_battle_pressed() -> void:
-	if team_select_mode == "ONLINE_TOURNEY":
+	if team_select_mode == "ONLINE_COOP":
+		var val_c = GameData.validate_coop_team(selected_player_ids)
+		if not bool(val_c["ok"]):
+			return
+		GameData.init_coop_my_team(selected_player_ids)
+		team_select_modal.visible = false
+		if OnlineManager.is_in_coop:
+			OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, false)
+		_open_online_coop_modal()
+		return
+	elif team_select_mode == "ONLINE_TOURNEY":
 		var val_t = GameData.validate_online_tourney_team(selected_player_ids)
 		if not bool(val_t["valid"]):
 			return
@@ -11702,30 +11804,45 @@ func _open_guide_modal(mode: String = "STADIUM", return_modal: Control = null) -
 			rules_body.text = "• Selección Legendaria: Solo se permite llevar Pokémon Legendarios (o sus pre-evoluciones básicas como Dratini/Dragonair).\n• Campamento Activo: Tienda e inventario disponibles para curar a tu equipo entre combates.\n• Sin Objetos en el Boss: En el Trial 7 (Crystal Onix), está prohibido usar Items y Pociones en combate.\n• Límite Diario: Solo se permite un intento por día para desafiar al Boss y farmear diamantes.\n• Registro de Daño: Tu daño máximo infligido a Crystal Onix se conserva como récord."
 	else:
 		if title_lbl:
-			title_lbl.text = "🏟️ POKÉMON STADIUM: ENCOUNTERS"
+			title_lbl.text = "🏟️ POKÉMON STADIUM: ENCOUNTERS (10 ROUNDS)"
 			title_lbl.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 		if desc_lbl:
-			desc_lbl.text = "Roadmap of all 9 rounds across 3 phases, rival team compositions, allowed tiers, and rewards:"
+			desc_lbl.text = GameData.tr_text(
+				"Roadmap of all 10 rounds across 4 phases — no 3v1 battles, Lv.5 Foil Aces in the Finale, and a League Champion (Lv.10 Foil Ace) in Round 10:",
+				"Hoja de ruta de los 10 combates en 4 fases — sin 3v1, Insignias Foil Lv.5 en la Gran Final y Campeón de la Liga (Insignia Foil Lv.10) en la Ronda 10:"
+			)
 		if p1_header:
-			p1_header.text = "🥊 PHASE 1: CLASSIFICATION (Rounds 1 - 3)"
+			p1_header.text = GameData.tr_text("🥊 PHASE 1: CLASSIFICATION (Rounds 1 - 3)", "🥊 FASE 1: CLASIFICACIÓN (Rondas 1 - 3)")
 			p1_header.add_theme_color_override("font_color", Color(0.4, 0.95, 0.65))
 		if p1_info:
-			p1_info.text = "• Round 1 (Warmup): 1 Basic PKMN (Tier D / C). Fast opening duel.\n  Reward: 💰 10 G  |  💎 1 Diamond\n\n• Round 2 (Duo Clash): 2 Basic PKMN (Tier D / C). Fast-paced 2v2.\n  Reward: 💰 15 G  |  💎 2 Diamonds\n\n• Round 3 (Phase Finale): 3 PKMN (2 Basic + 1 Stage 1 Tier D / C).\n  Reward: 💰 25 G  |  💎 5 Diamonds (+5 💎 Phase 1 Bonus!)"
+			p1_info.text = GameData.tr_text(
+				"• Round 1 (Warmup Duo): 2 Basic PKMN (Tier D).\n  Reward: 💰 12 G  |  💎 1 Diamond\n\n• Round 2 (Duo Clash): 2 Basic PKMN (Tier D / C).\n  Reward: 💰 16 G  |  💎 2 Diamonds\n\n• Round 3 (Phase Finale): 3 PKMN (2 Basic + 1 Stage 1 Tier D / C).\n  Reward: 💰 25 G  |  💎 5 Diamonds (+5 💎 Phase 1 Bonus!)",
+				"• Ronda 1 (Dúo Inicial): 2 PKMN Básicos (Tier D).\n  Recompensa: 💰 12 G  |  💎 1 Diamante\n\n• Ronda 2 (Duelo Dúo): 2 PKMN Básicos (Tier D / C).\n  Recompensa: 💰 16 G  |  💎 2 Diamantes\n\n• Ronda 3 (Cierre Fase 1): 3 PKMN (2 Básicos + 1 Fase 1 Tier D / C).\n  Recompensa: 💰 25 G  |  💎 5 Diamantes (+5 💎 Bono Fase 1)"
+			)
 		if p2_header:
-			p2_header.text = "⚡ PHASE 2: ELIMINATION (Rounds 4 - 6)"
+			p2_header.text = GameData.tr_text("⚡ PHASE 2: ELIMINATION (Rounds 4 - 6)", "⚡ FASE 2: ELIMINATORIA (Rondas 4 - 6)")
 			p2_header.add_theme_color_override("font_color", Color(0.4, 0.85, 1))
 		if p2_info:
-			p2_info.text = "• Round 4 (Speed Duel): 1 Stage 1 PKMN (Tier B / A). Evolved clash.\n  Reward: 💰 20 G  |  💎 2 Diamonds\n\n• Round 5 (Tag Team): 2 PKMN (1 Stage 1 + 1 Basic Tier B / A).\n  Reward: 💰 25 G  |  💎 3 Diamonds\n\n• Round 6 (Phase Finale): 3 PKMN (2 Stage 1 + 1 Tier B / A ally).\n  Reward: 💰 40 G  |  💎 10 Diamonds (+10 💎 Phase 2 Bonus!)"
+			p2_info.text = GameData.tr_text(
+				"• Round 4 (Evolved Duo): 2 Stage 1 PKMN (Tier C / B).\n  Reward: 💰 22 G  |  💎 2 Diamonds\n\n• Round 5 (Full Squad 3v3): 3 PKMN (Mixed Stage 1 / Basic Tier C / B / A).\n  Reward: 💰 30 G  |  💎 3 Diamonds\n\n• Round 6 (Phase Finale): 3 PKMN (2 Stage 1 Tier B/A + 1 Strong Tier A).\n  Reward: 💰 40 G  |  💎 8 Diamonds (+8 💎 Phase 2 Bonus!)",
+				"• Ronda 4 (Dúo Evolucionado): 2 PKMN Fase 1 (Tier C / B).\n  Recompensa: 💰 22 G  |  💎 2 Diamantes\n\n• Ronda 5 (Escuadrón 3v3): 3 PKMN (Mezcla Fase 1 / Básico Tier C / B / A).\n  Recompensa: 💰 30 G  |  💎 3 Diamantes\n\n• Ronda 6 (Cierre Fase 2): 3 PKMN (2 Fase 1 Tier B/A + 1 Tier A).\n  Recompensa: 💰 40 G  |  💎 8 Diamantes (+8 💎 Bono Fase 2)"
+			)
 		if p3_header:
-			p3_header.text = "🏆 PHASE 3: GRAND FINALE (Rounds 7 - 9)"
+			p3_header.text = GameData.tr_text("🏆 PHASE 3 & 4: GRAND FINALE & CHAMPION (Rounds 7 - 10)", "🏆 FASES 3 Y 4: GRAN FINAL Y CAMPEÓN (Rondas 7 - 10)")
 			p3_header.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 		if p3_info:
-			p3_info.text = "• Round 7 (Quarterfinals): 1 Stage 2 / Tier S Colossus (Tier A / S).\n  Reward: 💰 30 G  |  💎 4 Diamonds\n\n• Round 8 (Semifinals): 2 PKMN (1 Stage 2 Tier A / S + 1 Elite Tier A / S).\n  Reward: 💰 40 G  |  💎 5 Diamonds\n\n• Round 9 (Championship): 3 PKMN (3 Elite Tier A / Tier S PKMN, Leader Stage 2 / Tier S).\n  Reward: 💰 75 G  |  💎 25 Diamonds (+25 💎 Trophy Bonus!)"
+			p3_info.text = GameData.tr_text(
+				"• Round 7 (Quarterfinals): 3 PKMN — 1 Tier B + 1 Tier A + 1 Lv.5 Gym-Foil Ace (Tier A/S).\n  Reward: 💰 35 G  |  💎 4 Diamonds\n\n• Round 8 (Semifinals): 3 PKMN — 1 Tier B/A + 1 Tier A/S + 1 Lv.5 Gym-Foil Ace (Tier S).\n  Reward: 💰 45 G  |  💎 5 Diamonds\n\n• Round 9 (Grand Finalist): 3 PKMN — 1 Tier B/A + 1 Tier S + 1 Lv.5 Gym-Foil Ace (Tier S).\n  Reward: 💰 60 G  |  💎 10 Diamonds (+10 💎 Phase 3 Bonus!)\n\n• Round 10 (👑 CHAMPION MATCH): Random League Champion (Blue, Lance, Steven, Cynthia, or Red) — 2 Escorts + 1 Signature Foil Ace at MAX Level 10 (Random Nature)!\n  Reward: 💰 100 G  |  💎 25 Diamonds (+25 💎 Trophy Bonus!)",
+				"• Ronda 7 (Cuartos): 3 PKMN — 1 Tier B + 1 Tier A + 1 Insignia Foil Lv.5 (Tier A/S).\n  Recompensa: 💰 35 G  |  💎 4 Diamantes\n\n• Ronda 8 (Semifinal): 3 PKMN — 1 Tier B/A + 1 Tier A/S + 1 Insignia Foil Lv.5 (Tier S).\n  Recompensa: 💰 45 G  |  💎 5 Diamantes\n\n• Ronda 9 (Finalista): 3 PKMN — 1 Tier B/A + 1 Tier S + 1 Insignia Foil Lv.5 (Tier S).\n  Recompensa: 💰 60 G  |  💎 10 Diamantes (+10 💎 Bono Fase 3)\n\n• Ronda 10 (👑 COMBATE DE CAMPEÓN): Campeón al azar (Azul, Lance, Máximo, Cintia o Rojo) — 2 Escoltas + 1 Insignia Foil al Nivel 10 MÁXIMO (Naturaleza aleatoria).\n  Recompensa: 💰 100 G  |  💎 25 Diamantes (+25 💎 Trofeo Campeón)"
+			)
 		if rules_header:
-			rules_header.text = "⚖️ STADIUM RULES & GENERATION CRITERIA"
+			rules_header.text = GameData.tr_text("⚖️ STADIUM RULES & GENERATION CRITERIA", "⚖️ REGLAS DEL STADIUM")
 			rules_header.add_theme_color_override("font_color", Color(0.95, 0.75, 0.4))
 		if rules_body:
-			rules_body.text = "• Strictly Banned for Rivals: All Legendaries (Mewtwo, Birds, Beasts, Weather Trio, etc.) are strictly prohibited.\n• Tier S Permitted in Phase 3: Non-legendary Tier S powerhouses (Venusaur, Charizard, Gengar, Alakazam, Machamp, etc.) can now appear exclusively in Phase 3!\n• Team Size Progression: Each phase progressively challenges you with 1, 2, and 3 rival Pokémon.\n• Party Persistence: HP & Status carry over across matches. Buy Potions & Revives at the Camp Shop.\n• In-Camp Evolutions: Evolve your Pokémon between matches whenever their EXP threshold is reached!\n• Daily Rewards: Stage clear Gold & Diamond bonuses are granted once per day. Subsequent runs on the same day earn Gold & Diamonds exclusively by defeating rival Pokémon."
+			rules_body.text = GameData.tr_text(
+				"• No 3v1 Battles: Rounds 1, 2 & 4 are 2v3 warmups; Rounds 3 and 5–10 are full 3v3 battles.\n• Aces & Upgrades: Rounds 7–9 feature a Lv.5 Gym-Foil Ace; Round 10 pits you against a League Champion whose signature Ace is MAX Lv.10 Foil with a random Nature (only the Ace is Foil).\n• Legendaries Banned in Rounds 1–9: Only non-legendary Pokémon appear before the Champion Match.\n• Party Persistence & Evolutions: HP & Status carry over; heal/shop and evolve at Camp between matches.\n• Daily Rewards: Stage clear bonuses are granted once per day; extra runs still grant KO Gold & Diamonds.",
+				"• Cero combates 3v1: Rondas 1, 2 y 4 son dúos; Rondas 3 y 5–10 son combates completos 3v3.\n• Insignias con Upgrade: Rondas 7–9 incluyen un Insignia Foil (estilo Líder) en Nivel 5; la Ronda 10 enfrenta a un Campeón de la Liga con su Insignia Foil en Nivel 10 MÁXIMO y naturaleza aleatoria (solo el Insignia es Foil).\n• Sin Legendarios en Rondas 1–9: Solo aparecen Pokémon estándar antes del Campeón.\n• Persistencia y Evoluciones: El HP y estado se mantienen; cura, compra y evoluciona en el Campamento.\n• Recompensas Diarias: Los bonos de fase se reclaman 1 vez al día; runs adicionales siguen dando botín por KO."
+			)
 			
 	stadium_guide_modal.visible = true
 
@@ -13493,14 +13610,52 @@ func _create_showcase_card_node(d: Dictionary) -> Control:
 func _on_open_pack_pressed() -> void:
 	_on_open_selected_pack_pressed()
 
+func _get_pack_card_rarity_rank(card: Dictionary) -> int:
+	var r_str = str(card.get("rarity", "Common"))
+	var r_info = GameData.get_rarity_display_info(r_str)
+	var r_name = str(r_info.get("name", r_str)).strip_edges().to_lower()
+	if r_name in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]:
+		return 2
+	if r_name in ["epic", "epica", "épica", "epico", "sr", "super rare"]:
+		return 1
+	return 0
+
+func _order_pack_cards_for_reveal(cards: Array) -> Array:
+	var normal_cards: Array = []
+	var epic_cards: Array = []
+	var legendary_cards: Array = []
+	for c in cards:
+		var rank = _get_pack_card_rarity_rank(c) if c is Dictionary else 0
+		if rank == 2:
+			legendary_cards.append(c)
+		elif rank == 1:
+			epic_cards.append(c)
+		else:
+			normal_cards.append(c)
+	var ordered: Array = []
+	ordered.append_array(normal_cards)
+	ordered.append_array(epic_cards)
+	ordered.append_array(legendary_cards)
+	return ordered
+
 func _show_pack_reveal_ui(cards: Array) -> void:
 	_stop_showcase_timer()
-	current_showoff_cards = cards
-	_start_pack_showoff(cards)
+	var ordered_cards = _order_pack_cards_for_reveal(cards)
+	current_showoff_cards = ordered_cards
+	_start_pack_showoff(ordered_cards)
 
 func _start_pack_showoff(cards: Array) -> void:
 	if not pack_showoff_box:
 		_create_pack_showoff_container()
+		
+	_pack_has_epic = false
+	_pack_has_legendary = false
+	for c in cards:
+		var rk = _get_pack_card_rarity_rank(c) if c is Dictionary else 0
+		if rk == 2:
+			_pack_has_legendary = true
+		elif rk == 1:
+			_pack_has_epic = true
 		
 	if shop_modal:
 		shop_modal.visible = true
@@ -13508,6 +13663,12 @@ func _start_pack_showoff(cards: Array) -> void:
 		pack_reveal_box.visible = false
 	shop_box.visible = false
 	pack_showoff_box.visible = true
+	
+	# Highlight inicial de suspenso si el sobre trae Épica o Legendaria (reservadas al final)
+	if _pack_has_legendary:
+		GameData.play_combat_sfx("power_up")
+	elif _pack_has_epic:
+		GameData.play_combat_sfx("pick")
 	
 	_display_showoff_card(0)
 
@@ -13564,6 +13725,19 @@ func _create_pack_showoff_container() -> void:
 	_apply_retro_button_style(btn_showoff_skip, Color(0.20, 0.25, 0.35), Color(0.40, 0.50, 0.65), false)
 	btn_showoff_skip.pressed.connect(_on_showoff_skip_pressed)
 	top_bar.add_child(btn_showoff_skip)
+	
+	# Pill de alerta/highlight cuando el sobre contiene Épica o Legendaria (al final de la cola)
+	showoff_hype_pill = PanelContainer.new()
+	showoff_hype_pill.name = "ShowoffHypePill"
+	showoff_hype_pill.visible = false
+	showoff_hype_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	showoff_hype_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showoff_hype_lbl = Label.new()
+	showoff_hype_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	showoff_hype_lbl.add_theme_font_size_override("font_size", 12)
+	showoff_hype_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showoff_hype_pill.add_child(showoff_hype_lbl)
+	main_vbox.add_child(showoff_hype_pill)
 	
 	# Banner superior dinámico según rareza
 	showoff_banner_lbl = Label.new()
@@ -13627,6 +13801,15 @@ func _create_pack_showoff_container() -> void:
 	_apply_retro_button_style(btn_showoff_next, Color(0.12, 0.40, 0.22), Color(0.20, 0.70, 0.35), false)
 	btn_showoff_next.pressed.connect(_on_showoff_next_pressed)
 	main_vbox.add_child(btn_showoff_next)
+	
+	# Flash overlay para highlight dramático al revelar Épica o Legendaria
+	showoff_flash_rect = ColorRect.new()
+	showoff_flash_rect.name = "ShowoffFlashRect"
+	showoff_flash_rect.layout_mode = 1
+	showoff_flash_rect.anchors_preset = Control.PRESET_FULL_RECT
+	showoff_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showoff_flash_rect.color = Color(1.0, 0.85, 0.2, 0.0)
+	pack_showoff_box.add_child(showoff_flash_rect)
 
 func _display_showoff_card(index: int) -> void:
 	if index >= current_showoff_cards.size():
@@ -13688,7 +13871,59 @@ func _display_showoff_card(index: int) -> void:
 	sb.set_border_width_all(border_width)
 	sb.set_corner_radius_all(12)
 	sb.set_content_margin_all(8)
+	var card_rank = _get_pack_card_rarity_rank(card)
+	if card_rank == 2:
+		sb.shadow_color = Color(1.0, 0.82, 0.15, 0.72)
+		sb.shadow_size = 26
+	elif card_rank == 1:
+		sb.shadow_color = Color(0.88, 0.25, 0.98, 0.65)
+		sb.shadow_size = 20
 	showoff_card_container.add_theme_stylebox_override("panel", sb)
+	
+	# Actualizar Pill de highlight de Épica / Legendaria en el sobre
+	if showoff_hype_pill and showoff_hype_lbl:
+		if showoff_hype_tween and showoff_hype_tween.is_valid():
+			showoff_hype_tween.kill()
+		if _pack_has_legendary or _pack_has_epic:
+			showoff_hype_pill.visible = true
+			var is_es_pack = GameData.is_spanish()
+			var pill_bg: Color
+			var pill_border: Color
+			var pill_txt: String
+			if card_rank == 2:
+				pill_bg = Color(0.32, 0.23, 0.03, 0.98)
+				pill_border = Color("#FFD700")
+				pill_txt = "👑✨ ¡CARTA LEGENDARIA REVELADA! ✨👑" if is_es_pack else "👑✨ LEGENDARY CARD REVEALED! ✨👑"
+			elif card_rank == 1:
+				pill_bg = Color(0.28, 0.07, 0.36, 0.98)
+				pill_border = Color("#E040FB")
+				pill_txt = "🌟⚡ ¡CARTA ÉPICA REVELADA! ⚡🌟" if is_es_pack else "🌟⚡ EPIC CARD REVEALED! ⚡🌟"
+			elif _pack_has_legendary:
+				pill_bg = Color(0.24, 0.17, 0.04, 0.95)
+				pill_border = Color("#FFD700")
+				pill_txt = "👑 ¡LEGENDARIA DETECTADA! Guardada para el final..." if is_es_pack else "👑 LEGENDARY DETECTED! Saved for last..."
+			else:
+				pill_bg = Color(0.20, 0.06, 0.28, 0.95)
+				pill_border = Color("#E040FB")
+				pill_txt = "🌟 ¡ÉPICA DETECTADA! Guardada para el final..." if is_es_pack else "🌟 EPIC DETECTED! Saved for last..."
+			var p_sb = StyleBoxFlat.new()
+			p_sb.bg_color = pill_bg
+			p_sb.border_color = pill_border
+			p_sb.set_border_width_all(2)
+			p_sb.set_corner_radius_all(12)
+			p_sb.content_margin_left = 12
+			p_sb.content_margin_right = 12
+			p_sb.content_margin_top = 4
+			p_sb.content_margin_bottom = 4
+			showoff_hype_pill.add_theme_stylebox_override("panel", p_sb)
+			showoff_hype_lbl.text = pill_txt
+			showoff_hype_lbl.add_theme_color_override("font_color", pill_border.lerp(Color.WHITE, 0.35))
+			showoff_hype_pill.modulate = Color.WHITE
+			showoff_hype_tween = create_tween().set_loops()
+			showoff_hype_tween.tween_property(showoff_hype_pill, "modulate", Color(1.22, 1.22, 1.22, 1.0), 0.45)
+			showoff_hype_tween.tween_property(showoff_hype_pill, "modulate", Color(0.88, 0.88, 0.88, 1.0), 0.45)
+		else:
+			showoff_hype_pill.visible = false
 	
 	if is_new:
 		showoff_status_badge.text = "⭐ NEW POKÉMON! (x%d)" % stock
@@ -13728,19 +13963,28 @@ func _display_showoff_card(index: int) -> void:
 		
 	GameData.apply_foil_overlay(showoff_card_container, r_str)
 	
-	# Animación dinámica (impacto mayor en épicas y legendarias)
+	# Animación dinámica (impacto y destello highlight mayor en épicas y legendarias)
 	if showoff_active_tween and showoff_active_tween.is_valid():
 		showoff_active_tween.kill()
 	showoff_active_tween = create_tween()
-	showoff_card_container.scale = Vector2(0.3, 0.3)
+	showoff_card_container.scale = Vector2(0.18, 0.18) if card_rank >= 1 else Vector2(0.3, 0.3)
 	showoff_card_container.modulate.a = 0.0
 	showoff_active_tween.set_parallel(true)
-	showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(1.0, 1.0), 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	showoff_active_tween.tween_property(showoff_card_container, "modulate:a", 1.0, 0.2)
+	showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(1.0, 1.0), 0.38 if card_rank >= 1 else 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	showoff_active_tween.tween_property(showoff_card_container, "modulate:a", 1.0, 0.22)
 	
-	if r_name in ["epic", "epica", "epico", "sr", "super rare", "legendary", "legendaria", "legendario", "ur", "ultra rare"]:
-		showoff_active_tween.chain().tween_property(showoff_card_container, "scale", Vector2(1.08, 1.08), 0.15)
-		showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(1.0, 1.0), 0.15)
+	if card_rank >= 1:
+		var flash_col = Color(1.0, 0.86, 0.20, 0.58) if card_rank == 2 else Color(0.88, 0.28, 1.0, 0.48)
+		if showoff_flash_rect:
+			showoff_flash_rect.color = flash_col
+			showoff_active_tween.tween_property(showoff_flash_rect, "color:a", 0.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		GameData.play_combat_sfx("level_up" if card_rank == 2 else "power_up")
+		showoff_active_tween.chain().tween_property(showoff_card_container, "scale", Vector2(1.12, 1.12), 0.14).set_trans(Tween.TRANS_SINE)
+		showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(0.98, 0.98), 0.10)
+		showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(1.04, 1.04), 0.10)
+		showoff_active_tween.tween_property(showoff_card_container, "scale", Vector2(1.0, 1.0), 0.12)
+	elif showoff_flash_rect:
+		showoff_flash_rect.color.a = 0.0
 		
 	if is_inside_tree():
 		GameLocalizationScript.translate_node_tree(pack_showoff_box, GameData.get_current_language())
@@ -13770,6 +14014,10 @@ func _finish_pack_showoff() -> void:
 	showoff_timer_token += 1
 	if showoff_active_tween and showoff_active_tween.is_valid():
 		showoff_active_tween.kill()
+	if showoff_hype_tween and showoff_hype_tween.is_valid():
+		showoff_hype_tween.kill()
+	if showoff_flash_rect:
+		showoff_flash_rect.color.a = 0.0
 	if pack_showoff_box:
 		pack_showoff_box.visible = false
 	_show_pack_summary_ui(current_showoff_cards)
@@ -15846,6 +16094,9 @@ func _show_login_screen() -> void:
 		return
 	login_modal.visible = true
 	var is_es: bool = (GameData.settings_language == "es")
+	var cp_lnk = login_modal.find_child("PkmnCopyrightLink", true, false) as LinkButton
+	if cp_lnk:
+		cp_lnk.text = "© The Pokémon Company — Aviso Legal y Copyright" if is_es else "© The Pokémon Company — Legal & Copyright"
 	var has_saved = GameData.has_saved_profile()
 	if has_saved:
 		if is_instance_valid(profile_detected_lbl):
@@ -19627,11 +19878,13 @@ func _setup_online_mode_hub_modal() -> void:
 	var card = PanelContainer.new()
 	card.name = "OnlineHubCard"
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	GameData.apply_gba_frame(card, "", 14, 14, 0.97)
 	v_center.add_child(card)
 
 	var vbox = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 10)
 	card.add_child(vbox)
 
@@ -19661,11 +19914,19 @@ func _setup_online_mode_hub_modal() -> void:
 	btn_x.pressed.connect(func(): online_mode_hub_modal.visible = false)
 	hdr.add_child(btn_x)
 
+	var cards_scroll = ScrollContainer.new()
+	cards_scroll.name = "ModeCardsScroll"
+	cards_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards_scroll.custom_minimum_size = Vector2(0, 420)
+	cards_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(cards_scroll)
+
 	var cards_col = VBoxContainer.new()
 	cards_col.name = "ModeCardsRow"
 	cards_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards_col.add_theme_constant_override("separation", 10)
-	vbox.add_child(cards_col)
+	cards_scroll.add_child(cards_col)
 
 	# Card 1: FREE BATTLE
 	var free_card = _build_online_hub_mode_card(
@@ -19675,6 +19936,7 @@ func _setup_online_mode_hub_modal() -> void:
 		func():
 			online_mode_hub_modal.visible = false
 			GameData.is_online_tourney_mode = false
+			GameData.is_online_coop_mode = false
 			_open_online_lobby()
 	)
 	cards_col.add_child(free_card)
@@ -19686,12 +19948,30 @@ func _setup_online_mode_hub_modal() -> void:
 		"OnlineTourneyCard",
 		func():
 			online_mode_hub_modal.visible = false
+			GameData.is_online_coop_mode = false
 			if OnlineManager.is_in_tourney and not OnlineManager.tourney_code.is_empty():
 				_open_online_tourney_modal()
 			else:
 				_open_team_select_for_online_tourney()
 	)
 	cards_col.add_child(tourney_card)
+
+	# Card 3: CO-OP 2v2 CAMPAIGNS
+	var coop_card = _build_online_hub_mode_card(
+		"res://assets/ui/campaign/preview_adventure.jpg",
+		Color("#4ADE80"),
+		"CoopCampaignCard",
+		func():
+			online_mode_hub_modal.visible = false
+			GameData.is_online_tourney_mode = false
+			if OnlineManager.is_in_coop and not OnlineManager.coop_code.is_empty():
+				_open_online_coop_modal()
+			elif GameData.coop_my_team_state.size() == 3:
+				_open_online_coop_modal()
+			else:
+				_open_team_select_for_online_coop()
+	)
+	cards_col.add_child(coop_card)
 
 	# Bottom Row: Friends + Back
 	var bot_row = HBoxContainer.new()
@@ -19739,7 +20019,7 @@ func _build_online_hub_mode_card(img_path: String, accent: Color, node_name: Str
 	pc.add_child(vb)
 
 	var banner = PanelContainer.new()
-	banner.custom_minimum_size = Vector2(0, 118)
+	banner.custom_minimum_size = Vector2(0, 86)
 	var b_sb = StyleBoxFlat.new()
 	b_sb.bg_color = Color(0.04, 0.06, 0.10, 1.0)
 	b_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
@@ -19814,6 +20094,19 @@ func _open_online_mode_hub() -> void:
 			if in_active else GameData.tr_text("🏆 ENTER ONLINE TOURNEY", "🏆 ENTRAR A ONLINE TOURNEY")
 		)
 
+	var coop_card = online_mode_hub_modal.find_child("CoopCampaignCard", true, false)
+	if coop_card:
+		(coop_card.find_child("CardTitle", true, false) as Label).text = GameData.tr_text("🤝 CO-OP 2v2 CAMPAIGNS", "🤝 CAMPAÑAS CO-OP 2v2")
+		(coop_card.find_child("CardSub", true, false) as Label).text = GameData.tr_text(
+			"Team up with a friend vs AI! Team Rocket Raid (6 battles + Lv.10 Legendary Boss) or Duo League (9 Stadium battles with Gym Aces). Max 3 bag items.",
+			"¡Haz equipo con un amigo vs IA! Asalto Team Rocket (6 combates + Jefe Legendario Nv.10) o Liga de Dúos (9 combates Stadium con Ases de Gym). Mochila máx. 3."
+		)
+		var in_coop = (OnlineManager.is_in_coop and not OnlineManager.coop_code.is_empty())
+		(coop_card.find_child("CardBtn", true, false) as Button).text = (
+			GameData.tr_text("🤝 RESUME CO-OP (%s)", "🤝 VOLVER AL CO-OP (%s)") % OnlineManager.coop_code
+			if in_coop else GameData.tr_text("🤝 ENTER CO-OP 2v2", "🤝 ENTRAR A CO-OP 2v2")
+		)
+
 	var btn_fr = online_mode_hub_modal.find_child("BtnHubFriends", true, false) as Button
 	if btn_fr:
 		btn_fr.text = GameData.tr_text("👥 Friends & Invites", "👥 Amigos e Invitaciones")
@@ -19822,6 +20115,43 @@ func _open_online_mode_hub() -> void:
 		btn_bk.text = GameData.tr_text("⬅ Back", "⬅ Volver")
 
 	online_mode_hub_modal.visible = true
+
+func _open_team_select_for_online_coop() -> void:
+	team_select_mode = "ONLINE_COOP"
+	current_team_tab = "PLAYER"
+	selected_player_ids.clear()
+	if not GameData.coop_my_team_state.is_empty():
+		var cur_ids: Array[int] = []
+		for p in GameData.coop_my_team_state:
+			cur_ids.append(int(p.get("id", 0)))
+		if bool(GameData.validate_coop_team(cur_ids)["ok"]):
+			selected_player_ids.assign(cur_ids)
+	btn_tab_player.button_pressed = true
+	btn_tab_enemy.button_pressed = false
+	btn_tab_enemy.visible = false
+	btn_random_enemy.visible = false
+	if qb_mode_row:
+		qb_mode_row.visible = false
+	update_team_sort_buttons_ui()
+	build_team_select_cards_grid()
+	update_team_select_ui()
+	team_select_modal.visible = true
+
+func _open_online_coop_modal() -> void:
+	if online_coop_modal == null or not is_instance_valid(online_coop_modal):
+		online_coop_modal = CoopCampUIScript.new()
+		add_child(online_coop_modal)
+		online_coop_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		online_coop_modal.request_team_edit.connect(func():
+			online_coop_modal.visible = false
+			_open_team_select_for_online_coop()
+		)
+		online_coop_modal.request_close.connect(func():
+			_open_online_mode_hub()
+		)
+	online_coop_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	online_coop_modal.visible = true
+	online_coop_modal.refresh_ui()
 
 func _open_team_select_for_online_tourney() -> void:
 	team_select_mode = "ONLINE_TOURNEY"
@@ -21254,6 +21584,7 @@ func _can_show_notif_toast_now() -> bool:
 		settings_modal,
 		online_lobby_modal,
 		online_tourney_modal,
+		online_coop_modal,
 		online_mode_hub_modal,
 		collection_modal,
 		shop_modal,

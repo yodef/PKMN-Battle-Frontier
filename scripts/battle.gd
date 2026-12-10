@@ -1,6 +1,7 @@
 extends Control
 
 const Localization = preload("res://scripts/localization.gd")
+const _CoopData = preload("res://scripts/coop_campaign_data.gd")
 
 # --- CONFIGURACIÓN DE REGLAS ---
 const WEAKNESS_MULTIPLIER: float = 2.0     # Multiplicador de daño al atacar a la debilidad del rival (x2)
@@ -111,6 +112,7 @@ const SPEED_LABELS: Array[String] = ["⏩ 1x", "⏩ 1.5x", "⏩ 2x", "⏩ 3x"]
 @onready var enemy_bench_cards: HBoxContainer = $MainContainer/EnemySection/HBox/Info/EnemyBenchRow/EnemyBenchCards
 @onready var enemy_bench_1: PanelContainer = $MainContainer/EnemySection/HBox/Info/EnemyBenchRow/EnemyBenchCards/EnemyBench1
 @onready var enemy_bench_2: PanelContainer = $MainContainer/EnemySection/HBox/Info/EnemyBenchRow/EnemyBenchCards/EnemyBench2
+var enemy_bench_3: PanelContainer = null
 
 @onready var enemy_hp_bar: ProgressBar = $MainContainer/EnemySection/HBox/Info/HPBox/HPBarRow/EnemyHPBar
 @onready var enemy_hp_lbl: Label = $MainContainer/EnemySection/HBox/Info/HPBox/HPBarRow/EnemyHPLbl
@@ -138,6 +140,14 @@ const SPEED_LABELS: Array[String] = ["⏩ 1x", "⏩ 1.5x", "⏩ 2x", "⏩ 3x"]
 @onready var player_bench_lbl: Label = $MainContainer/PlayerSection/HBox/Info/BenchRow/PlayerBenchLbl
 @onready var btn_switch_1: Button = $MainContainer/PlayerSection/HBox/Info/BenchRow/SwitchButtons/BtnSwitch1
 @onready var btn_switch_2: Button = $MainContainer/PlayerSection/HBox/Info/BenchRow/SwitchButtons/BtnSwitch2
+var btn_switch_3: Button = null
+
+# --- ESTADO MULTIJUGADOR CO-OP 2v2 ---
+var pending_coop_actions: Array[Dictionary] = []
+var is_waiting_for_coop_action: bool = false
+var is_processing_coop_action: bool = false
+var _coop_action_counter: int = 0
+var _coop_partner_disconnected: bool = false
 
 @onready var player_hp_bar: ProgressBar = $MainContainer/PlayerSection/HBox/Info/HPBox/HPBarRow/PlayerHPBar
 @onready var player_hp_lbl: Label = $MainContainer/PlayerSection/HBox/Info/HPBox/HPBarRow/PlayerHPLbl
@@ -251,7 +261,58 @@ var completed_evolutions_this_battle: Array[Dictionary] = []
 
 var enemy_trainer_name: String = ""
 
+func _is_coop_battle() -> bool:
+	return GameData.is_online_coop_mode and GameData.campaign_submode == "COOP"
+
+func _is_my_coop_turn() -> bool:
+	if not _is_coop_battle():
+		return true
+	var ap = get_active_player()
+	if not ap:
+		return OnlineManager.coop_my_role == "HOST"
+	return str(ap.get_meta("owner_role", "HOST")) == OnlineManager.coop_my_role
+
+func _get_active_coop_owner_name() -> String:
+	var ap = get_active_player()
+	if ap and ap.has_meta("owner_name"):
+		return str(ap.get_meta("owner_name"))
+	return get_player_trainer_name()
+
+func _sync_coop_my_team_from_battle() -> void:
+	if not _is_coop_battle():
+		return
+	var my_role = OnlineManager.coop_my_role
+	var updated: Array = []
+	for pkmn in player_team:
+		if not pkmn:
+			continue
+		if str(pkmn.get_meta("owner_role", "HOST")) != my_role:
+			continue
+		var slot_idx = int(pkmn.get_meta("owner_slot", updated.size()))
+		var base_entry: Dictionary = {}
+		if slot_idx >= 0 and slot_idx < GameData.coop_my_team_state.size():
+			base_entry = GameData.coop_my_team_state[slot_idx].duplicate(true)
+		base_entry["id"] = pkmn.id
+		base_entry["name"] = pkmn.name
+		base_entry["stage"] = pkmn.stage
+		base_entry["type"] = pkmn.type
+		base_entry["speed"] = pkmn.speed
+		base_entry["texture_path"] = pkmn.texture_path
+		base_entry["max_hp"] = pkmn.max_hp
+		base_entry["current_hp"] = max(0, pkmn.current_hp)
+		base_entry["current_exp"] = pkmn.current_exp
+		base_entry["max_exp"] = pkmn.get_required_exp()
+		base_entry["burn_turns"] = pkmn.burn_turns
+		base_entry["is_poisoned"] = pkmn.is_poisoned
+		base_entry["is_flinched"] = pkmn.is_flinched
+		base_entry["held_item"] = pkmn.held_item
+		updated.append(GameData.normalize_campaign_pokemon_state(base_entry))
+	if not updated.is_empty():
+		GameData.coop_my_team_state = updated
+
 func get_player_trainer_name() -> String:
+	if _is_coop_battle():
+		return _get_active_coop_owner_name()
 	var pname = GameData.profile_name.strip_edges()
 	if pname.is_empty() or pname.to_lower() == "trainer":
 		return "Entrenador" if GameData.is_spanish() else "Trainer"
@@ -259,6 +320,9 @@ func get_player_trainer_name() -> String:
 
 func get_enemy_trainer_name() -> String:
 	var is_sp = GameData.is_spanish()
+	if _is_coop_battle():
+		var m_info = _CoopData.get_match_info(GameData.coop_adventure_id, GameData.coop_match_number, is_sp, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
+		return str(m_info.get("title", "Rival Co-op"))
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		return "Prof. Oak"
 	if GameData.is_online_pvp:
@@ -328,7 +392,10 @@ func get_enemy_trainer_name() -> String:
 				6: return "As del Duelo Roy" if is_sp else "Ace Trainer Roy"
 				7: return "Veterano Marcus" if is_sp else "Veteran Marcus"
 				8: return "Líder Retador Gary" if is_sp else "Rival Gary"
-				9: return "Campeón del Torneo Lance" if is_sp else "Tournament Champion Lance"
+				9: return "Finalista Élite Bruno" if is_sp else "Elite Finalist Bruno"
+				10:
+					var champ = GameData.get_active_stadium_champion()
+					return str(champ.get("name_es" if is_sp else "name_en", "Campeón de la Liga" if is_sp else "League Champion"))
 				_: return "Entrenador del Torneo" if is_sp else "Tournament Trainer"
 	if not enemy_trainer_name.is_empty():
 		return enemy_trainer_name
@@ -387,6 +454,17 @@ func _ready() -> void:
 	btn_recover.pressed.connect(_on_recover_pressed)
 	btn_switch_1.pressed.connect(func(): _on_switch_pressed(0))
 	btn_switch_2.pressed.connect(func(): _on_switch_pressed(1))
+	if btn_switch_2 and btn_switch_2.get_parent():
+		btn_switch_3 = btn_switch_2.duplicate() as Button
+		btn_switch_3.name = "BtnSwitch3"
+		btn_switch_3.visible = false
+		btn_switch_2.get_parent().add_child(btn_switch_3)
+		btn_switch_3.pressed.connect(func(): _on_switch_pressed(2))
+	if enemy_bench_2 and enemy_bench_2.get_parent():
+		enemy_bench_3 = enemy_bench_2.duplicate() as PanelContainer
+		enemy_bench_3.name = "EnemyBench3"
+		enemy_bench_3.visible = false
+		enemy_bench_2.get_parent().add_child(enemy_bench_3)
 	btn_restart.pressed.connect(start_new_game)
 	btn_cancel_energy.pressed.connect(func(): energy_modal.visible = false)
 	energy_modal.visible = false
@@ -533,10 +611,10 @@ func _ready() -> void:
 		
 	if btn_speed:
 		btn_speed.pressed.connect(_on_speed_toggle_pressed)
-		if GameData.is_online_pvp:
+		if GameData.is_online_pvp or _is_coop_battle():
 			btn_speed.disabled = true
 			btn_speed.text = "🔒 1x"
-			btn_speed.tooltip_text = "Speed locked to 1x in online PvP"
+			btn_speed.tooltip_text = "Speed locked to 1x in online mode"
 			Engine.time_scale = 1.0
 		else:
 			var s_idx = clampi(GameData.battle_speed_index, 0, SPEED_LEVELS.size() - 1)
@@ -549,6 +627,16 @@ func _ready() -> void:
 			OnlineManager.opponent_action_received.connect(_on_online_opponent_action)
 		if not OnlineManager.opponent_left_or_surrendered.is_connected(_on_online_opponent_surrender):
 			OnlineManager.opponent_left_or_surrendered.connect(_on_online_opponent_surrender)
+	if _is_coop_battle():
+		pending_coop_actions.clear()
+		is_waiting_for_coop_action = false
+		is_processing_coop_action = false
+		_coop_action_counter = 0
+		_coop_partner_disconnected = false
+		if not OnlineManager.coop_action_received.is_connected(_on_coop_action_received):
+			OnlineManager.coop_action_received.connect(_on_coop_action_received)
+		if not OnlineManager.coop_partner_left.is_connected(_on_coop_partner_left):
+			OnlineManager.coop_partner_left.connect(_on_coop_partner_left)
 	_vfx_rng.randomize()
 	
 	if enemy_card_img:
@@ -833,9 +921,15 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	name_row.add_child(name_lbl)
 	
 	var stage_lbl = Label.new()
-	stage_lbl.text = "• %s" % pkmn.stage
+	var lvl_num = int(pkmn.level) if ("level" in pkmn) else 1
+	var nat_key = str(pkmn.nature) if ("nature" in pkmn) else "neutral"
+	var lvl_part = ""
+	if lvl_num > 1 or nat_key != "neutral":
+		var nat_disp = GameData.get_nature_display_name(nat_key)
+		lvl_part = " • Lv.%d (%s)" % [lvl_num, nat_disp]
+	stage_lbl.text = "• %s%s" % [pkmn.stage, lvl_part]
 	stage_lbl.add_theme_font_size_override("font_size", 11)
-	stage_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	stage_lbl.add_theme_color_override("font_color", Color("#ffd54f") if lvl_num > 1 else Color(0.7, 0.8, 0.9))
 	name_row.add_child(stage_lbl)
 	
 	# HP & Energy & Attack & Defense & Speed
@@ -1348,7 +1442,13 @@ func _on_return_to_menu() -> void:
 			GameData.online_return_to_rematch_lobby = false
 			OnlineManager.leave_or_delete_room()
 		GameData.is_online_pvp = false
-	if not is_battle_over and GameData.is_campaign_mode:
+	if _is_coop_battle():
+		if not is_battle_over:
+			GameData.online_coop_return_to_camp = false
+			OnlineManager.leave_coop_room()
+		GameData.is_online_coop_mode = false
+		GameData.is_campaign_mode = false
+	elif not is_battle_over and GameData.is_campaign_mode:
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
 			GameData.is_campaign_mode = false
 			GameData.campaign_submode = "ADVENTURE"
@@ -1396,6 +1496,10 @@ func _exit_tree() -> void:
 		OnlineManager.opponent_action_received.disconnect(_on_online_opponent_action)
 	if OnlineManager.opponent_left_or_surrendered.is_connected(_on_online_opponent_surrender):
 		OnlineManager.opponent_left_or_surrendered.disconnect(_on_online_opponent_surrender)
+	if OnlineManager.coop_action_received.is_connected(_on_coop_action_received):
+		OnlineManager.coop_action_received.disconnect(_on_coop_action_received)
+	if OnlineManager.coop_partner_left.is_connected(_on_coop_partner_left):
+		OnlineManager.coop_partner_left.disconnect(_on_coop_partner_left)
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
 		GameData.is_tutorial_mode = false
 	if GameData.is_online_pvp:
@@ -1618,7 +1722,91 @@ func start_new_game() -> void:
 		GameData.is_tutorial_mode = false
 		GameData.just_completed_tutorial = false
 		GameData.just_completed_tutorial_combat1 = false
-		if GameData.campaign_submode == "LAKE_OF_RAGE":
+		if GameData.campaign_submode == "COOP":
+			var st_c = OnlineManager.coop_state
+			var h_name = str(st_c.get("host_name", GameData.profile_name))
+			var g_name = str(st_c.get("guest_name", GameData.coop_partner_name if GameData.coop_partner_name != "" else "Partner"))
+			var h_team_raw: Array = st_c.get("host_team", [])
+			var g_team_raw: Array = st_c.get("guest_team", [])
+			if h_team_raw.is_empty() and OnlineManager.coop_my_role == "HOST":
+				h_team_raw = GameData.coop_my_team_state
+			if g_team_raw.is_empty() and OnlineManager.coop_my_role == "GUEST":
+				g_team_raw = GameData.coop_my_team_state
+			player_team = []
+			for hi in range(h_team_raw.size()):
+				var p_st = h_team_raw[hi]
+				var inst = GameData.create_pokemon_instance(int(p_st.get("id", 0)), false)
+				if inst:
+					inst.current_hp = clampi(int(p_st.get("current_hp", inst.max_hp)), 0, inst.max_hp)
+					var req_h = inst.get_required_exp()
+					inst.current_exp = min(req_h, int(p_st.get("current_exp", 0))) if req_h > 0 else 0
+					inst.max_exp = req_h
+					inst.burn_turns = int(p_st.get("burn_turns", 0))
+					inst.is_poisoned = bool(p_st.get("is_poisoned", false))
+					inst.is_flinched = false
+					inst.held_item = str(p_st.get("held_item", ""))
+					inst.set_meta("owner_role", "HOST")
+					inst.set_meta("owner_name", h_name)
+					inst.set_meta("owner_slot", hi)
+					player_team.append(inst)
+			for gi in range(g_team_raw.size()):
+				var p_st = g_team_raw[gi]
+				var inst = GameData.create_pokemon_instance(int(p_st.get("id", 0)), false)
+				if inst:
+					inst.current_hp = clampi(int(p_st.get("current_hp", inst.max_hp)), 0, inst.max_hp)
+					var req_g = inst.get_required_exp()
+					inst.current_exp = min(req_g, int(p_st.get("current_exp", 0))) if req_g > 0 else 0
+					inst.max_exp = req_g
+					inst.burn_turns = int(p_st.get("burn_turns", 0))
+					inst.is_poisoned = bool(p_st.get("is_poisoned", false))
+					inst.is_flinched = false
+					inst.held_item = str(p_st.get("held_item", ""))
+					inst.set_meta("owner_role", "GUEST")
+					inst.set_meta("owner_name", g_name)
+					inst.set_meta("owner_slot", gi)
+					player_team.append(inst)
+			if player_team.is_empty():
+				var fb = GameData.create_pokemon_instance(0, false)
+				if fb:
+					fb.set_meta("owner_role", OnlineManager.coop_my_role)
+					fb.set_meta("owner_name", GameData.profile_name)
+					fb.set_meta("owner_slot", 0)
+					player_team.append(fb)
+			var adv_id = GameData.coop_adventure_id
+			var m_num = GameData.coop_match_number
+			var total_m = _CoopData.get_total_matches(adv_id)
+			var is_es_c = GameData.is_spanish()
+			var m_info = _CoopData.get_match_info(adv_id, m_num, is_es_c, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
+			var coop_enemy_ids = _CoopData.generate_enemy_team_ids(GameData, adv_id, m_num, GameData.coop_room_seed, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key)
+			enemy_super_potions = 1 if (m_num >= total_m - 1) else 0
+			enemy_team = []
+			for eid in coop_enemy_ids:
+				var e_inst = GameData.create_pokemon_instance(eid, false)
+				if e_inst:
+					enemy_team.append(e_inst)
+			var ace_indices: Array = m_info.get("ace_indices", [])
+			var ace_lvl = int(m_info.get("ace_level", 1))
+			var ace_foil = str(m_info.get("ace_foil", ""))
+			var boss_hp_mult = float(m_info.get("boss_hp_mult", 1.0))
+			for a_idx_raw in ace_indices:
+				var a_idx = int(a_idx_raw)
+				if a_idx >= 0 and a_idx < enemy_team.size():
+					var ace_inst = enemy_team[a_idx]
+					if ace_lvl > 1:
+						GameData.apply_upgrade_level_to_instance(ace_inst, ace_lvl, GameData.coop_ace_nature)
+					if ace_foil != "":
+						ace_inst.foil_type = ace_foil
+						if ace_foil == "gym_leader_ace":
+							ace_inst.is_gym_leader_ace = true
+						elif ace_foil == "champion_ace" or ace_foil == "elite_four_ace":
+							ace_inst.is_elite_four_ace = true
+					if boss_hp_mult > 1.0:
+						ace_inst.max_hp = int(round(float(ace_inst.max_hp) * boss_hp_mult))
+						ace_inst.current_hp = ace_inst.max_hp
+			var c_title = str(m_info.get("title", "Co-op 2v2"))
+			var icon_c = "🚀" if adv_id == "team_rocket" else "🏆"
+			battle_title_lbl.text = ("%s CO-OP (%d/%d): %s" % [icon_c, m_num, total_m, c_title])
+		elif GameData.campaign_submode == "LAKE_OF_RAGE":
 			player_team = []
 			for pid in GameData.player_team_ids:
 				var inst = GameData.create_pokemon_instance(pid)
@@ -1715,7 +1903,7 @@ func start_new_game() -> void:
 				rival_ids = GameData.get_adventure_rival_team(GameData.adventure_current_episode, GameData.adventure_current_stage)
 				var total_stages = GameData.get_adventure_total_stages(GameData.adventure_current_episode)
 				var stage_info = GameData.get_adventure_stage_info(GameData.adventure_current_episode, GameData.adventure_current_stage)
-				var trainer_name = stage_info.get("trainer_name", "Trainer")
+				var trainer_name = GameData.get_localized_trainer_name(stage_info, GameData.tr_text("Trainer", "Entrenador"))
 				if stage_info.has("super_potions"):
 					enemy_super_potions = int(stage_info.get("super_potions", 0))
 				elif bool(stage_info.get("has_super_potion", false)):
@@ -1726,7 +1914,7 @@ func start_new_game() -> void:
 				if ep_info.get("is_branching", false):
 					var cur_route = GameData.get_adventure_selected_route(GameData.adventure_current_episode)
 					var r_info = GameData.get_adventure_route_info(GameData.adventure_current_episode, cur_route)
-					var r_name = str(r_info.get("name_es", r_info.get("name", "Ruta")))
+					var r_name = str(r_info.get("name_es" if GameData.is_spanish() else "name", r_info.get("name", "Route")))
 					var ep_num = GameData.adventure_current_episode
 					var ep_roman = "V" if ep_num == 5 else ("VI" if ep_num == 6 else ("VII" if ep_num == 7 else ("Johto VI" if ep_num == 106 else ("Johto VII" if ep_num == 107 else ("Johto VIII" if ep_num == 108 else ("Hoenn IV" if ep_num == 204 else ("Hoenn VI" if ep_num == 206 else ("Hoenn VIII" if ep_num == 208 else ("Sinnoh IV" if ep_num == 304 else ("Sinnoh VI" if ep_num == 306 else ("Sinnoh VIII" if ep_num == 308 else str(ep_num))))))))))))
 					battle_title_lbl.text = "🗺️ Ep. %s (%s): %s (%d/%d)" % [ep_roman, r_name, trainer_name, GameData.adventure_current_stage, total_stages]
@@ -1782,11 +1970,15 @@ func start_new_game() -> void:
 				rival_ids = GameData.get_championship_rival_team(GameData.championship_match_number)
 				var match_info = GameData.get_championship_match_info(GameData.championship_match_number)
 				enemy_super_potions = 1 if match_info.get("is_champion", false) else 0
-				var t_name = match_info.get("trainer_name", "Alto Mando")
+				var t_name = GameData.get_localized_trainer_name(match_info, GameData.tr_text("Elite Four", "Alto Mando"))
 				if match_info.get("is_champion", false):
-					battle_title_lbl.text = "👑 LIGA DE CAMPEONATO - COMBATE FINAL vs %s" % t_name
+					battle_title_lbl.text = (
+						"👑 LIGA DE CAMPEONATO - COMBATE FINAL vs %s" if GameData.is_spanish() else "👑 CHAMPIONSHIP LEAGUE - FINAL MATCH vs %s"
+					) % t_name
 				else:
-					battle_title_lbl.text = "🏆 LIGA DE CAMPEONATO - FASE %d / %d (%s)" % [GameData.championship_match_number, GameData.CHAMPIONSHIP_TOTAL_MATCHES, t_name]
+					battle_title_lbl.text = (
+						"🏆 LIGA DE CAMPEONATO - FASE %d / %d (%s)" if GameData.is_spanish() else "🏆 CHAMPIONSHIP LEAGUE - STAGE %d / %d (%s)"
+					) % [GameData.championship_match_number, GameData.CHAMPIONSHIP_TOTAL_MATCHES, t_name]
 			else:
 				enemy_super_potions = 0
 				rival_ids = GameData.get_campaign_rival_team(GameData.campaign_match_number)
@@ -1794,21 +1986,42 @@ func start_new_game() -> void:
 				var raw_p_name = str(match_info.get("phase_name", "Tournament"))
 				var phase_lbl = raw_p_name
 				if GameData.is_spanish():
-					var p_map = {"Classification": "Clasificación", "Elimination": "Eliminatoria", "Grand Finale": "Gran Final"}
+					var p_map = {
+						"Classification": "Clasificación",
+						"Elimination": "Eliminatoria",
+						"Grand Finale": "Gran Final",
+						"Champion Match": "Combate de Campeón"
+					}
 					phase_lbl = p_map.get(raw_p_name, raw_p_name)
-				battle_title_lbl.text = ("🏆 %s - Combate %d / %d" if GameData.is_spanish() else "🏆 %s - Battle %d / %d") % [phase_lbl, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
+				if GameData.campaign_match_number == GameData.TOURNAMENT_TOTAL_MATCHES:
+					var champ_n = str(match_info.get("champion_name", phase_lbl))
+					battle_title_lbl.text = ("👑 %s - Combate %d / %d" if GameData.is_spanish() else "👑 %s - Battle %d / %d") % [champ_n, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
+				else:
+					battle_title_lbl.text = ("🏆 %s - Combate %d / %d" if GameData.is_spanish() else "🏆 %s - Battle %d / %d") % [phase_lbl, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
 				GameData.enemy_team_ids = rival_ids.duplicate()
 				
 			enemy_team = []
+			var is_stadium_run = (GameData.campaign_submode == "TOURNAMENT")
 			for eid in rival_ids:
-				var inst = GameData.create_pokemon_instance(eid)
+				var inst = GameData.create_pokemon_instance(eid, not is_stadium_run)
 				if inst:
 					enemy_team.append(inst)
 		
-		# Asignar Foil especial a los Pokémon As de Líderes de Gimnasio o Alto Mando
+		# Asignar Foil especial y Nivel Upgrade a los Pokémon As de Stadium, Líderes de Gimnasio o Alto Mando
 		if not enemy_team.is_empty():
 			var last_idx = enemy_team.size() - 1
-			if GameData.campaign_submode == "ADVENTURE":
+			if GameData.campaign_submode == "TOURNAMENT":
+				var ace_cfg = GameData.get_tournament_ace_config(GameData.campaign_match_number)
+				if bool(ace_cfg.get("has_ace", false)):
+					var ace_inst = enemy_team[last_idx]
+					GameData.apply_upgrade_level_to_instance(ace_inst, int(ace_cfg.get("level", 5)), str(ace_cfg.get("nature", "")))
+					var f_type = str(ace_cfg.get("foil_type", "gym_leader_ace"))
+					ace_inst.foil_type = f_type
+					if f_type == "gym_leader_ace":
+						ace_inst.is_gym_leader_ace = true
+					else:
+						ace_inst.is_elite_four_ace = true
+			elif GameData.campaign_submode == "ADVENTURE":
 				var stage_info = GameData.get_adventure_stage_info(GameData.adventure_current_episode, GameData.adventure_current_stage)
 				var is_boss_stage = bool(stage_info.get("is_boss", false)) or stage_info.get("badge_name", "") != ""
 				var t_title = str(stage_info.get("trainer_title", stage_info.get("trainer_name", "")))
@@ -1913,7 +2126,10 @@ func start_new_game() -> void:
 		GameData.is_tutorial_mode = false
 		GameData.just_completed_tutorial = false
 		GameData.just_completed_tutorial_combat1 = false
-		if GameData.campaign_submode == "LAKE_OF_RAGE":
+		if GameData.campaign_submode == "COOP":
+			var m_total_c = _CoopData.get_total_matches(GameData.coop_adventure_id)
+			mode_str = "CO-OP 2v2 (%d/%d) - %s" % [GameData.coop_match_number, m_total_c, get_enemy_trainer_name()]
+		elif GameData.campaign_submode == "LAKE_OF_RAGE":
 			mode_str = "EL LAGO DE LA FURIA - GYARADOS ROJO (BOSS)"
 		elif GameData.campaign_submode == "PSYCHIC_DUEL":
 			mode_str = "DUELO CONTRA LOS PSÍQUICOS (RONDA %d/3)" % GameData.psychic_duel_current_round
@@ -1941,7 +2157,7 @@ func start_new_game() -> void:
 			var raw_ps = str(match_info_start.get("phase_name", "Tournament"))
 			var ps_disp = raw_ps.to_upper()
 			if GameData.is_spanish():
-				var ps_map = {"Classification": "CLASIFICACIÓN", "Elimination": "ELIMINATORIA", "Grand Finale": "GRAN FINAL"}
+				var ps_map = {"Classification": "CLASIFICACIÓN", "Elimination": "ELIMINATORIA", "Grand Finale": "GRAN FINAL", "Champion Match": "COMBATE DE CAMPEÓN"}
 				ps_disp = ps_map.get(raw_ps, raw_ps.to_upper())
 			mode_str = ("%s (Combate %d/%d)" if GameData.is_spanish() else "%s (Battle %d/%d)") % [ps_disp, GameData.campaign_match_number, GameData.TOURNAMENT_TOTAL_MATCHES]
 	_update_combat_log_headers()
@@ -2126,7 +2342,9 @@ func start_new_round() -> void:
 		initiative_msg = ("Rival [b]%s[/b] (%s %d vs %d) " + ("va primero" if is_sp else "goes first") + "%s") % [e.name, spd_lbl, e_spd, p_spd, tr_tag]
 	else:
 		var coin = randf() < 0.5
-		if GameData.is_online_pvp:
+		if _is_coop_battle():
+			coin = (round_number % 2 == 1)
+		elif GameData.is_online_pvp:
 			var host_wins = (round_number % 2 == 1)
 			coin = host_wins if OnlineManager.is_host else (not host_wins)
 		elif GameData.is_tutorial_mode:
@@ -2228,6 +2446,10 @@ func _get_online_role_for_side(is_player: bool) -> String:
 	return "GUEST" if is_player else "HOST"
 
 func _online_deterministic_roll(tag: String) -> float:
+	if _is_coop_battle():
+		var rng_c = RandomNumberGenerator.new()
+		rng_c.seed = hash("%s|%d|%d|%s" % [OnlineManager.coop_code, GameData.coop_match_number, round_number, tag])
+		return rng_c.randf()
 	if not GameData.is_online_pvp:
 		return randf()
 	var rng = RandomNumberGenerator.new()
@@ -2429,6 +2651,8 @@ func _is_turn_action_allowed() -> bool:
 	if is_busy or is_battle_over or is_enemy_fainting or is_player_fainting or not can_player_act:
 		return false
 	if is_player_turn:
+		if _is_coop_battle() and not _is_my_coop_turn():
+			return false
 		return true
 	if not is_player_turn and GameData.is_pvp_mode:
 		return true
@@ -2580,6 +2804,7 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 	var st_side = "PLAYER" if is_player else "ENEMY"
 	var role_tag = _get_online_role_for_side(is_player) if GameData.is_online_pvp else ""
 	var should_sync_skip = (GameData.is_online_pvp and is_player and not is_auto_turn_start)
+	var should_coop_sync_skip = (_is_coop_battle() and not is_auto_turn_start and ((is_player and _is_my_coop_turn()) or (not is_player and OnlineManager.coop_my_role == "HOST")))
 
 	# 1. Sleep: Decrement sleep turns upon attempting an action
 	if actor.is_asleep_turns > 0:
@@ -2595,6 +2820,14 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 					"sleep_turns": actor.is_asleep_turns,
 					"status_clears": _last_status_clears.duplicate(),
 					"state_sync": _build_online_state_sync()
+				})
+			elif should_coop_sync_skip:
+				OnlineManager.send_coop_action({
+					"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
+					"reason": "ASLEEP",
+					"sleep_turns": actor.is_asleep_turns,
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
 				})
 			_end_failed_action_turn(is_player)
 			return false
@@ -2628,6 +2861,14 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 					"status_clears": _last_status_clears.duplicate(),
 					"state_sync": _build_online_state_sync()
 				})
+			elif should_coop_sync_skip:
+				OnlineManager.send_coop_action({
+					"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
+					"reason": "FROZEN",
+					"frozen_turns": actor.frozen_turns,
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
+				})
 			_end_failed_action_turn(is_player)
 			return false
 
@@ -2647,6 +2888,13 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 					"reason": "PARALYZED",
 					"status_clears": _last_status_clears.duplicate(),
 					"state_sync": _build_online_state_sync()
+				})
+			elif should_coop_sync_skip:
+				OnlineManager.send_coop_action({
+					"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
+					"reason": "PARALYZED",
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
 				})
 			_end_failed_action_turn(is_player)
 			return false
@@ -2684,6 +2932,15 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 					"self_dmg": self_dmg,
 					"status_clears": _last_status_clears.duplicate(),
 					"state_sync": _build_online_state_sync()
+				})
+			elif should_coop_sync_skip:
+				OnlineManager.send_coop_action({
+					"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
+					"reason": "CONFUSED",
+					"confused_turns": actor.confused_turns,
+					"self_dmg": self_dmg,
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
 				})
 			if check_active_faint():
 				if check_team_defeat():
@@ -2726,7 +2983,15 @@ func start_player_turn() -> void:
 	var p = get_active_player()
 	var e = get_active_enemy()
 	
-	if GameData.is_online_pvp:
+	if _is_coop_battle():
+		var owner_n = _get_active_coop_owner_name()
+		if _is_my_coop_turn():
+			turn_badge.text = ("RONDA %d • 🟢 TU TURNO (%s)" if GameData.is_spanish() else "ROUND %d • 🟢 YOUR TURN (%s)") % [round_number, p.name]
+			turn_badge.modulate = Color(0.2, 0.95, 0.35)
+		else:
+			turn_badge.text = ("RONDA %d • 🤝 TURNO DE %s (%s)..." if GameData.is_spanish() else "ROUND %d • 🤝 %s'S TURN (%s)...") % [round_number, owner_n.to_upper(), p.name]
+			turn_badge.modulate = Color(0.35, 0.85, 1.0)
+	elif GameData.is_online_pvp:
 		turn_badge.text = "ROUND %d • 🟢 YOUR TURN (%s)" % [round_number, p.name]
 		turn_badge.modulate = Color(0.2, 0.9, 0.3)
 	elif GameData.is_pvp_mode:
@@ -2807,6 +3072,14 @@ func start_player_turn() -> void:
 			)
 			return
 
+	if _is_coop_battle() and not _is_my_coop_turn():
+		can_player_act = false
+		is_waiting_for_coop_action = true
+		update_ui()
+		set_controls_enabled(false)
+		_try_process_next_coop_action()
+		return
+
 	can_player_act = true
 	update_ui()
 	set_controls_enabled(true)
@@ -2876,6 +3149,12 @@ func start_enemy_turn() -> void:
 		update_ui()
 		set_controls_enabled(false)
 		_try_process_next_opponent_action()
+	elif _is_coop_battle() and OnlineManager.coop_my_role != "HOST":
+		is_waiting_for_coop_action = true
+		can_player_act = false
+		update_ui()
+		set_controls_enabled(false)
+		_try_process_next_coop_action()
 	elif GameData.is_pvp_mode:
 		can_player_act = true
 		reset_selected_energy()
@@ -3300,6 +3579,13 @@ func enemy_do_switch(target_idx: int) -> void:
 			enemy_card_img.modulate = Color.WHITE
 	)
 	
+	if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+		OnlineManager.send_coop_action({
+			"type": "COOP_AI_SWITCH",
+			"target_idx": target_idx,
+			"target_name": target_pkmn.name,
+			"state_sync": _build_coop_state_sync()
+		})
 	var timer = get_tree().create_timer(2.0)
 	timer.timeout.connect(func():
 		if is_battle_over:
@@ -3337,6 +3623,12 @@ func execute_enemy_ai() -> void:
 		spawn_floating_combat_number(player_card_img, -dmg, false)
 		update_ui()
 		check_active_faint()
+		if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+			OnlineManager.send_coop_action({
+				"type": "COOP_AI_TURTLE_SHELL",
+				"dmg": dmg,
+				"state_sync": _build_coop_state_sync()
+			})
 		var next_timer = get_tree().create_timer(2.4)
 		next_timer.timeout.connect(func():
 			if is_battle_over:
@@ -3358,6 +3650,12 @@ func execute_enemy_ai() -> void:
 		tw.tween_property(enemy_card_img, "modulate", Color.WHITE, 0.35)
 		spawn_floating_combat_number(enemy_card_img, healed, true)
 		update_ui()
+		if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+			OnlineManager.send_coop_action({
+				"type": "COOP_AI_SUPER_POTION",
+				"healed": healed,
+				"state_sync": _build_coop_state_sync()
+			})
 		var p_timer = get_tree().create_timer(2.0)
 		p_timer.timeout.connect(func():
 			if is_battle_over:
@@ -3576,7 +3874,22 @@ func execute_enemy_ai() -> void:
 		enemy_do_recover()
 		return
 
+	var ai_rng_seed: int = 0
+	if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+		_coop_action_counter += 1
+		ai_rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_coop_action_counter * 40503))
+		seed(ai_rng_seed)
+
 	perform_attack(e, p, chosen_move, false, chosen_spend, enemy_card_img, player_card_img)
+	if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+		OnlineManager.send_coop_action({
+			"type": "COOP_AI_MOVE",
+			"move_name": chosen_move.name,
+			"energy_spent": chosen_spend,
+			"rng_seed": ai_rng_seed,
+			"status_clears": _last_status_clears.duplicate(),
+			"state_sync": _build_coop_state_sync()
+		})
 		
 	var next_timer = get_tree().create_timer(2.4)
 	next_timer.timeout.connect(func():
@@ -3600,7 +3913,22 @@ func enemy_do_recover(force_recover: bool = false) -> void:
 		var pred1 = calculate_predicted_damage(e, p, move1, min(e.current_energy, eff_c1), false) if (e.current_energy >= eff_min1 and move1.base_damage > 0) else 0
 		var pred2 = calculate_predicted_damage(e, p, move2, min(e.current_energy, eff_c2), false) if (e.current_energy >= eff_min2 and move2.base_damage > 0) else 0
 		if pred2 >= pred1 and pred2 > 0:
-			perform_attack(e, p, move2, false, min(e.current_energy, eff_c2), enemy_card_img, player_card_img)
+			var rec_seed2: int = 0
+			if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+				_coop_action_counter += 1
+				rec_seed2 = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_coop_action_counter * 40503))
+				seed(rec_seed2)
+			var sp2 = min(e.current_energy, eff_c2)
+			perform_attack(e, p, move2, false, sp2, enemy_card_img, player_card_img)
+			if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+				OnlineManager.send_coop_action({
+					"type": "COOP_AI_MOVE",
+					"move_name": move2.name,
+					"energy_spent": sp2,
+					"rng_seed": rec_seed2,
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
+				})
 			var next_timer = get_tree().create_timer(2.4)
 			next_timer.timeout.connect(func():
 				if is_battle_over: return
@@ -3608,7 +3936,22 @@ func enemy_do_recover(force_recover: bool = false) -> void:
 			)
 			return
 		elif pred1 > 0:
-			perform_attack(e, p, move1, false, min(e.current_energy, eff_c1), enemy_card_img, player_card_img)
+			var rec_seed1: int = 0
+			if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+				_coop_action_counter += 1
+				rec_seed1 = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_coop_action_counter * 40503))
+				seed(rec_seed1)
+			var sp1 = min(e.current_energy, eff_c1)
+			perform_attack(e, p, move1, false, sp1, enemy_card_img, player_card_img)
+			if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+				OnlineManager.send_coop_action({
+					"type": "COOP_AI_MOVE",
+					"move_name": move1.name,
+					"energy_spent": sp1,
+					"rng_seed": rec_seed1,
+					"status_clears": _last_status_clears.duplicate(),
+					"state_sync": _build_coop_state_sync()
+				})
 			var next_timer = get_tree().create_timer(2.4)
 			next_timer.timeout.connect(func():
 				if is_battle_over: return
@@ -3626,6 +3969,13 @@ func enemy_do_recover(force_recover: bool = false) -> void:
 	GameData.play_combat_sfx("power up.wav")
 	spawn_floating_combat_number(enemy_card_img, rec, false, false, true)
 	update_ui()
+	if _is_coop_battle() and OnlineManager.coop_my_role == "HOST":
+		OnlineManager.send_coop_action({
+			"type": "COOP_AI_RECHARGE",
+			"rec": rec,
+			"status_clears": _last_status_clears.duplicate(),
+			"state_sync": _build_coop_state_sync()
+		})
 	
 	var timer = get_tree().create_timer(2.0)
 	timer.timeout.connect(func():
@@ -5330,7 +5680,9 @@ func check_team_defeat() -> bool:
 		is_battle_over = true
 		if enemy_all_dead:
 			log_action("[b][color=orange]⚔️ %s[/color][/b]" % GameData.tr_text("Double K.O.!", "¡Doble K.O.!"), "GLOBAL")
-		if GameData.is_campaign_mode:
+		if _is_coop_battle():
+			_sync_coop_my_team_from_battle()
+		elif GameData.is_campaign_mode:
 			var active_team = GameData.get_active_campaign_team_state()
 			for i in range(min(player_team.size(), active_team.size())):
 				active_team[i]["current_hp"] = player_team[i].current_hp
@@ -5343,7 +5695,9 @@ func check_team_defeat() -> bool:
 		return true
 	elif enemy_all_dead:
 		is_battle_over = true
-		if GameData.is_campaign_mode:
+		if _is_coop_battle():
+			_sync_coop_my_team_from_battle()
+		elif GameData.is_campaign_mode:
 			var active_team = GameData.get_active_campaign_team_state()
 			for i in range(min(player_team.size(), active_team.size())):
 				active_team[i]["current_hp"] = player_team[i].current_hp
@@ -5434,6 +5788,42 @@ func _resolve_battle_victory() -> void:
 	if GameData.is_campaign_mode:
 		GameData.add_daily_mission_progress("win_battles", 1)
 		GameData.add_daily_mission_progress("defeat_gym", 1)
+		if _is_coop_battle():
+			_sync_coop_my_team_from_battle()
+			# Garantizar +1 EXP de participación a cada Pokémon vivo del jugador local en Co-op
+			for p_st in GameData.coop_my_team_state:
+				var req_e = int(p_st.get("max_exp", 0))
+				if req_e > 0 and int(p_st.get("current_hp", 0)) > 0:
+					p_st["current_exp"] = min(req_e, int(p_st.get("current_exp", 0)) + 1)
+			var adv_id = GameData.coop_adventure_id
+			var m_num = GameData.coop_match_number
+			var total_m = _CoopData.get_total_matches(adv_id)
+			var is_es_c = GameData.is_spanish()
+			var m_info = _CoopData.get_match_info(adv_id, m_num, is_es_c, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
+			var stage_gold = int(m_info.get("reward_gold", 20))
+			var stage_diamonds = int(m_info.get("reward_diamonds", 2))
+			var total_g = combat_earned_gold + stage_gold
+			var total_d = combat_earned_diamonds + stage_diamonds
+			GameData.coop_gold += total_g
+			if total_d > 0:
+				GameData.player_diamonds += total_d
+			var is_final = (m_num >= total_m)
+			if is_final:
+				GameData.coop_run_completed = true
+			OnlineManager.finish_coop_battle_to_camp(true, GameData.coop_my_team_state, total_m)
+			GameData.online_coop_return_to_camp = true
+			GameData.save_profile()
+			var c_title = str(m_info.get("title", "Co-op 2v2"))
+			var win_hdr = ("👑 ¡AVENTURA CO-OP COMPLETADA!" if is_es_c else "👑 CO-OP ADVENTURE CONQUERED!") if is_final else (("🤝 ¡COMBATE CO-OP %d/%d SUPERADO!" if is_es_c else "🤝 CO-OP BATTLE %d/%d CLEARED!") % [m_num, total_m])
+			var win_body = (
+				"Derrotaron juntos a %s!\n💰 Recompensa individual: +%dG (Campamento: %dG)\n💎 Diamantes ganados: +%d💎 (Total: %d💎)\n\n%s" if is_es_c else
+				"You and your partner defeated %s!\n💰 Individual Reward: +%dG (Camp Gold: %dG)\n💎 Diamonds Earned: +%d💎 (Total: %d💎)\n\n%s"
+			) % [
+				c_title, total_g, GameData.coop_gold, total_d, GameData.player_diamonds,
+				("¡Gloria eterna al Dúo! Regresa al Campamento para cerrar o empezar otra aventura." if is_es_c else "Eternal glory to your Duo! Return to Camp to celebrate or start a new run.") if is_final else ("Regresen al Campamento Compartido para curar, evolucionar y marcar Listo." if is_es_c else "Return to the Shared Camp to heal, evolve, and Ready Up for the next battle.")
+			]
+			show_game_over(win_hdr, win_body)
+			return
 		# Guardar la salud, experiencia y estados restantes de los Pokémon en la campaña activa
 		var active_team = GameData.get_active_campaign_team_state()
 		for i in range(min(player_team.size(), active_team.size())):
@@ -6020,22 +6410,45 @@ func _resolve_battle_victory() -> void:
 			var phase_es_map = {
 				"Classification": "CLASIFICACIÓN",
 				"Elimination": "ELIMINATORIA",
-				"Grand Finale": "GRAN FINAL"
+				"Grand Finale": "GRAN FINAL",
+				"Champion Match": "COMBATE DE CAMPEÓN"
 			}
 			var phase_display = phase_es_map.get(raw_phase, raw_phase.to_upper()) if is_es else raw_phase.to_upper()
 			GameData.campaign_match_number += 1
 			
 			if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
+				var champ_won = GameData.get_active_stadium_champion()
+				var champ_disp = str(champ_won.get("name_es" if is_es else "name_en", "Campeón de la Liga" if is_es else "League Champion"))
 				GameData.stats_tournaments_won += 1
 				GameData.record_stadium_tournament_completed()
 				GameData.save_profile()
 				show_game_over(
-					"🎉 ¡CAMPEÓN DEL TORNEO POKÉMON!" if is_es else "🎉 POKÉMON TOURNAMENT CHAMPION!",
-					("¡Conquistaste los 9 combates y ganaste la Gran Final del Torneo!%s\nOro final: %d G | Diamantes totales: 💎 %d%s\n¡Honor y gloria para tu equipo campeón!" if is_es else "You conquered all 9 battles and won the Tournament Grand Finale!%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nHonor and glory to your champion team!") % [
+					"👑 ¡CAMPEÓN DEL POKÉMON STADIUM!" if is_es else "👑 POKÉMON STADIUM CHAMPION!",
+					("¡Conquistaste los %d combates y derrotaste a %s en el Combate de Campeón!%s\nOro final: %d G | Diamantes totales: 💎 %d%s\n¡Honor y gloria para tu equipo campeón!" if is_es else "You conquered all %d battles and defeated %s in the Champion Match!%s\nFinal Gold: %d G | Total Diamonds: 💎 %d%s\nHonor and glory to your champion team!") % [
+						GameData.TOURNAMENT_TOTAL_MATCHES,
+						champ_disp,
 						loot_details,
 						GameData.campaign_gold,
 						GameData.player_diamonds,
 						evo_msg
+					]
+				)
+			elif current_match == 9:
+				var next_champ = GameData.get_active_stadium_champion()
+				var nc_name = str(next_champ.get("name_es" if is_es else "name_en", "League Champion"))
+				var nc_ace = str(next_champ.get("ace_name", "Ace"))
+				GameData.save_profile()
+				show_game_over(
+					"🌟 ¡GRAN FINAL SUPERADA!" if is_es else "🌟 GRAND FINALE COMPLETE!",
+					("¡Victoria en el Combate %d / %d!%s\nOro actual: %d G | Diamantes totales: 💎 %d\n⚠️ Tus Pokémon NO se curan automáticamente.%s\n👑 ¡Prepárate en el Campamento para el Combate Final contra %s (Insignia %s Lv.10 Foil)!" if is_es else "Victory in Battle %d / %d!%s\nCurrent Gold: %d G | Total Diamonds: 💎 %d\n⚠️ Your Pokémon do NOT heal automatically.%s\n👑 Prepare at Camp for the Final Champion Match vs %s (%s Lv.10 Foil Ace)!") % [
+						current_match,
+						GameData.TOURNAMENT_TOTAL_MATCHES,
+						loot_details,
+						GameData.campaign_gold,
+						GameData.player_diamonds,
+						evo_msg,
+						nc_name,
+						nc_ace
 					]
 				)
 			elif int(match_info.get("match_in_phase", 0)) == 3:
@@ -6165,6 +6578,20 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 				]
 		else:
 			preserved_msg = ("\n(Oro total: %d G | Diamantes totales: 💎 %d)" if is_es_def else "\n(Total Gold: %d G | Total Diamonds: 💎 %d)") % [kept_gold, kept_diamonds]
+		if _is_coop_battle():
+			_sync_coop_my_team_from_battle()
+			var total_m_d = _CoopData.get_total_matches(GameData.coop_adventure_id)
+			OnlineManager.finish_coop_battle_to_camp(false, GameData.coop_my_team_state, total_m_d)
+			GameData.online_coop_return_to_camp = true
+			GameData.save_profile()
+			show_game_over(
+				GameData.tr_text("💀 CO-OP TEAM DEFEATED", "💀 EQUIPO CO-OP DERROTADO"),
+				(
+					"¡Todo el equipo aliado cayó en el Combate %d/%d!%s\n\nRegresen al Campamento Compartido para usar Revive/Pociones y volver a intentarlo." if is_es_def else
+					"Your combined allied team fell in Battle %d/%d!%s\n\nReturn to the Shared Camp to Revive/Heal and retry together."
+				) % [GameData.coop_match_number, total_m_d, preserved_msg]
+			)
+			return
 			
 		if GameData.campaign_submode == "ADVENTURE":
 			var ep_id = GameData.adventure_current_episode
@@ -6541,6 +6968,10 @@ func execute_player_move(move, boosted: bool, energy_to_spend: int) -> void:
 	if GameData.is_online_pvp:
 		rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ ((OnlineManager.last_processed_seq + 1) * 40503))
 		seed(rng_seed)
+	elif _is_coop_battle():
+		_coop_action_counter += 1
+		rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_coop_action_counter * 40503))
+		seed(rng_seed)
 	
 	perform_attack(actor, defender, move, boosted, energy_to_spend, actor_img, defender_img)
 	chk_boost.button_pressed = false
@@ -6556,6 +6987,16 @@ func execute_player_move(move, boosted: bool, energy_to_spend: int) -> void:
 			"state_sync": _build_online_state_sync()
 		}
 		OnlineManager.send_battle_action(action_payload)
+	elif _is_coop_battle():
+		OnlineManager.send_coop_action({
+			"type": "COOP_MOVE",
+			"move_name": move.name,
+			"energy_spent": energy_to_spend,
+			"boosted": boosted,
+			"rng_seed": rng_seed,
+			"status_clears": _last_status_clears.duplicate(),
+			"state_sync": _build_coop_state_sync()
+		})
 	
 	var timer = get_tree().create_timer(2.4)
 	timer.timeout.connect(func():
@@ -6897,6 +7338,13 @@ func _on_recover_pressed() -> void:
 			"status_clears": _last_status_clears.duplicate(),
 			"state_sync": _build_online_state_sync()
 		})
+	elif _is_coop_battle():
+		OnlineManager.send_coop_action({
+			"type": "COOP_RECHARGE",
+			"rec": rec,
+			"status_clears": _last_status_clears.duplicate(),
+			"state_sync": _build_coop_state_sync()
+		})
 	
 	var timer = get_tree().create_timer(1.4)
 	timer.timeout.connect(func():
@@ -7030,6 +7478,13 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 				"target_name": target_pkmn.name,
 				"state_sync": _build_online_state_sync()
 			})
+		elif _is_coop_battle():
+			OnlineManager.send_coop_action({
+				"type": "COOP_SWAP",
+				"target_idx": target_idx,
+				"target_name": target_pkmn.name,
+				"state_sync": _build_coop_state_sync()
+			})
 		
 		var timer = get_tree().create_timer(1.6)
 		timer.timeout.connect(func():
@@ -7043,6 +7498,281 @@ func _on_boost_toggled(_pressed: bool) -> void:
 	update_move_button_labels()
 	if GameData.is_spanish():
 		GameData.apply_language_to_scene_tree()
+
+# --- EVENTOS MULTIJUGADOR CO-OP 2v2 ---
+func _build_coop_state_sync() -> Dictionary:
+	var p_arr: Array = []
+	for p in player_team:
+		p_arr.append(_serialize_online_pokemon_state(p))
+	var e_arr: Array = []
+	for e in enemy_team:
+		e_arr.append(_serialize_online_pokemon_state(e))
+	return {
+		"p_idx": active_player_idx,
+		"e_idx": active_enemy_idx,
+		"p_team": p_arr,
+		"e_team": e_arr,
+		"sand": sandstorm_turns,
+		"hail": hail_turns,
+		"grass": grassy_terrain_turns,
+		"trick": trick_room_turns
+	}
+
+func _apply_coop_state_sync(sync: Dictionary, run_faint_check: bool = true) -> void:
+	if sync.is_empty():
+		return
+	var p_arr = sync.get("p_team", [])
+	if typeof(p_arr) == TYPE_ARRAY:
+		for i in range(min(p_arr.size(), player_team.size())):
+			if typeof(p_arr[i]) == TYPE_DICTIONARY:
+				_apply_online_pokemon_state(player_team[i], p_arr[i])
+	var e_arr = sync.get("e_team", [])
+	if typeof(e_arr) == TYPE_ARRAY:
+		for i in range(min(e_arr.size(), enemy_team.size())):
+			if typeof(e_arr[i]) == TYPE_DICTIONARY:
+				_apply_online_pokemon_state(enemy_team[i], e_arr[i])
+	if sync.has("sand"): sandstorm_turns = int(sync["sand"])
+	if sync.has("hail"): hail_turns = int(sync["hail"])
+	if sync.has("grass"): grassy_terrain_turns = int(sync["grass"])
+	if sync.has("trick"): trick_room_turns = int(sync["trick"])
+	if sync.has("p_idx") and not is_player_fainting:
+		var pi = int(sync["p_idx"])
+		if pi >= 0 and pi < player_team.size() and player_team[pi].current_hp > 0:
+			active_player_idx = pi
+	if sync.has("e_idx") and not is_enemy_fainting:
+		var ei = int(sync["e_idx"])
+		if ei >= 0 and ei < enemy_team.size() and enemy_team[ei].current_hp > 0:
+			active_enemy_idx = ei
+	update_ui()
+	if run_faint_check:
+		check_active_faint()
+
+func _on_coop_action_received(action: Dictionary) -> void:
+	if is_battle_over or not _is_coop_battle():
+		return
+	pending_coop_actions.append(action)
+	_try_process_next_coop_action()
+
+func _try_process_next_coop_action() -> void:
+	if not _is_coop_battle() or is_battle_over:
+		return
+	if pending_coop_actions.is_empty():
+		return
+	if is_processing_coop_action or not is_waiting_for_coop_action:
+		return
+	if is_enemy_fainting or is_player_fainting:
+		var t = get_tree().create_timer(0.35)
+		t.timeout.connect(_try_process_next_coop_action)
+		return
+	var next_act: Dictionary = pending_coop_actions.pop_front()
+	var a_type = str(next_act.get("type", ""))
+	if a_type.begins_with("COOP_AI_"):
+		if is_player_turn:
+			# Todavía no es el turno enemigo: reencolar al frente y esperar
+			pending_coop_actions.push_front(next_act)
+			return
+		_execute_coop_ai_action(next_act)
+	else:
+		if not is_player_turn:
+			pending_coop_actions.push_front(next_act)
+			return
+		_execute_coop_partner_action(next_act)
+
+func _execute_coop_partner_action(action: Dictionary) -> void:
+	is_processing_coop_action = true
+	is_waiting_for_coop_action = false
+	is_busy = true
+	can_player_act = false
+	set_controls_enabled(false)
+
+	var a_type = str(action.get("type", ""))
+	var p = get_active_player()
+	var e = get_active_enemy()
+	var sync_data: Dictionary = action.get("state_sync", {}) if typeof(action.get("state_sync", {})) == TYPE_DICTIONARY else {}
+	var clears: Dictionary = action.get("status_clears", {}) if typeof(action.get("status_clears", {})) == TYPE_DICTIONARY else {}
+	if not clears.is_empty() and p:
+		if bool(clears.get("woke_up", false)):
+			p.is_asleep_turns = 0
+			p.immune_sleep_rounds = 1
+		if bool(clears.get("thawed", false)):
+			p.is_frozen = false
+			p.frozen_turns = 0
+		if bool(clears.get("snapped_confusion", false)):
+			p.is_confused = false
+			p.confused_turns = 0
+
+	var delay_sec: float = 1.6
+	if a_type == "COOP_MOVE":
+		var move_name = str(action.get("move_name", ""))
+		var spend = int(action.get("energy_spent", 0))
+		var boosted = bool(action.get("boosted", false))
+		var rng_s = int(action.get("rng_seed", 0))
+		if rng_s != 0:
+			seed(rng_s)
+		var found_move = null
+		if p:
+			for m in p.moves:
+				if m and m.name == move_name:
+					found_move = m
+					break
+			if found_move == null and not p.moves.is_empty():
+				found_move = p.moves[0]
+		if p and e and found_move:
+			perform_attack(p, e, found_move, boosted, spend, player_card_img, enemy_card_img)
+		_apply_coop_state_sync(sync_data, true)
+		delay_sec = 2.2
+	elif a_type == "COOP_RECHARGE":
+		var rec = int(action.get("rec", 0))
+		if p:
+			p.current_energy = min(p.max_energy, p.current_energy + rec)
+			log_action("⚡ [b]%s[/b] +%d⚡ (%d/%d)" % [p.name, rec, p.current_energy, p.max_energy], "PLAYER")
+			GameData.play_combat_sfx("power up.wav")
+			spawn_floating_combat_number(player_card_img, rec, false, false, true)
+		_apply_coop_state_sync(sync_data, false)
+		delay_sec = 1.4
+	elif a_type == "COOP_SWAP":
+		var t_idx = int(action.get("target_idx", active_player_idx))
+		if t_idx >= 0 and t_idx < player_team.size() and player_team[t_idx].current_hp > 0:
+			var old_n = p.name if p else "PKMN"
+			active_player_idx = t_idx
+			var new_p = player_team[t_idx]
+			_trigger_entry_passives(new_p, e, true)
+			log_action("🔄 %s → [b]%s[/b]" % [old_n, new_p.name], "PLAYER")
+			GameData.play_combat_sfx("switch")
+		_apply_coop_state_sync(sync_data, false)
+		delay_sec = 1.5
+	elif a_type == "COOP_ITEM":
+		var item_id = str(action.get("item_id", "potion"))
+		var t_idx = int(action.get("target_idx", active_player_idx))
+		var healed = int(action.get("healed", 0))
+		var en_rec = int(action.get("energy_recovered", 0))
+		var actor_n = str(action.get("actor_name", GameData.coop_partner_name))
+		var t_name = player_team[t_idx].name if (t_idx >= 0 and t_idx < player_team.size()) else "PKMN"
+		log_action("🎒 [b]%s[/b]: %s → [b]%s[/b]" % [actor_n, GameData.get_item_display_name(item_id), t_name], "PLAYER")
+		GameData.play_combat_sfx("use")
+		_apply_coop_state_sync(sync_data, false)
+		play_heal_flash(t_idx)
+		if healed > 0:
+			spawn_floating_combat_number(player_card_img, healed, true)
+		elif en_rec > 0:
+			spawn_floating_combat_number(player_card_img, en_rec, false, false, true)
+		delay_sec = 1.6
+	elif a_type == "COOP_STATUS_SKIP":
+		var reason = str(action.get("reason", ""))
+		if p:
+			log_action("💫 [b]%s[/b] (%s)" % [p.name, reason], "PLAYER")
+		_apply_coop_state_sync(sync_data, true)
+		delay_sec = 1.5
+	else:
+		_apply_coop_state_sync(sync_data, true)
+
+	var timer = get_tree().create_timer(delay_sec)
+	timer.timeout.connect(func():
+		is_processing_coop_action = false
+		if is_battle_over:
+			return
+		is_busy = false
+		end_player_turn()
+	)
+
+func _execute_coop_ai_action(action: Dictionary) -> void:
+	is_processing_coop_action = true
+	is_waiting_for_coop_action = false
+	is_busy = true
+	can_player_act = false
+	set_controls_enabled(false)
+
+	var a_type = str(action.get("type", ""))
+	var e = get_active_enemy()
+	var p = get_active_player()
+	var sync_data: Dictionary = action.get("state_sync", {}) if typeof(action.get("state_sync", {})) == TYPE_DICTIONARY else {}
+	var delay_sec: float = 1.8
+
+	if a_type == "COOP_AI_MOVE":
+		var move_name = str(action.get("move_name", ""))
+		var spend = int(action.get("energy_spent", 0))
+		var rng_s = int(action.get("rng_seed", 0))
+		if rng_s != 0:
+			seed(rng_s)
+		var found_move = null
+		if e:
+			for m in e.moves:
+				if m and m.name == move_name:
+					found_move = m
+					break
+			if found_move == null and not e.moves.is_empty():
+				found_move = e.moves[0]
+		if e and p and found_move:
+			perform_attack(e, p, found_move, false, spend, enemy_card_img, player_card_img)
+		_apply_coop_state_sync(sync_data, true)
+		delay_sec = 2.2
+	elif a_type == "COOP_AI_RECHARGE":
+		var rec = int(action.get("rec", 0))
+		if e:
+			e.current_energy = min(e.max_energy, e.current_energy + rec)
+			log_action("⚡ [b]%s[/b] +%d⚡ (%d/%d)" % [e.name, rec, e.current_energy, e.max_energy], "ENEMY")
+			GameData.play_combat_sfx("power up.wav")
+			spawn_floating_combat_number(enemy_card_img, rec, false, false, true)
+		_apply_coop_state_sync(sync_data, false)
+		delay_sec = 1.6
+	elif a_type == "COOP_AI_SWITCH":
+		var t_idx = int(action.get("target_idx", active_enemy_idx))
+		if t_idx >= 0 and t_idx < enemy_team.size():
+			var old_n = e.name if e else "Rival"
+			active_enemy_idx = t_idx
+			var new_e = enemy_team[t_idx]
+			_trigger_entry_passives(new_e, p, false)
+			log_action("🔄 [b]%s[/b]: %s → [b]%s[/b]" % [get_enemy_trainer_name(), old_n, new_e.name], "ENEMY")
+			GameData.play_combat_sfx("switch")
+		_apply_coop_state_sync(sync_data, false)
+		delay_sec = 1.6
+	elif a_type == "COOP_AI_SUPER_POTION":
+		var healed = int(action.get("healed", 60))
+		enemy_super_potions = max(0, enemy_super_potions - 1)
+		if e:
+			log_action("🧪 [b]%s[/b]: [color=#29B6F6]Super Potion[/color] → %s ([color=green]+%d HP[/color])" % [get_enemy_trainer_name(), e.name, healed], "ENEMY")
+			GameData.play_combat_sfx("use")
+			spawn_floating_combat_number(enemy_card_img, healed, true)
+		_apply_coop_state_sync(sync_data, false)
+		delay_sec = 1.6
+	elif a_type == "COOP_AI_TURTLE_SHELL":
+		var dmg = int(action.get("dmg", 3))
+		if e:
+			log_action("🛡️ [b]%s[/b]: [color=cyan]Turtle Shell[/color] ([b]%d DMG[/b], +2 SPD)" % [e.name, dmg], "ENEMY")
+			lunge_card(enemy_card_img, false)
+			play_damage_hit(player_card_img, "NORMAL", dmg)
+			spawn_floating_combat_number(player_card_img, -dmg, false)
+		_apply_coop_state_sync(sync_data, true)
+		delay_sec = 2.0
+	elif a_type == "COOP_AI_STATUS_SKIP":
+		var reason = str(action.get("reason", ""))
+		if e:
+			log_action("💫 [b]%s[/b] (%s)" % [e.name, reason], "ENEMY")
+		_apply_coop_state_sync(sync_data, true)
+		delay_sec = 1.5
+	else:
+		_apply_coop_state_sync(sync_data, true)
+
+	var timer = get_tree().create_timer(delay_sec)
+	timer.timeout.connect(func():
+		is_processing_coop_action = false
+		if is_battle_over:
+			return
+		is_busy = false
+		end_enemy_turn()
+	)
+
+func _on_coop_partner_left() -> void:
+	if is_battle_over or not _is_coop_battle():
+		return
+	_coop_partner_disconnected = true
+	is_battle_over = true
+	is_victory = false
+	GameData.online_coop_return_to_camp = false
+	show_game_over(
+		GameData.tr_text("🤝 PARTNER DISCONNECTED", "🤝 COMPAÑERO DESCONECTADO"),
+		GameData.tr_text("Your Co-op partner left the room. Returning to the Online Hub.", "Tu compañero Co-op salió de la sala. Volviendo al Menú Online.")
+	)
 
 # --- EVENTOS MULTIJUGADOR EN LÍNEA ---
 func _on_online_opponent_action(action: Dictionary) -> void:
@@ -7470,6 +8200,8 @@ func _setup_battle_hud_theme() -> void:
 		enemy_bench_1.add_theme_stylebox_override("panel", enemy_card_style)
 	if enemy_bench_2:
 		enemy_bench_2.add_theme_stylebox_override("panel", enemy_card_style)
+	if enemy_bench_3:
+		enemy_bench_3.add_theme_stylebox_override("panel", enemy_card_style)
 		
 	# Estilo GBA táctil biselado para botones de combate y barra superior
 	if btn_move1:
@@ -7632,7 +8364,11 @@ func _update_bench_button(btn: Button, team: Array, benched_indices: Array, slot
 		
 	var n_lbl = btn.get_node_or_null("CardContent/Details/Header/Name")
 	if n_lbl:
-		n_lbl.text = ("%s 🎒" % pkmn.name) if (pkmn.held_item != "") else pkmn.name
+		var owner_tag = ""
+		if _is_coop_battle() and team == player_team:
+			var is_mine = (str(pkmn.get_meta("owner_role", "HOST")) == OnlineManager.coop_my_role)
+			owner_tag = (" [Tú]" if GameData.is_spanish() else " [You]") if is_mine else (" [🤝]" )
+		n_lbl.text = ("%s%s 🎒" % [pkmn.name, owner_tag]) if (pkmn.held_item != "") else ("%s%s" % [pkmn.name, owner_tag])
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		n_lbl.clip_text = true
 		n_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0) if is_alive else Color(0.6, 0.6, 0.6))
@@ -7704,7 +8440,8 @@ func _update_enemy_bench_card(card: PanelContainer, team: Array, benched_indices
 		
 	var n_lbl = card.get_node_or_null("CardContent/Details/Header/Name")
 	if n_lbl:
-		n_lbl.text = pkmn.name
+		var bench_lvl_tag = " Lv.%d" % pkmn.level if ("level" in pkmn and int(pkmn.level) > 1) else ""
+		n_lbl.text = "%s%s" % [pkmn.name, bench_lvl_tag]
 		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		n_lbl.clip_text = true
 		n_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95) if is_alive else Color(0.55, 0.55, 0.55))
@@ -7909,13 +8646,16 @@ func update_ui() -> void:
 	var active_p_peek = get_active_player()
 	var e_pas = _format_passive_display(active_e, active_p_peek)
 	enemy_type_icon.texture = GameData.get_type_icon_texture(active_e.type)
-	enemy_name_lbl.text = "%s (SPD: %d)" % [active_e.name, get_pokemon_effective_speed(active_e, active_p_peek)]
+	var e_lvl_tag = " Lv.%d" % active_e.level if ("level" in active_e and int(active_e.level) > 1) else ""
+	enemy_name_lbl.text = "%s%s (SPD: %d)" % [active_e.name, e_lvl_tag, get_pokemon_effective_speed(active_e, active_p_peek)]
 	enemy_type_lbl.text = "%s: %s%s" % [GameData.tr_text("Type", "Tipo"), active_e.type, e_pas]
 	enemy_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_e.type))
 	
 	enemy_bench_lbl.text = ("👥 " + GameData.tr_text("RIVAL'S BENCH:", "BANCA RIVAL:")) if not enemy_benched_idx.is_empty() else ("👥 " + GameData.tr_text("RIVAL'S BENCH: (Empty)", "BANCA RIVAL: (Vacía)"))
 	_update_enemy_bench_card(enemy_bench_1, enemy_team, enemy_benched_idx, 0)
 	_update_enemy_bench_card(enemy_bench_2, enemy_team, enemy_benched_idx, 1)
+	if enemy_bench_3:
+		_update_enemy_bench_card(enemy_bench_3, enemy_team, enemy_benched_idx, 2)
 	
 	if is_crystal_onix_boss_battle():
 		enemy_hp_bar.max_value = 750
@@ -7944,7 +8684,11 @@ func update_ui() -> void:
 	var p_pas = _format_passive_display(active_p, active_e)
 	var p_held = " | 🎒 %s" % GameData.get_item_display_name(active_p.held_item) if ("held_item" in active_p and active_p.held_item != "") else ""
 	player_type_icon.texture = GameData.get_type_icon_texture(active_p.type)
-	player_name_lbl.text = "%s (SPD: %d)" % [active_p.name, get_pokemon_effective_speed(active_p, active_e)]
+	var coop_owner_lbl = ""
+	if _is_coop_battle():
+		var is_mine_a = (str(active_p.get_meta("owner_role", "HOST")) == OnlineManager.coop_my_role)
+		coop_owner_lbl = (" [%s]" % (GameData.tr_text("You", "Tú") if is_mine_a else _get_active_coop_owner_name()))
+	player_name_lbl.text = "%s%s (SPD: %d)" % [active_p.name, coop_owner_lbl, get_pokemon_effective_speed(active_p, active_e)]
 	player_type_lbl.text = "%s: %s%s%s" % [GameData.tr_text("Type", "Tipo"), active_p.type, p_pas, p_held]
 	player_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_p.type))
 	
@@ -7956,6 +8700,8 @@ func update_ui() -> void:
 	
 	_update_bench_button(btn_switch_1, active_bench_team, active_benched_idx, 0)
 	_update_bench_button(btn_switch_2, active_bench_team, active_benched_idx, 1)
+	if btn_switch_3:
+		_update_bench_button(btn_switch_3, active_bench_team, active_benched_idx, 2)
 		
 	player_hp_bar.max_value = active_p.max_hp
 	player_hp_bar.value = active_p.current_hp
@@ -8278,6 +9024,8 @@ func set_controls_enabled(enabled: bool) -> void:
 	btn_recover.disabled = not allow
 	btn_switch_1.disabled = not allow
 	btn_switch_2.disabled = not allow
+	if btn_switch_3:
+		btn_switch_3.disabled = not allow
 	if btn_bag:
 		btn_bag.disabled = (not allow) or is_crystal_onix_boss_battle()
 	if btn_poke_flute:
@@ -8718,6 +9466,12 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 	elif GameData.is_online_tourney_mode:
 		btn_restart.visible = false
 		btn_game_over_menu.text = GameData.tr_text("🏆 Tourney Camp & Bracket", "🏆 Campamento y Bracket")
+	elif _is_coop_battle():
+		btn_restart.visible = false
+		if _coop_partner_disconnected:
+			btn_game_over_menu.text = GameData.tr_text("⬅ Online Hub", "⬅ Menú Online")
+		else:
+			btn_game_over_menu.text = GameData.tr_text("⛺ Return to Co-op Camp", "⛺ Volver al Campamento Co-op")
 	elif GameData.is_online_pvp:
 		btn_restart.visible = false
 		if GameData.online_return_to_rematch_lobby and not _online_ended_by_forfeit and not OnlineManager.room_code.is_empty():
@@ -8780,7 +9534,7 @@ func _show_game_over_internal(title: String, subtitle: String) -> void:
 				btn_game_over_menu.text = "🏛️ Volver al Hub" if GameData.is_spanish() else "🏛️ Campaign Hub"
 			else:
 				var next_m = GameData.campaign_match_number
-				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/9)" % next_m) if GameData.is_spanish() else ("⛺ Camp / Shop (Round %d/9)" % next_m)
+				btn_game_over_menu.text = ("⛺ Campamento (Ronda %d/%d)" % [next_m, GameData.TOURNAMENT_TOTAL_MATCHES]) if GameData.is_spanish() else ("⛺ Camp / Shop (Round %d/%d)" % [next_m, GameData.TOURNAMENT_TOTAL_MATCHES])
 	elif GameData.campaign_submode in ["ADVENTURE", "CHAOS"]:
 		btn_restart.visible = false
 		btn_game_over_menu.text = "⬅ Volver al Hub de Campaña" if GameData.is_spanish() else "⬅ Return to Campaign Hub"
@@ -9336,14 +10090,15 @@ func refresh_bag_items_ui() -> void:
 
 	var cur_inv = GameData.get_active_campaign_inventory()
 	var consumable_count = GameData.get_consumable_items_count(cur_inv)
+	var max_cons = GameData.get_active_max_consumables()
 
 	if btn_battle_tab_consumables and btn_battle_tab_key_items:
-		btn_battle_tab_consumables.text = "🧪 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
+		btn_battle_tab_consumables.text = "🧪 %s (%d/%d)" % [GameData.tr_text("Bag", "Bolso"), consumable_count, max_cons]
 		btn_battle_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos")
 		if battle_bag_active_tab == "consumables":
 			_style_battle_tab_btn(btn_battle_tab_consumables, true, Color(0.25, 0.70, 0.95))
 			_style_battle_tab_btn(btn_battle_tab_key_items, false, Color(0.85, 0.65, 0.25))
-			battle_bag_capacity_lbl.text = GameData.tr_text("📦 Capacity: %d / %d Consumables (Not carried over between campaigns)", "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)") % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
+			battle_bag_capacity_lbl.text = GameData.tr_text("📦 Capacity: %d / %d Consumables (Not carried over between campaigns)", "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)") % [consumable_count, max_cons]
 		else:
 			_style_battle_tab_btn(btn_battle_tab_consumables, false, Color(0.25, 0.70, 0.95))
 			_style_battle_tab_btn(btn_battle_tab_key_items, true, Color(0.85, 0.65, 0.25))
@@ -9694,13 +10449,16 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 		log_action("💖 [color=yellow]%s[/color] → [b]%s[/b] ([color=green]%d HP[/color])" % [GameData.tr_text("Revive", "Revivir"), target_pkmn.name, target_pkmn.current_hp], "PLAYER")
 		
 	# Sincronizar estado en campaña activa
-	var active_team = GameData.get_active_campaign_team_state()
-	if target_idx < active_team.size():
-		active_team[target_idx]["current_hp"] = target_pkmn.current_hp
-		active_team[target_idx]["burn_turns"] = target_pkmn.burn_turns
-		active_team[target_idx]["is_poisoned"] = target_pkmn.is_poisoned
-		active_team[target_idx]["is_flinched"] = target_pkmn.is_flinched
-		active_team[target_idx]["is_asleep_turns"] = target_pkmn.is_asleep_turns
+	if _is_coop_battle():
+		_sync_coop_my_team_from_battle()
+	else:
+		var active_team = GameData.get_active_campaign_team_state()
+		if target_idx < active_team.size():
+			active_team[target_idx]["current_hp"] = target_pkmn.current_hp
+			active_team[target_idx]["burn_turns"] = target_pkmn.burn_turns
+			active_team[target_idx]["is_poisoned"] = target_pkmn.is_poisoned
+			active_team[target_idx]["is_flinched"] = target_pkmn.is_flinched
+			active_team[target_idx]["is_asleep_turns"] = target_pkmn.is_asleep_turns
 		
 	play_heal_flash(target_idx)
 	GameData.play_combat_sfx("use")
@@ -9709,7 +10467,7 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 		GameData.add_daily_mission_progress("use_camp_items", 1)
 		if not GameData.is_tutorial_mode:
 			GameData.record_campaign_item_used()
-	var heal_node: Control = player_card_img if target_idx == active_player_idx else (btn_switch_1 if target_idx == 1 else btn_switch_2)
+	var heal_node: Control = player_card_img if target_idx == active_player_idx else (btn_switch_1 if target_idx == 1 else (btn_switch_2 if target_idx == 2 else (btn_switch_3 if btn_switch_3 else btn_switch_2)))
 	if healed > 0:
 		spawn_floating_combat_number(heal_node, healed, true)
 		if GameData.is_campaign_mode:
@@ -9717,6 +10475,16 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 	elif energy_recovered > 0:
 		spawn_floating_combat_number(heal_node, energy_recovered, false, false, true)
 	update_ui()
+	if _is_coop_battle():
+		OnlineManager.send_coop_action({
+			"type": "COOP_ITEM",
+			"item_id": item_id,
+			"target_idx": target_idx,
+			"healed": healed,
+			"energy_recovered": energy_recovered,
+			"actor_name": GameData.profile_name,
+			"state_sync": _build_coop_state_sync()
+		})
 	
 	# Ceder el turno al usar el objeto
 	can_player_act = false
@@ -9738,6 +10506,8 @@ func play_heal_flash(target_idx: int) -> void:
 		target_node = btn_switch_1
 	elif target_idx == 2:
 		target_node = btn_switch_2
+	elif target_idx == 3 and btn_switch_3:
+		target_node = btn_switch_3
 	if not target_node:
 		target_node = player_card_img
 	if target_node:

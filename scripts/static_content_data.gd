@@ -933,9 +933,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"lorelei": {
 		"region": "Kanto",
 		"gen": 1,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Lorelei",
+		"trainer_name_es": "Lorelei",
 		"intro": "¡Nadie puede superar mis Pokémon de hielo! ¡Congelaremos tu avance!",
 		"intro_en": "No one can withstand my ice Pokémon! We will freeze your advance!",
 		"team_pokemon_names": ["Dewgong", "Cloyster", "Lapras"]
@@ -943,9 +945,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"bruno_kanto": {
 		"region": "Kanto",
 		"gen": 1,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Bruno",
+		"trainer_name_es": "Bruno",
 		"intro": "¡A través del entrenamiento riguroso, mis Pokémon de lucha son invencibles!",
 		"intro_en": "Through rigorous training, my fighting Pokémon have become invincible!",
 		"team_pokemon_names": ["Hitmonlee", "Hitmonchan", "Machamp"]
@@ -953,9 +957,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"agatha": {
 		"region": "Kanto",
 		"gen": 1,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Agatha",
+		"trainer_name_es": "Agatha",
 		"intro": "¡Soy Agatha del Alto Mando! ¡Te mostraré cómo luchan los verdaderos maestros!",
 		"intro_en": "I am Agatha of the Elite Four! I'll show you how true masters battle!",
 		"team_pokemon_names": ["Golbat", "Arbok", "Gengar"]
@@ -963,9 +969,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"lance_kanto": {
 		"region": "Kanto",
 		"gen": 1,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Lance",
+		"trainer_name_es": "Lance",
 		"intro": "¡Rugen los dragones! ¡Demuestra si tienes el temple para soportar su furia!",
 		"intro_en": "The dragons roar! Let's see if you have the grit to withstand their fury!",
 		"team_pokemon_names": ["Gyarados", "Aerodactyl", "Dragonite"]
@@ -973,9 +981,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"will": {
 		"region": "Johto",
 		"gen": 2,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Mento",
+		"trainer_name": "Will",
+		"trainer_name_es": "Mento",
 		"trainer_name_en": "Will",
 		"intro": "¡He entrenado por todo el mundo para dominar los poderes psíquicos!",
 		"intro_en": "I have trained all over the world to master psychic powers!",
@@ -984,9 +994,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"koga": {
 		"region": "Johto",
 		"gen": 2,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Koga",
+		"trainer_name_es": "Koga",
 		"intro": "¡Jajaja! ¡Los secretos ninja y el veneno del Alto Mando te confundirán!",
 		"intro_en": "Fwahahaha! Ninja secrets and lethal toxins will bewilder you!",
 		"team_pokemon_names": ["Ariados", "Venomoth", "Crobat"]
@@ -994,9 +1006,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"bruno_johto": {
 		"region": "Johto",
 		"gen": 2,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Bruno",
+		"trainer_name_es": "Bruno",
 		"intro": "¡El poder absoluto no conoce fronteras! ¡Siente la fuerza del combate!",
 		"intro_en": "Absolute power knows no boundaries! Feel the martial might!",
 		"team_pokemon_names": ["Hitmonchan", "Hitmontop", "Machamp"]
@@ -1004,9 +1018,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"karen": {
 		"region": "Johto",
 		"gen": 2,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
 		"trainer_name": "Karen",
+		"trainer_name_es": "Karen",
 		"intro": "Los Pokémon fuertes, los débiles... Esa es la visión egoísta de la gente. ¡Gana con tus favoritos!",
 		"intro_en": "Strong Pokémon. Weak Pokémon. That is only the selfish perception of people. Win with your favorites!",
 		"team_pokemon_names": ["Umbreon", "Gengar", "Houndoom"]
@@ -1014,9 +1030,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"sidney": {
 		"region": "Hoenn",
 		"gen": 3,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Sixto",
+		"trainer_name": "Sidney",
+		"trainer_name_es": "Sixto",
 		"trainer_name_en": "Sidney",
 		"intro": "¡Bienvenido a la Liga! ¡Divirtámonos al máximo con un combate deslumbrante!",
 		"intro_en": "Welcome to the League! Let's have a blast with an exhilarating clash!",
@@ -1025,9 +1043,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"phoebe": {
 		"region": "Hoenn",
 		"gen": 3,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Fátima",
+		"trainer_name": "Phoebe",
+		"trainer_name_es": "Fátima",
 		"trainer_name_en": "Phoebe",
 		"intro": "Mi vínculo con los espíritus es inquebrantable. ¿Podrás asustar a mis fantasmas?",
 		"intro_en": "My bond with the spirits is unbreakable. Can you frighten my ghosts!",
@@ -1036,9 +1056,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"glacia": {
 		"region": "Hoenn",
 		"gen": 3,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Nívea",
+		"trainer_name": "Glacia",
+		"trainer_name_es": "Nívea",
 		"trainer_name_en": "Glacia",
 		"intro": "He venido de tierras lejanas para templar mi corazón en el frío del combate.",
 		"intro_en": "I traveled from afar to temper my heart in the piercing frost of battle.",
@@ -1047,9 +1069,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"drake": {
 		"region": "Hoenn",
 		"gen": 3,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Dracón",
+		"trainer_name": "Drake",
+		"trainer_name_es": "Dracón",
 		"trainer_name_en": "Drake",
 		"intro": "En combate, lo que cuenta es un corazón puro y valiente. ¡Desata tu fuerza ante mis dragones!",
 		"intro_en": "In battle, a pure and courageous heart is everything. Face my dragons!",
@@ -1058,9 +1082,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"aaron": {
 		"region": "Sinnoh",
 		"gen": 4,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Alecrán",
+		"trainer_name": "Aaron",
+		"trainer_name_es": "Alecrán",
 		"trainer_name_en": "Aaron",
 		"intro": "¿Sabías que los Pokémon bicho son maravillosos y perfectos? ¡Te lo demostraré!",
 		"intro_en": "Did you know bug Pokémon are wonderful and perfected? Let me prove it!",
@@ -1069,9 +1095,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"bertha": {
 		"region": "Sinnoh",
 		"gen": 4,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Gaia",
+		"trainer_name": "Bertha",
+		"trainer_name_es": "Gaia",
 		"trainer_name_en": "Bertha",
 		"intro": "¡Jijiji! La tierra firme sobre la que pisas es sólida y paciente. ¡Muéstrame tu convicción!",
 		"intro_en": "Hehehe! The firm earth beneath you is resilient and patient. Show me your conviction!",
@@ -1080,9 +1108,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"flint": {
 		"region": "Sinnoh",
 		"gen": 4,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Fausto",
+		"trainer_name": "Flint",
+		"trainer_name_es": "Fausto",
 		"trainer_name_en": "Flint",
 		"intro": "¡Quiero ver arder tu pasión! ¡Un combate que consuma todo con sus llamas!",
 		"intro_en": "I want to see your passion ablaze! A battle that burns with supreme intensity!",
@@ -1091,9 +1121,11 @@ const ELITE_FOUR_ROSTER: Dictionary = {
 	"lucian": {
 		"region": "Sinnoh",
 		"gen": 4,
-		"trainer_title": "Alto Mando",
+		"trainer_title": "Elite Four",
+		"trainer_title_es": "Alto Mando",
 		"trainer_title_en": "Elite Four",
-		"trainer_name": "Del Risco",
+		"trainer_name": "Lucian",
+		"trainer_name_es": "Del Risco",
 		"trainer_name_en": "Lucian",
 		"intro": "Leer libros expande la mente; combatir expande los horizontes del alma.",
 		"intro_en": "Reading books broadens the mind; battling expands the soul's horizons.",
@@ -1111,7 +1143,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 1,
 				"trainer_title": "Bug Catcher",
+				"trainer_title_es": "Cazabichos",
 				"trainer_name": "Bug Catcher Sammy",
+				"trainer_name_es": "Cazabichos Sammy",
 				"intro": "Go, my bug Pokémon! String Shot won't let you escape!",
 				"outro": "My bug Pokémon couldn't hold on...",
 				"team_pokemon_names": ["Caterpie", "Weedle"]
@@ -1119,15 +1153,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 2,
 				"trainer_title": "Fisherman",
+				"trainer_title_es": "Pescador",
 				"trainer_name": "Fisherman Barny",
+				"trainer_name_es": "Pescador Barny",
 				"intro": "Splash all you want, but my water Pokémon fight hard!",
 				"outro": "Hook, line, and sinker... I lost!",
 				"team_pokemon_names": ["Magikarp", "Magikarp", "Goldeen"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Beautiful Girl",
+				"trainer_title": "Beauty",
+				"trainer_title_es": "Belleza",
 				"trainer_name": "Beauty Haley",
+				"trainer_name_es": "Belleza Haley",
 				"intro": "Aren't my baby Pokémon adorable? Don't underestimate their charm!",
 				"outro": "Oh no! My precious sweeties!",
 				"team_pokemon_names": ["Igglybuff", "Cleffa"]
@@ -1147,7 +1185,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 5,
 				"trainer_title": "Gym Leader Brock",
+				"trainer_title_es": "Líder Brock",
 				"trainer_name": "Gym Leader Brock",
+				"trainer_name_es": "Líder Brock",
 				"is_boss": true,
 				"badge_name": "Boulder Badge",
 				"intro": "I'm Brock, the Pewter Gym Leader! My rock-hard willpower will test your limits!",
@@ -1165,7 +1205,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 1,
 				"trainer_title": "Bird Keeper",
+				"trainer_title_es": "Ornitólogo",
 				"trainer_name": "Bird Keeper Perry",
+				"trainer_name_es": "Ornitólogo Perry",
 				"intro": "The sky belongs to my bird Pokémon! Spearow and Pidgey, dive in!",
 				"outro": "Grounded already? What a fierce flight!",
 				"team_pokemon_names": ["Spearow", "Pidgey"]
@@ -1173,7 +1215,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 2,
 				"trainer_title": "Lass",
+				"trainer_title_es": "Chica",
 				"trainer_name": "Lass Iris",
+				"trainer_name_es": "Chica Iris",
 				"intro": "Listen closely to my Jigglypuff's soothing melody... sleep tight!",
 				"outro": "My lullaby wasn't enough to stop you!",
 				"team_pokemon_names": ["Jigglypuff"]
@@ -1181,7 +1225,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 3,
 				"trainer_title": "Team Rocket Grunt",
+				"trainer_title_es": "Recluta Rocket",
 				"trainer_name": "Rocket Grunt",
+				"trainer_name_es": "Recluta Rocket",
 				"intro": "Hand over your rare cards! Ekans and Zubat, strike from the shadows!",
 				"outro": "Team Rocket is blasting off again?!",
 				"team_pokemon_names": ["Ekans", "Zubat"]
@@ -1189,7 +1235,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 4,
 				"trainer_title": "Hiker",
+				"trainer_title_es": "Montañista",
 				"trainer_name": "Hiker Marcos",
+				"trainer_name_es": "Montañista Marcos",
 				"intro": "Mt. Moon's boulders are tough, but my rock crew is tougher!",
 				"outro": "Crumbled to dust! You've got sheer power!",
 				"team_pokemon_names": ["Geodude", "Rhyhorn"]
@@ -1197,7 +1245,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 5,
 				"trainer_title": "Gym Leader Misty",
+				"trainer_title_es": "Líder Misty",
 				"trainer_name": "Gym Leader Misty",
+				"trainer_name_es": "Líder Misty",
 				"is_boss": true,
 				"badge_name": "Cascade Badge",
 				"intro": "I'm Misty, the Tomboyish Mermaid! My Water Pokémon will wash you away!",
@@ -1215,7 +1265,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 1,
 				"trainer_title": "Camper",
+				"trainer_title_es": "Campista",
 				"trainer_name": "Camper Drew",
+				"trainer_name_es": "Campista Drew",
 				"intro": "Watch your step! Sandshrew digs into battle with sandstorms and sharp claws!",
 				"outro": "Buried in defeat... you saw right through my defense!",
 				"team_pokemon_names": ["Sandshrew"]
@@ -1223,7 +1275,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 2,
 				"trainer_title": "Picnicker",
+				"trainer_title_es": "Dominguera",
 				"trainer_name": "Picnicker Diana",
+				"trainer_name_es": "Dominguera Diana",
 				"intro": "Aren't Clefairy and Pikachu the cutest? But don't underestimate their spark!",
 				"outro": "Oh no, our spark fizzled out!",
 				"team_pokemon_names": ["Clefairy", "Pikachu"]
@@ -1231,7 +1285,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 3,
 				"trainer_title": "Sailor",
+				"trainer_title_es": "Marinero",
 				"trainer_name": "Sailor Dwayne",
+				"trainer_name_es": "Marinero Dwayne",
 				"intro": "Ahoy! The S.S. Anne is full of tough sailors. Poliwhirl, deliver a tidal punch!",
 				"outro": "Washed overboard! What a solid fighter you are!",
 				"team_pokemon_names": ["Poliwhirl"]
@@ -1239,7 +1295,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 4,
 				"trainer_title": "Black Belt",
+				"trainer_title_es": "Karateka",
 				"trainer_name": "Black Belt Toru",
+				"trainer_name_es": "Karateka Toru",
 				"intro": "Martial arts focus! Mankey and Machop, show them our rigorous training!",
 				"outro": "Hoo-hah! Your combat technique was superior!",
 				"team_pokemon_names": ["Mankey", "Machop"]
@@ -1247,7 +1305,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 5,
 				"trainer_title": "Rival",
+				"trainer_title_es": "Rival",
 				"trainer_name": "Rival Blue",
+				"trainer_name_es": "Rival Azul",
 				"intro": "Hey! Still trailing behind me? Charmeleon and Ivysaur will show you true power!",
 				"outro": "What?! How did you get this strong already? Smell ya later!",
 				"team_pokemon_names": ["Charmeleon", "Ivysaur"]
@@ -1255,7 +1315,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 6,
 				"trainer_title": "Team Rocket Grunt",
+				"trainer_title_es": "Recluta Rocket",
 				"trainer_name": "Rocket Grunt Jax",
+				"trainer_name_es": "Recluta Rocket Jax",
 				"intro": "Team Rocket's shadows lurk everywhere! Arbok and Persian, take their Pokémon!",
 				"outro": "Blast! Boss Giovanni won't be happy with this failure!",
 				"team_pokemon_names": ["Arbok", "Persian"]
@@ -1263,7 +1325,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 7,
 				"trainer_title": "Gym Leader Lt. Surge",
+				"trainer_title_es": "Líder Lt. Surge",
 				"trainer_name": "Gym Leader Lt. Surge",
+				"trainer_name_es": "Líder Lt. Surge",
 				"is_boss": true,
 				"badge_name": "Thunder Badge",
 				"intro": "Ten-hut! I'm Lt. Surge, the Lightning American! Electric Pokémon saved me in war... they'll shock you into submission!",
@@ -1281,7 +1345,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 1,
 				"trainer_title": "Youngster",
+				"trainer_title_es": "Joven",
 				"trainer_name": "Youngster Joey",
+				"trainer_name_es": "Joven Joey",
 				"intro": "My Sandshrew and Rattata are full of energy! Think you can keep up?",
 				"outro": "Whoa, you're pretty tough! Good match!",
 				"team_pokemon_names": ["Sandshrew", "Rattata"]
@@ -1289,7 +1355,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 2,
 				"trainer_title": "PokéManiac",
+				"trainer_title_es": "Pokémaníaco",
 				"trainer_name": "PokéManiac Miguel",
+				"trainer_name_es": "Pokémaníaco Miguel",
 				"intro": "Electricity, magnets, and static spheres! My electric trio will shock you!",
 				"outro": "My circuit breaker tripped! What overwhelming power!",
 				"team_pokemon_names": ["Voltorb", "Magnemite", "Pikachu"]
@@ -1297,7 +1365,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 3,
 				"trainer_title": "Hiker",
+				"trainer_title_es": "Montañista",
 				"trainer_name": "Hiker Clark",
+				"trainer_name_es": "Montañista Clark",
 				"intro": "Rock-solid determination! Rhyhorn and Graveler, crush their spirit with sheer force!",
 				"outro": "Even the toughest boulders crumble against your power!",
 				"team_pokemon_names": ["Rhyhorn", "Graveler"]
@@ -1305,7 +1375,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 4,
 				"trainer_title": "Bird Keeper",
+				"trainer_title_es": "Ornitólogo",
 				"trainer_name": "Bird Keeper Donald",
+				"trainer_name_es": "Ornitólogo Donald",
 				"intro": "Look up to the sky! Pidgeotto and Fearow rule the winds with razor-sharp talons!",
 				"outro": "Shot down from the sky! What remarkable speed you have!",
 				"team_pokemon_names": ["Pidgeotto", "Fearow"]
@@ -1313,7 +1385,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 5,
 				"trainer_title": "Rich Girl",
+				"trainer_title_es": "Chica Rica",
 				"trainer_name": "Rich Girl Chloe",
+				"trainer_name_es": "Chica Rica Chloe",
 				"intro": "Only the most elegant and pampered Pokémon belong on my team! Clefairy and Jigglypuff, show them true class!",
 				"outro": "Unbelievable! My precious darlings were defeated?!",
 				"team_pokemon_names": ["Clefairy", "Jigglypuff"]
@@ -1321,7 +1395,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 6,
 				"trainer_title": "Rival",
+				"trainer_title_es": "Rival",
 				"trainer_name": "Rival Blue",
+				"trainer_name_es": "Rival Azul",
 				"intro": "You made it all the way to Celadon? Alakazam's intellect and Blastoise's hydro cannons will blast you back to Pallet Town!",
 				"outro": "What?! No way! You got lucky again... but don't think you're ahead of me! Smell ya later!",
 				"team_pokemon_names": ["Alakazam", "Blastoise"]
@@ -1329,7 +1405,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 7,
 				"trainer_title": "Tunnel Explorer",
+				"trainer_title_es": "Explorador de Túneles",
 				"trainer_name": "Spelunker Gordon",
+				"trainer_name_es": "Espeleólogo Gordon",
 				"intro": "Deep beneath the dark Rock Tunnel, the ground trembles! Digglet and Dugtrio, strike from underground!",
 				"outro": "Dug right into defeat... You conquered the darkness of Rock Tunnel!",
 				"team_pokemon_names": ["Digglet", "Dugtrio"]
@@ -1337,7 +1415,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 			{
 				"stage_num": 8,
 				"trainer_title": "Gym Leader Erika",
+				"trainer_title_es": "Líder Erika",
 				"trainer_name": "Gym Leader Erika",
+				"trainer_name_es": "Líder Erika",
 				"is_boss": true,
 				"badge_name": "Rainbow Badge",
 				"intro": "Hello... Welcome to Celadon Gym. I am Erika, a student of the delicate art of flower arranging. My nature Pokémon bloom with fierce grace. Shall we begin?",
@@ -1362,7 +1442,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 1,
 						"trainer_title": "Rocket Grunt",
+						"trainer_title_es": "Recluta Rocket",
 						"trainer_name": "Rocket Grunt",
+						"trainer_name_es": "Recluta Rocket",
 						"intro": "Hey you! You're snooping around Team Rocket's secret hideout! Zubat, Rattata, Ekans, attack!",
 						"outro": "Ugh... Don't think Boss Giovanni won't hear about this!",
 						"team_pokemon_names": ["Zubat", "Rattata", "Ekans"]
@@ -1370,7 +1452,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 2,
 						"trainer_title": "Rocket Scientist",
+						"trainer_title_es": "Científico Rocket",
 						"trainer_name": "Rocket Scientist",
+						"trainer_name_es": "Científico Rocket",
 						"intro": "Our scientific experiments on Pokémon are top secret! Elekid, Magnemite, Voltorb, overload!",
 						"outro": "My scientific calculations failed... what tremendous energy!",
 						"team_pokemon_names": ["Elekid", "Magnemite", "Voltorb"]
@@ -1378,7 +1462,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 3,
 						"trainer_title": "Rocket Commander",
+						"trainer_title_es": "Comandante Rocket",
 						"trainer_name": "Rocket Commander",
+						"trainer_name_es": "Comandante Rocket",
 						"intro": "I am a Team Rocket Commander! Raticate's sharp fangs and Arbok's poison will finish you!",
 						"outro": "Inconceivable! Beaten by an ordinary trainer?!",
 						"team_pokemon_names": ["Raticate", "Arbok"]
@@ -1386,15 +1472,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 4,
 						"trainer_title": "Rocket Commander",
+						"trainer_title_es": "Comandante Rocket",
 						"trainer_name": "Rocket Commander",
+						"trainer_name_es": "Comandante Rocket",
 						"intro": "You won't reach the Boss! Golbat, screech from the darkness! Electabuzz, shock them to pieces!",
 						"outro": "No... Boss Giovanni, forgive my failure!",
 						"team_pokemon_names": ["Golbat", "Electabuzz"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Líder Giovanni",
-						"trainer_name": "Líder Giovanni",
+						"trainer_title": "Boss Giovanni",
+						"trainer_title_es": "Líder Giovanni",
+						"trainer_name": "Boss Giovanni",
+						"trainer_name_es": "Líder Giovanni",
 						"is_boss": true,
 						"has_super_potion": true,
 						"intro": "So you've intruded into my private office. I am Giovanni, the leader of Team Rocket! Taste true overwhelming force!",
@@ -1413,17 +1503,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Exorcista Novato",
-						"trainer_name": "Exorcista Novato",
+						"trainer_title": "Novice Channeler",
+						"trainer_title_es": "Exorcista Novato",
+						"trainer_name": "Novice Channeler",
+						"trainer_name_es": "Exorcista Novato",
 						"intro": "Be gone, intruder! The spirits of Pokémon Tower are restless! Ghastly, emerge!",
 						"outro": "The spirits have been calmed...",
 						"team_pokemon_names": ["Ghastly", "Ghastly"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Exorcista Aprendiz",
+						"trainer_title": "Apprentice Channeler",
 						"trainer_title_es": "Exorcista Aprendiz",
-						"trainer_name": "Exorcista Aprendiz",
+						"trainer_name": "Apprentice Channeler",
 						"trainer_name_es": "Exorcista Aprendiz",
 						"intro": "Cold chills echo through the tower stairs... Ghastly and Cubone, keep intruders away!",
 						"intro_es": "Un escalofrío recorre las escaleras de la torre... ¡Ghastly y Cubone, ahuyenten al intruso!",
@@ -1433,24 +1525,30 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Exorcista Veterano",
-						"trainer_name": "Exorcista Veterano",
+						"trainer_title": "Veteran Channeler",
+						"trainer_title_es": "Exorcista Veterano",
+						"trainer_name": "Veteran Channeler",
+						"trainer_name_es": "Exorcista Veterano",
 						"intro": "You cannot hide from the paranormal! Ghastly and Haunter, envelop them in spectral mist!",
 						"outro": "Such fearless conviction!",
 						"team_pokemon_names": ["Ghastly", "Haunter"]
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Exorcista Chamán",
-						"trainer_name": "Exorcista Chamán",
+						"trainer_title": "Shaman Channeler",
+						"trainer_title_es": "Exorcista Chamán",
+						"trainer_name": "Shaman Channeler",
+						"trainer_name_es": "Exorcista Chamán",
 						"intro": "Hehehe... Two shadows approach from the spirit realm! Haunter, curse them!",
 						"outro": "The spectral veil has lifted!",
 						"team_pokemon_names": ["Haunter", "Haunter"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Entrenador Poseído",
-						"trainer_name": "Entrenador Poseído",
+						"trainer_title": "Possessed Trainer",
+						"trainer_title_es": "Entrenador Poseído",
+						"trainer_name": "Possessed Trainer",
+						"trainer_name_es": "Entrenador Poseído",
 						"is_boss": true,
 						"intro": "G-GIVE... US... PEACE... Sandshrew, Marowak and Gengar, claim this soul!",
 						"outro": "Thank you... The fog in my mind has finally cleared! Take this sacred Poké Flute!",
@@ -1468,24 +1566,30 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Domador",
-						"trainer_name": "Domador",
+						"trainer_title": "Tamer",
+						"trainer_title_es": "Domador",
+						"trainer_name": "Tamer",
+						"trainer_name_es": "Domador",
 						"intro": "My beasts strike with blinding poison speed! Ekans, Venonat, Zubat, attack!",
 						"outro": "My poisonous beasts were outmatched!",
 						"team_pokemon_names": ["Ekans", "Venonat", "Zubat"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Malabarista",
-						"trainer_name": "Malabarista",
+						"trainer_title": "Juggler",
+						"trainer_title_es": "Malabarista",
+						"trainer_name": "Juggler",
+						"trainer_name_es": "Malabarista",
 						"intro": "Step right up! Toxic gas and psychic tricks! Koffing, Drowzee, Hypno, confuse them!",
 						"outro": "My juggling balls dropped! You saw right through our tricks!",
 						"team_pokemon_names": ["Koffing", "Drowzee", "Hypno"]
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Líder Koga",
-						"trainer_name": "Líder Koga",
+						"trainer_title": "Gym Leader Koga",
+						"trainer_title_es": "Líder Koga",
+						"trainer_name": "Gym Leader Koga",
+						"trainer_name_es": "Líder Koga",
 						"is_boss": true,
 						"badge_name": "Soul Badge",
 						"intro": "Fwahahaha! A mere child challenges me, Koga the poisonous ninja master? My Muk, Weezing, and Venomoth will suffocate you in toxins!",
@@ -1512,7 +1616,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 1,
 						"trainer_title": "Rocket Grunt",
+						"trainer_title_es": "Recluta Rocket",
 						"trainer_name": "Rocket Grunt",
+						"trainer_name_es": "Recluta Rocket",
 						"intro": "The entire Silph Co. building is under Team Rocket's command! Ekans and Zubat, take down this trespasser!",
 						"outro": "How did you push through our perimeter?!",
 						"team_pokemon_names": ["Ekans", "Zubat"]
@@ -1520,7 +1626,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 2,
 						"trainer_title": "Rocket Grunt",
+						"trainer_title_es": "Recluta Rocket",
 						"trainer_name": "Rocket Grunt",
+						"trainer_name_es": "Recluta Rocket",
 						"intro": "You won't make it to the upper executive floors! Koffing, choke them with smoke! Arbok, strike!",
 						"outro": "Our defensive barricade was shattered!",
 						"team_pokemon_names": ["Koffing", "Arbok"]
@@ -1528,7 +1636,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 3,
 						"trainer_title": "Rocket Grunt",
+						"trainer_title_es": "Recluta Rocket",
 						"trainer_name": "Rocket Grunt",
+						"trainer_name_es": "Recluta Rocket",
 						"intro": "Sludge and hardened shells! Grimer and Kakuna, block this staircase!",
 						"outro": "Even Kakuna's Iron Defense couldn't stop you...",
 						"team_pokemon_names": ["Grimer", "Kakuna"]
@@ -1536,7 +1646,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 4,
 						"trainer_title": "Rocket Scientist",
+						"trainer_title_es": "Científico Rocket",
 						"trainer_name": "Rocket Scientist",
+						"trainer_name_es": "Científico Rocket",
 						"intro": "Silph Co.'s Master Ball technology belongs to us! Magmar's intense heat and Electivire's high voltage will fry you!",
 						"outro": "My electrical calculations failed completely!",
 						"team_pokemon_names": ["Magmar", "Electivire"]
@@ -1544,15 +1656,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 5,
 						"trainer_title": "Rocket Commander",
+						"trainer_title_es": "Comandante Rocket",
 						"trainer_name": "Rocket Commander",
+						"trainer_name_es": "Comandante Rocket",
 						"intro": "You've caused enough trouble in this corporate tower! Raticate, Arbok, and Weezing, wipe out this meddler!",
 						"outro": "Impossible! To think our elite squad was overcome!",
 						"team_pokemon_names": ["Raticate", "Arbok", "Weezing"]
 					},
 					{
 						"stage_num": 6,
-						"trainer_title": "Líder Giovanni",
-						"trainer_name": "Líder Giovanni",
+						"trainer_title": "Boss Giovanni",
+						"trainer_title_es": "Líder Giovanni",
+						"trainer_name": "Boss Giovanni",
+						"trainer_name_es": "Líder Giovanni",
 						"is_boss": true,
 						"super_potions": 2,
 						"intro": "So you have cornered me here in the president's office... Impressive. But I, Giovanni, will not abandon our ambition! Rhydon, Persian, Kangaskhan, crush them without mercy!",
@@ -1571,32 +1687,40 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Psíquico Novato",
-						"trainer_name": "Psíquico Novato",
+						"trainer_title": "Novice Psychic",
+						"trainer_title_es": "Psíquico Novato",
+						"trainer_name": "Novice Psychic",
+						"trainer_name_es": "Psíquico Novato",
 						"intro": "I sensed your thoughts as soon as you stepped through the warp panel! Abra, Slowpoke, Drowzee, confound them!",
 						"outro": "My telepathic vision was blurred by your willpower!",
 						"team_pokemon_names": ["Abra", "Slowpoke", "Drowzee"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Psíquico Veterano",
-						"trainer_name": "Psíquico Veterano",
+						"trainer_title": "Veteran Psychic",
+						"trainer_title_es": "Psíquico Veterano",
+						"trainer_name": "Veteran Psychic",
+						"trainer_name_es": "Psíquico Veterano",
 						"intro": "Mime Jr. and Smoochum will enchant your senses, while Kadabra bends reality! Can you comprehend our psychic waves?",
 						"outro": "Such clarity and sharp focus!",
 						"team_pokemon_names": ["Mime Jr.", "Smoochum", "Kadabra"]
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Psíquico Veterano",
-						"trainer_name": "Psíquico Veterano",
+						"trainer_title": "Veteran Psychic",
+						"trainer_title_es": "Psíquico Veterano",
+						"trainer_name": "Veteran Psychic",
+						"trainer_name_es": "Psíquico Veterano",
 						"intro": "Frosty psychic illusions and pendulum hypnoses! Jynx and Hypno, induce them into an endless trance!",
 						"outro": "Your mental resolve snapped our hypnosis!",
 						"team_pokemon_names": ["Jynx", "Hypno"]
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Líder Sabrina",
-						"trainer_name": "Líder Sabrina",
+						"trainer_title": "Gym Leader Sabrina",
+						"trainer_title_es": "Líder Sabrina",
+						"trainer_name": "Gym Leader Sabrina",
+						"trainer_name_es": "Líder Sabrina",
 						"is_boss": true,
 						"badge_name": "Marsh Badge",
 						"intro": "I had a vision of your arrival. I dislike meaningless fighting, but my telekinetic powers will test your soul. Venomoth, Mr. Mime, Alakazam... show them true psychic mastery!",
@@ -1615,17 +1739,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Luchador",
-						"trainer_name": "Luchador Ken",
+						"trainer_title": "Black Belt",
+						"trainer_title_es": "Luchador",
+						"trainer_name": "Black Belt Ken",
+						"trainer_name_es": "Luchador Ken",
 						"intro": "Hiyah! We blend martial discipline with sheer power! Machop, Mankey, and Abra, engage!",
 						"outro": "Your fighting spirit was truly remarkable!",
 						"team_pokemon_names": ["Machop", "Mankey", "Abra"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Luchador",
+						"trainer_title": "Black Belt",
 						"trainer_title_es": "Luchador",
-						"trainer_name": "Luchador Hiro",
+						"trainer_name": "Black Belt Hiro",
 						"trainer_name_es": "Luchador Hiro",
 						"intro": "A true martial artist never skips the basics! Mankey and Machop, sharpen your stance!",
 						"intro_es": "¡Un verdadero artista marcial nunca descuida las bases! ¡Mankey y Machop, en guardia!",
@@ -1635,24 +1761,30 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Luchador",
-						"trainer_name": "Luchador Ryu",
+						"trainer_title": "Black Belt",
+						"trainer_title_es": "Luchador",
+						"trainer_name": "Black Belt Ryu",
+						"trainer_name_es": "Luchador Ryu",
 						"intro": "Fists of iron and relentless rage! Machoke and Primeape, show them real muscle!",
 						"outro": "Down for the count! What explosive impact!",
 						"team_pokemon_names": ["Machoke", "Primeape"]
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Luchador",
-						"trainer_name": "Luchador Mike",
+						"trainer_title": "Black Belt",
+						"trainer_title_es": "Luchador",
+						"trainer_name": "Black Belt Mike",
+						"trainer_name_es": "Luchador Mike",
 						"intro": "Legs as sharp as blades, punches as swift as lightning! Hitmonlee and Hitmonchan, strike with perfection!",
 						"outro": "Our signature forms were countered with absolute precision!",
 						"team_pokemon_names": ["Hitmonlee", "Hitmonchan"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Campeón del Dojo",
-						"trainer_name": "Campeón Koichi",
+						"trainer_title": "Dojo Master",
+						"trainer_title_es": "Campeón del Dojo",
+						"trainer_name": "Karate Master Koichi",
+						"trainer_name_es": "Campeón Koichi",
 						"is_boss": true,
 						"intro": "I am Koichi, Karate Master of this PokéDojo! Pinsir's crushing grip and Machamp's four-fisted barrage shall test your ultimate mastery! En garde!",
 						"outro": "Magnificent! You have bested our Dojo! As tradition dictates, accept our rarest martial champions!",
@@ -1677,40 +1809,50 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Domador",
-						"trainer_name": "Domador Cole",
+						"trainer_title": "Tamer",
+						"trainer_title_es": "Domador",
+						"trainer_name": "Tamer Cole",
+						"trainer_name_es": "Domador Cole",
 						"intro": "Watch your step in this burnt mansion! Ekans and Vulpix, strike from the shadows!",
 						"outro": "My flames and fangs couldn't stop your team!",
 						"team_pokemon_names": ["Ekans", "Vulpix"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Pokénerd",
-						"trainer_name": "Pokénerd Leo",
+						"trainer_title": "Super Nerd",
+						"trainer_title_es": "Pokénerd",
+						"trainer_name": "Super Nerd Leo",
+						"trainer_name_es": "Pokénerd Leo",
 						"intro": "Electricity sparks in the rubble! Pikachu and Jolteon, discharge maximum voltage!",
 						"outro": "Our circuits blew! Super high voltage!",
 						"team_pokemon_names": ["Pikachu", "Jolteon"]
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Grunt del Equipo Rocket",
-						"trainer_name": "Grunt del Equipo Rocket",
+						"trainer_title": "Team Rocket Grunt",
+						"trainer_title_es": "Recluta del Equipo Rocket",
+						"trainer_name": "Team Rocket Grunt",
+						"trainer_name_es": "Recluta del Equipo Rocket",
 						"intro": "Team Rocket searches for the secret cloning diary! Growlithe, burn them! Muk, swallow them in sludge!",
 						"outro": "Boss Giovanni won't like this...",
 						"team_pokemon_names": ["Growlithe", "Muk"]
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Pokéfán",
-						"trainer_name": "Pokéfán Nora",
+						"trainer_title": "Poké Fan",
+						"trainer_title_es": "Pokéfán",
+						"trainer_name": "Poké Fan Nora",
+						"trainer_name_es": "Pokéfán Nora",
 						"intro": "Aren't fairy Pokémon so adorable yet fiercely strong? Wigglytuff and Clefable, show your charm!",
 						"outro": "My darlings lost! You have immense fortitude!",
 						"team_pokemon_names": ["Wigglytuff", "Clefable"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Montañista",
-						"trainer_name": "Montañista Bronson",
+						"trainer_title": "Hiker",
+						"trainer_title_es": "Montañista",
+						"trainer_name": "Hiker Bronson",
+						"trainer_name_es": "Montañista Bronson",
 						"intro": "Heavy rocks and tough muscle! Machop, Nidorino, and Golem, roll right over them!",
 						"outro": "My rock-hard wall was shattered!",
 						"team_pokemon_names": ["Machop", "Nidorino", "Golem"]
@@ -1718,7 +1860,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					{
 						"stage_num": 6,
 						"trainer_title": "Rival",
+						"trainer_title_es": "Rival",
 						"trainer_name": "Rival Blue",
+						"trainer_name_es": "Rival Azul",
 						"is_boss": true,
 						"intro": "Hey, you made it all the way out to Cinnabar? I was checking the mansion secrets! Kadabra, Charizard, and Pidgeot, let's crush them! Smell ya later!",
 						"outro": "No way! You survived Charizard's flames?! Fine... but Blaine is way tougher than me! Don't get cocky!",
@@ -1736,40 +1880,50 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Domador",
-						"trainer_name": "Domador Vince",
+						"trainer_title": "Tamer",
+						"trainer_title_es": "Domador",
+						"trainer_name": "Tamer Vince",
+						"trainer_name_es": "Domador Vince",
 						"intro": "Fiery sparks and feral fangs! Ponyta, Ekans, and Rattata, rush in!",
 						"outro": "Burned out in seconds!",
 						"team_pokemon_names": ["Ponyta", "Ekans", "Rattata"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Montañista",
-						"trainer_name": "Montañista Dusty",
+						"trainer_title": "Hiker",
+						"trainer_title_es": "Montañista",
+						"trainer_name": "Hiker Dusty",
+						"trainer_name_es": "Montañista Dusty",
 						"intro": "Volcanic magma creates the hardest minerals! Geodude, Nidorina, and Graveler, endure and strike!",
 						"outro": "Cooled down and cracked open!",
 						"team_pokemon_names": ["Geodude", "Nidorina", "Graveler"]
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Pokéexperto",
-						"trainer_name": "Pokéexperto Derek",
+						"trainer_title": "Ace Trainer",
+						"trainer_title_es": "Pokéexperto",
+						"trainer_name": "Ace Trainer Derek",
+						"trainer_name_es": "Pokéexperto Derek",
 						"intro": "A single titan with colossal endurance and crushing power! Snorlax, awaken and dominate!",
 						"outro": "Snorlax was toppled! Extraordinary tactics!",
 						"team_pokemon_names": ["Snorlax"]
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Luchador",
-						"trainer_name": "Luchador Bruno",
+						"trainer_title": "Black Belt",
+						"trainer_title_es": "Luchador",
+						"trainer_name": "Black Belt Bruno",
+						"trainer_name_es": "Luchador Bruno",
 						"intro": "Blazing fists and relentless aggression! Machoke and Primeape, unleash cross chops!",
 						"outro": "Knocked out! Your strength is undisputed!",
 						"team_pokemon_names": ["Machoke", "Primeape"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Líder Blaine",
-						"trainer_name": "Líder Blaine",
+						"trainer_title": "Gym Leader Blaine",
+						"trainer_title_es": "Líder Blaine",
+						"trainer_name": "Gym Leader Blaine",
+						"trainer_name_es": "Líder Blaine",
 						"is_boss": true,
 						"badge_name": "Volcano Badge",
 						"intro": "Hah! I am Blaine, the hot-headed quiz master! You better have Burn Heal ready! Growlithe, Rapidash, and the scorching fire of Arcanine will reduce your chances to ashes!",
@@ -1865,25 +2019,29 @@ const ADVENTURE_EPISODES: Dictionary = {
 		"stages": [
 			{
 				"stage_num": 1,
-				"trainer_title": "Joven Chano",
-				"trainer_name": "Joven Chano",
+				"trainer_title": "Youngster Joey",
+				"trainer_title_es": "Joven Chano",
+				"trainer_name": "Youngster Joey",
+				"trainer_name_es": "Joven Chano",
 				"intro": "¡Mi Rattata es el mejor de todos! ¡Está en el 1% superior de los Rattata! ¡Observa!",
 				"outro": "¿Qué?! ¡Pero si mi Rattata nunca había perdido!",
 				"team_pokemon_names": ["Rattata", "Sentret"]
 			},
 			{
 				"stage_num": 2,
-				"trainer_title": "Sabio de la Torre",
-				"trainer_name": "Sabio Nico",
+				"trainer_title": "Tower Sage",
+				"trainer_title_es": "Sabio de la Torre",
+				"trainer_name": "Sage Nico",
+				"trainer_name_es": "Sabio Nico",
 				"intro": "La torre se mece como un Bellsprout ante la tormenta... ¡Siente nuestra calma!",
 				"outro": "Tu espíritu se mantiene firme como los cimientos de la torre.",
 				"team_pokemon_names": ["Bellsprout", "Hoothoot"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Ornitólogo",
+				"trainer_title": "Bird Keeper",
 				"trainer_title_es": "Ornitólogo",
-				"trainer_name": "Ornitólogo Abe",
+				"trainer_name": "Bird Keeper Abe",
 				"trainer_name_es": "Ornitólogo Abe",
 				"intro": "¡Antes de retar a Pegaso debes enfrentar a las aves del Gimnasio Malvalona! ¡Pidgey y Spearow, ataque ala!",
 				"intro_es": "¡Antes de retar a Pegaso debes enfrentar a las aves del Gimnasio Malvalona! ¡Pidgey y Spearow, ataque ala!",
@@ -1893,16 +2051,20 @@ const ADVENTURE_EPISODES: Dictionary = {
 			},
 			{
 				"stage_num": 4,
-				"trainer_title": "Líder de los Sabios",
-				"trainer_name": "Líder Li",
+				"trainer_title": "Elder Sage",
+				"trainer_title_es": "Líder de los Sabios",
+				"trainer_name": "Elder Li",
+				"trainer_name_es": "Líder Li",
 				"intro": "Solo los dignos alcanzan la cima. ¡Demuestra tu comunión con los espíritus!",
 				"outro": "Tienes la bendición de la torre. Ve y desafía los cielos.",
 				"team_pokemon_names": ["Bellsprout", "Ghastly"]
 			},
 			{
 				"stage_num": 5,
-				"trainer_title": "Líder Pegaso",
-				"trainer_name": "Líder Pegaso",
+				"trainer_title": "Gym Leader Falkner",
+				"trainer_title_es": "Líder Pegaso",
+				"trainer_name": "Gym Leader Falkner",
+				"trainer_name_es": "Líder Pegaso",
 				"is_boss": true,
 				"badge_name": "Zephyr Badge",
 				"badge_name_es": "Medalla Céfiro",
@@ -1923,40 +2085,50 @@ const ADVENTURE_EPISODES: Dictionary = {
 		"stages": [
 			{
 				"stage_num": 1,
-				"trainer_title": "Cazabichos",
-				"trainer_name": "Cazabichos Josh",
+				"trainer_title": "Bug Catcher",
+				"trainer_title_es": "Cazabichos",
+				"trainer_name": "Bug Catcher Josh",
+				"trainer_name_es": "Cazabichos Josh",
 				"intro": "¡Los bichos de Azalea son los más rápidos del bosque! ¡Ledyba y Spinarak, piquen!",
 				"outro": "¡Auch! ¡Nuestras redes no pudieron atraparte!",
 				"team_pokemon_names": ["Ledyba", "Spinarak"]
 			},
 			{
 				"stage_num": 2,
-				"trainer_title": "Recluta Rocket",
-				"trainer_name": "Recluta Rocket",
+				"trainer_title": "Rocket Grunt",
+				"trainer_title_es": "Recluta Rocket",
+				"trainer_name": "Rocket Grunt",
+				"trainer_name_es": "Recluta Rocket",
 				"intro": "¡Llegas tarde, mocoso! ¡Las colas de Slowpoke se venden por una fortuna en el mercado negro!",
 				"outro": "¡Maldita sea! ¡El jefe Protón no estará contento!",
 				"team_pokemon_names": ["Ekans", "Koffing"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Ejecutivo Rocket Protón",
-				"trainer_name": "Ejecutivo Protón",
+				"trainer_title": "Rocket Executive Proton",
+				"trainer_title_es": "Ejecutivo Rocket Protón",
+				"trainer_name": "Executive Proton",
+				"trainer_name_es": "Ejecutivo Protón",
 				"intro": "¡Soy Protón, el ejecutivo más despiadado del Team Rocket! ¿Te atreves a meterte en nuestros negocios?",
 				"outro": "Grr... ¡No cantes victoria! ¡El Team Rocket renacerá de las sombras!",
 				"team_pokemon_names": ["Zubat", "Koffing"]
 			},
 			{
 				"stage_num": 4,
-				"trainer_title": "Gemelos del Bosque Ilex",
-				"trainer_name": "Gemelos Amy & May",
+				"trainer_title": "Ilex Forest Twins",
+				"trainer_title_es": "Gemelos del Bosque Ilex",
+				"trainer_name": "Twins Amy & May",
+				"trainer_name_es": "Gemelos Amy & May",
 				"intro": "¡Cuidamos el santuario del guardián del bosque! ¡Combate con nosotras!",
 				"outro": "¡Vaya! ¡Eres muy fuerte!",
 				"team_pokemon_names": ["Hoppip", "Paras"]
 			},
 			{
 				"stage_num": 5,
-				"trainer_title": "Líder Antón",
-				"trainer_name": "Líder Antón",
+				"trainer_title": "Gym Leader Bugsy",
+				"trainer_title_es": "Líder Antón",
+				"trainer_name": "Gym Leader Bugsy",
+				"trainer_name_es": "Líder Antón",
 				"is_boss": true,
 				"badge_name": "Hive Badge",
 				"badge_name_es": "Medalla Colmena",
@@ -1977,40 +2149,50 @@ const ADVENTURE_EPISODES: Dictionary = {
 		"stages": [
 			{
 				"stage_num": 1,
-				"trainer_title": "Árbol Misterioso",
-				"trainer_name": "Sudowoodo Silvestre",
+				"trainer_title": "Mysterious Tree",
+				"trainer_title_es": "Árbol Misterioso",
+				"trainer_name": "Wild Sudowoodo",
+				"trainer_name_es": "Sudowoodo Silvestre",
 				"intro": "¡El árbol misterioso de la Ruta 36 cobra vida al regarlo! ¡Es un Sudowoodo enfurecido!",
 				"outro": "¡Sudowoodo se calma y huye hacia el follaje!",
 				"team_pokemon_names": ["Sudowoodo"]
 			},
 			{
 				"stage_num": 2,
-				"trainer_title": "Entrenador del Parque",
-				"trainer_name": "Entrenador Nick",
+				"trainer_title": "Park Trainer",
+				"trainer_title_es": "Entrenador del Parque",
+				"trainer_name": "Trainer Nick",
+				"trainer_name_es": "Entrenador Nick",
 				"intro": "¡Bienvenido al Concurso de Captura de Bichos del Parque Nacional! ¡Yanma y Spinarak van por el primer puesto!",
 				"outro": "¡Vaya puntuación de combate! Mereces el premio mayor.",
 				"team_pokemon_names": ["Yanma", "Spinarak"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Chica Bonita",
-				"trainer_name": "Chica Bonita Victoria",
+				"trainer_title": "Beauty",
+				"trainer_title_es": "Chica Bonita",
+				"trainer_name": "Beauty Victoria",
+				"trainer_name_es": "Chica Bonita Victoria",
 				"intro": "¿Te gustan los trucos impredecibles? ¡El Metrónomo de mi Clefairy te dejará boquiabierto!",
 				"outro": "¡Ay no! ¡Salió el movimiento equivocado!",
 				"team_pokemon_names": ["Clefairy"]
 			},
 			{
 				"stage_num": 4,
-				"trainer_title": "Animadora del Gimnasio",
-				"trainer_name": "Animadora Bridget",
+				"trainer_title": "Gym Lass",
+				"trainer_title_es": "Animadora del Gimnasio",
+				"trainer_name": "Lass Bridget",
+				"trainer_name_es": "Animadora Bridget",
 				"intro": "¡Ciudad Trigal tiene el gimnasio más dulce y tierno! ¡Snubbull y Jigglypuff, a la carga!",
 				"outro": "¡Blanca te va a dar una lección que no olvidarás!",
 				"team_pokemon_names": ["Snubbull", "Jigglypuff"]
 			},
 			{
 				"stage_num": 5,
-				"trainer_title": "Líder Blanca",
-				"trainer_name": "Líder Blanca",
+				"trainer_title": "Gym Leader Whitney",
+				"trainer_title_es": "Líder Blanca",
+				"trainer_name": "Gym Leader Whitney",
+				"trainer_name_es": "Líder Blanca",
 				"is_boss": true,
 				"badge_name": "Plain Badge",
 				"badge_name_es": "Medalla Planicie",
@@ -2031,40 +2213,50 @@ const ADVENTURE_EPISODES: Dictionary = {
 		"stages": [
 			{
 				"stage_num": 1,
-				"trainer_title": "Médium",
-				"trainer_name": "Médium Martha",
+				"trainer_title": "Medium",
+				"trainer_title_es": "Médium",
+				"trainer_name": "Medium Martha",
+				"trainer_name_es": "Médium Martha",
 				"intro": "Los espíritus susurran historias del fuego y la torre... ¡Escucha su mensaje espectral!",
 				"outro": "Tu aura disipa las sombras de este santuario.",
 				"team_pokemon_names": ["Drowzee", "Ghastly"]
 			},
 			{
 				"stage_num": 2,
-				"trainer_title": "Investigador Eusine",
-				"trainer_name": "Investigador Eusine",
+				"trainer_title": "Mystic Seeker Eusine",
+				"trainer_title_es": "Investigador Eusine",
+				"trainer_name": "Mystic Seeker Eusine",
+				"trainer_name_es": "Investigador Eusine",
 				"intro": "¡He seguido el rastro de Suicune por todo Johto! ¿Eres tú quien despertó a las tres bestias legendarias?",
 				"outro": "¡Un talento digno de un maestro! Seguiré buscando a Suicune en el norte.",
 				"team_pokemon_names": ["Drowzee", "Electrode"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Sombra de la Torre",
-				"trainer_name": "Espíritu Espectral",
+				"trainer_title": "Tower Shadow",
+				"trainer_title_es": "Sombra de la Torre",
+				"trainer_name": "Spectral Spirit",
+				"trainer_name_es": "Espíritu Espectral",
 				"intro": "¡Las cenizas de la torre aún arden con rencor! ¡Gastly y Misdreavus atacarán desde la oscuridad!",
 				"outro": "Las llamas se apagan en paz...",
 				"team_pokemon_names": ["Ghastly", "Misdreavus"]
 			},
 			{
 				"stage_num": 4,
-				"trainer_title": "Chica Kimono Sayo",
-				"trainer_name": "Chica Kimono Sayo",
+				"trainer_title": "Kimono Girl Sayo",
+				"trainer_title_es": "Chica Kimono Sayo",
+				"trainer_name": "Kimono Girl Sayo",
+				"trainer_name_es": "Chica Kimono Sayo",
 				"intro": "Danzamos en el Teatro de Danza de Ciudad Iris. ¡Admira el equilibrio entre la luz de Espeon y la noche de Umbreon!",
 				"outro": "Una danza de combate exquisita.",
 				"team_pokemon_names": ["Espeon", "Umbreon"]
 			},
 			{
 				"stage_num": 5,
-				"trainer_title": "Líder Morti",
-				"trainer_name": "Líder Morti",
+				"trainer_title": "Gym Leader Morty",
+				"trainer_title_es": "Líder Morti",
+				"trainer_name": "Gym Leader Morty",
+				"trainer_name_es": "Líder Morti",
 				"is_boss": true,
 				"badge_name": "Fog Badge",
 				"badge_name_es": "Medalla Niebla",
@@ -2085,48 +2277,60 @@ const ADVENTURE_EPISODES: Dictionary = {
 		"stages": [
 			{
 				"stage_num": 1,
-				"trainer_title": "Marinero del Faro",
-				"trainer_name": "Marinero Ernest",
+				"trainer_title": "Lighthouse Sailor",
+				"trainer_title_es": "Marinero del Faro",
+				"trainer_name": "Sailor Ernest",
+				"trainer_name_es": "Marinero Ernest",
 				"intro": "¡El faro está a oscuras y Amphy está débil! ¡Poliwag y Machop, mantengan despejadas las escaleras!",
 				"outro": "¡Mis músculos no aguantaron el viaje!",
 				"team_pokemon_names": ["Poliwag", "Machop"]
 			},
 			{
 				"stage_num": 2,
-				"trainer_title": "Caballero del Faro",
-				"trainer_name": "Caballero Alfred",
+				"trainer_title": "Lighthouse Gentleman",
+				"trainer_title_es": "Caballero del Faro",
+				"trainer_name": "Gentleman Alfred",
+				"trainer_name_es": "Caballero Alfred",
 				"intro": "Subir hasta la cima requiere elegancia y compostura. ¡Growlithe y Ponyta, al rescate!",
 				"outro": "Un combate sumamente caballeroso.",
 				"team_pokemon_names": ["Growlithe", "Ponyta"]
 			},
 			{
 				"stage_num": 3,
-				"trainer_title": "Pescador Tully",
-				"trainer_name": "Pescador Tully",
+				"trainer_title": "Fisherman Tully",
+				"trainer_title_es": "Pescador Tully",
+				"trainer_name": "Fisherman Tully",
+				"trainer_name_es": "Pescador Tully",
 				"intro": "¡Los remolinos submarinos ocultan criaturas formidables! ¡Tentacool y Corsola, salpiquen!",
 				"outro": "¡Me diste vuelta el barco con esa potencia!",
 				"team_pokemon_names": ["Tentacool", "Corsola"]
 			},
 			{
 				"stage_num": 4,
-				"trainer_title": "Buceadora Katie",
-				"trainer_name": "Buceadora Katie",
+				"trainer_title": "Swimmer Katie",
+				"trainer_title_es": "Buceadora Katie",
+				"trainer_name": "Swimmer Katie",
+				"trainer_name_es": "Buceadora Katie",
 				"intro": "Las corrientes de Orquídea son veloces como el agua. ¡Mareep y Seadra, adelante!",
 				"outro": "¡Qué brazada más fuerte tienes!",
 				"team_pokemon_names": ["Mareep", "Seadra"]
 			},
 			{
 				"stage_num": 5,
-				"trainer_title": "Karateka del Dojo",
-				"trainer_name": "Karateka Yoshi",
+				"trainer_title": "Dojo Black Belt",
+				"trainer_title_es": "Karateka del Dojo",
+				"trainer_name": "Black Belt Yoshi",
+				"trainer_name_es": "Karateka Yoshi",
 				"intro": "¡En Ciudad Orquídea rompemos rocas con las manos vacías! ¡Hitmonlee y Machop, golpe certero!",
 				"outro": "¡Osu! ¡Tu disciplina supera a la mía!",
 				"team_pokemon_names": ["Machop", "Hitmonlee"]
 			},
 			{
 				"stage_num": 6,
-				"trainer_title": "Líder Aníbal",
-				"trainer_name": "Líder Aníbal",
+				"trainer_title": "Gym Leader Chuck",
+				"trainer_title_es": "Líder Aníbal",
+				"trainer_name": "Gym Leader Chuck",
+				"trainer_name_es": "Líder Aníbal",
 				"is_boss": true,
 				"badge_name": "Storm Badge",
 				"badge_name_es": "Medalla Tormenta",
@@ -2156,9 +2360,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Recluta Rocket",
+						"trainer_title": "Rocket Grunt",
 						"trainer_title_es": "Recluta Rocket",
-						"trainer_name": "Recluta Rocket",
+						"trainer_name": "Rocket Grunt",
 						"trainer_name_es": "Recluta Rocket",
 						"intro": "¡Alto ahí! ¡Los pasadizos bajo Ciudad Trigal pertenecen ahora al Team Rocket! ¡Rattata y Zubat, ataquen!",
 						"intro_es": "¡Alto ahí! ¡Los pasadizos bajo Ciudad Trigal pertenecen ahora al Team Rocket! ¡Rattata y Zubat, ataquen!",
@@ -2168,17 +2372,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Científico Rocket",
-						"trainer_name": "Científico Mitch",
+						"trainer_title": "Rocket Scientist",
+						"trainer_title_es": "Científico Rocket",
+						"trainer_name": "Scientist Mitch",
+						"trainer_name_es": "Científico Mitch",
 						"intro": "¡Nuestros experimentos sónicos enloquecerán a los Pokémon! ¡Magnemite y Grimer, ataquen!",
 						"outro": "¡Nuestra tecnología de ondas falló!",
 						"team_pokemon_names": ["Magnemite", "Grimer"]
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Ladrón del Túnel",
+						"trainer_title": "Tunnel Burglar",
 						"trainer_title_es": "Ladrón del Túnel",
-						"trainer_name": "Ladrón Duncan",
+						"trainer_name": "Burglar Duncan",
 						"trainer_name_es": "Ladrón Duncan",
 						"intro": "¡Jejeje! ¡Los interruptores del almacén están cerrados bajo llave! ¡Koffing, Ekans y Zubat, a la carga!",
 						"intro_es": "¡Jejeje! ¡Los interruptores del almacén están cerrados bajo llave! ¡Koffing, Ekans y Zubat, a la carga!",
@@ -2188,9 +2394,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Recluta Élite Rocket",
+						"trainer_title": "Elite Rocket Grunt",
 						"trainer_title_es": "Recluta Élite Rocket",
-						"trainer_name": "Recluta Élite Rocket",
+						"trainer_name": "Elite Rocket Grunt",
 						"trainer_name_es": "Recluta Élite Rocket",
 						"intro": "¡Nadie se acerca a la oficina del falso Director! ¡Raticate y Golbat, acaben con este intruso!",
 						"intro_es": "¡Nadie se acerca a la oficina del falso Director! ¡Raticate y Golbat, acaben con este intruso!",
@@ -2200,8 +2406,10 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Falso Director",
-						"trainer_name": "Ejecutivo Petrel (Disfraz)",
+						"trainer_title": "Fake Director",
+						"trainer_title_es": "Falso Director",
+						"trainer_name": "Executive Petrel (Disguise)",
+						"trainer_name_es": "Ejecutivo Petrel (Disfraz)",
 						"intro": "¡Jajaja! ¿Creíste que era el verdadero Director de la Torre? ¡Soy Petrel, el maestro del disfraz!",
 						"outro": "¡Toma la Llave del Sótano si te atreves! ¡Mis camaradas te detendrán en la torre!",
 						"team_pokemon_names": ["Koffing", "Weezing"]
@@ -2218,9 +2426,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Recluta Rocket",
+						"trainer_title": "Rocket Grunt",
 						"trainer_title_es": "Recluta Rocket",
-						"trainer_name": "Recluta Rocket",
+						"trainer_name": "Rocket Grunt",
 						"trainer_name_es": "Recluta Rocket",
 						"intro": "¡La planta baja de la Torre Radio está bloqueada! ¡Rattata y Zubat, detengan al entrometido!",
 						"intro_es": "¡La planta baja de la Torre Radio está bloqueada! ¡Rattata y Zubat, detengan al entrometido!",
@@ -2230,9 +2438,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Guardia Rocket",
+						"trainer_title": "Rocket Guard",
 						"trainer_title_es": "Guardia Rocket",
-						"trainer_name": "Guardia Rocket",
+						"trainer_name": "Rocket Guard",
 						"trainer_name_es": "Guardia Rocket",
 						"intro": "¡Nadie interrumpe nuestra transmisión especial! ¡Ekans y Grimer, bloqueen el estudio!",
 						"intro_es": "¡Nadie interrumpe nuestra transmisión especial! ¡Ekans y Grimer, bloqueen el estudio!",
@@ -2242,9 +2450,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Científico Rocket",
+						"trainer_title": "Rocket Scientist",
 						"trainer_title_es": "Científico Rocket",
-						"trainer_name": "Científico Rich",
+						"trainer_name": "Scientist Rich",
 						"trainer_name_es": "Científico Rich",
 						"intro": "¡Estamos amplificando la antena al máximo voltaje! ¡Magnemite y Voltorb, sobrecarga!",
 						"intro_es": "¡Estamos amplificando la antena al máximo voltaje! ¡Magnemite y Voltorb, sobrecarga!",
@@ -2254,16 +2462,20 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Ejecutivo Petrel",
-						"trainer_name": "Ejecutivo Petrel",
+						"trainer_title": "Executive Petrel",
+						"trainer_title_es": "Ejecutivo Petrel",
+						"trainer_name": "Executive Petrel",
+						"trainer_name_es": "Ejecutivo Petrel",
 						"intro": "¡No permitiremos que nadie interrumpa nuestra llamada a Giovanni! ¡Houndour y Koffing, elimínenlo!",
 						"outro": "¡El jefe Archer en el mirador se encargará de ti!",
 						"team_pokemon_names": ["Houndour", "Koffing"]
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Comandante Archer",
-						"trainer_name": "Comandante Archer",
+						"trainer_title": "Executive Archer",
+						"trainer_title_es": "Comandante Archer",
+						"trainer_name": "Executive Archer",
+						"trainer_name_es": "Comandante Archer",
 						"intro": "¡Hemos tomado la señal de toda Johto para llamar a nuestro líder Giovanni! ¡El Team Rocket jamás morirá!",
 						"outro": "¡Giovanni... te hemos fallado de nuevo! ¡Retirada general!",
 						"team_pokemon_names": ["Houndour", "Houndoom"]
@@ -2280,16 +2492,20 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Aprendiz del Gimnasio",
-						"trainer_name": "Marinero Owen",
+						"trainer_title": "Gym Apprentice",
+						"trainer_title_es": "Aprendiz del Gimnasio",
+						"trainer_name": "Sailor Owen",
+						"trainer_name_es": "Marinero Owen",
 						"intro": "¡Antes de enfrentar a la Líder Yasmina tendrás que superar nuestra guardia de acero y electricidad!",
 						"outro": "¡Tu equipo está listo para enfrentar a Steelix!",
 						"team_pokemon_names": ["Magnemite", "Voltorb"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Líder Yasmina",
-						"trainer_name": "Líder Yasmina",
+						"trainer_title": "Gym Leader Jasmine",
+						"trainer_title_es": "Líder Yasmina",
+						"trainer_name": "Gym Leader Jasmine",
+						"trainer_name_es": "Líder Yasmina",
 						"is_boss": true,
 						"badge_name": "Mineral Badge",
 						"badge_name_es": "Medalla Mineral",
@@ -2321,17 +2537,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Guardia Rocket",
-						"trainer_name": "Guardia Rocket",
+						"trainer_title": "Rocket Guard",
+						"trainer_title_es": "Guardia Rocket",
+						"trainer_name": "Rocket Guard",
+						"trainer_name_es": "Guardia Rocket",
 						"intro": "¡La contraseña no te servirá de nada! ¡Zubat y Grimer, custodia de perímetro!",
 						"outro": "¡Lance y este entrenador rompieron la puerta!",
 						"team_pokemon_names": ["Zubat", "Grimer"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Recluta Rocket",
+						"trainer_title": "Rocket Grunt",
 						"trainer_title_es": "Recluta Rocket",
-						"trainer_name": "Recluta Rocket",
+						"trainer_name": "Rocket Grunt",
 						"trainer_name_es": "Recluta Rocket",
 						"intro": "¡Activaron las alarmas de las estatuas Persian! ¡Rattata y Koffing, cierren el pasillo!",
 						"intro_es": "¡Activaron las alarmas de las estatuas Persian! ¡Rattata y Koffing, cierren el pasillo!",
@@ -2341,9 +2559,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Científico Rocket",
+						"trainer_title": "Rocket Scientist",
 						"trainer_title_es": "Científico Rocket",
-						"trainer_name": "Científico Ross",
+						"trainer_name": "Scientist Ross",
 						"trainer_name_es": "Científico Ross",
 						"intro": "¡Nuestras ondas de radio fuerzan la evolución de los Pokémon del Lago! ¡Magnemite, Voltorb y Grimer, defiendan la consola!",
 						"intro_es": "¡Nuestras ondas de radio fuerzan la evolución de los Pokémon del Lago! ¡Magnemite, Voltorb y Grimer, defiendan la consola!",
@@ -2353,9 +2571,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Comandante Rocket",
+						"trainer_title": "Rocket Executive",
 						"trainer_title_es": "Comandante Rocket",
-						"trainer_name": "Comandante Rocket",
+						"trainer_name": "Rocket Executive",
 						"trainer_name_es": "Comandante Rocket",
 						"intro": "¡No dejaré que tú ni Lance lleguen al generador principal! ¡Golbat y Raticate, ataque total!",
 						"intro_es": "¡No dejaré que tú ni Lance lleguen al generador principal! ¡Golbat y Raticate, ataque total!",
@@ -2365,8 +2583,10 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Ejecutiva Ariana",
-						"trainer_name": "Ejecutiva Ariana",
+						"trainer_title": "Executive Ariana",
+						"trainer_title_es": "Ejecutiva Ariana",
+						"trainer_name": "Executive Ariana",
+						"trainer_name_es": "Ejecutiva Ariana",
 						"intro": "¡Nadie apaga nuestro generador de evolución forzada! ¡Prepárense para ser aniquilados!",
 						"outro": "¡Malditos sean! ¡El generador está destruido!",
 						"team_pokemon_names": ["Ekans", "Weezing"]
@@ -2383,16 +2603,20 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Esquiadora",
-						"trainer_name": "Esquiadora Roxanne",
+						"trainer_title": "Skier",
+						"trainer_title_es": "Esquiadora",
+						"trainer_name": "Skier Roxanne",
+						"trainer_name_es": "Esquiadora Roxanne",
 						"intro": "¡El hielo de Caoba no perdona ningún resbalón! ¡Swinub y Delibird, ventisca!",
 						"outro": "¡Qué cálido combate a pesar del frío!",
 						"team_pokemon_names": ["Swinub", "Delibird"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Líder Fredo",
-						"trainer_name": "Líder Fredo",
+						"trainer_title": "Gym Leader Pryce",
+						"trainer_title_es": "Líder Fredo",
+						"trainer_name": "Gym Leader Pryce",
+						"trainer_name_es": "Líder Fredo",
 						"is_boss": true,
 						"badge_name": "Glacier Badge",
 						"badge_name_es": "Medalla Glaciar",
@@ -2424,17 +2648,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Montañero",
-						"trainer_name": "Montañero Devin",
+						"trainer_title": "Hiker",
+						"trainer_title_es": "Montañero",
+						"trainer_name": "Hiker Devin",
+						"trainer_name_es": "Montañero Devin",
 						"intro": "¡Ten cuidado con los carámbanos! ¡Smoochum y Swinub, viento helado!",
 						"outro": "¡Vaya paso firme tienes!",
 						"team_pokemon_names": ["Smoochum", "Swinub"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Esquiadora",
+						"trainer_title": "Skier",
 						"trainer_title_es": "Esquiadora",
-						"trainer_name": "Esquiadora Clara",
+						"trainer_name": "Skier Clara",
 						"trainer_name_es": "Esquiadora Clara",
 						"intro": "¡Si te deslizas sin rumbo quedarás atrapado en la escarcha! ¡Seel y Swinub, nieve polvo!",
 						"intro_es": "¡Si te deslizas sin rumbo quedarás atrapado en la escarcha! ¡Seel y Swinub, nieve polvo!",
@@ -2444,9 +2670,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Montañero",
+						"trainer_title": "Hiker",
 						"trainer_title_es": "Montañero",
-						"trainer_name": "Montañero Hugo",
+						"trainer_name": "Hiker Hugo",
 						"trainer_name_es": "Montañero Hugo",
 						"intro": "¡Las rocas congeladas de este túnel esconden grandes desafíos! ¡Zubat y Delibird, adelante!",
 						"intro_es": "¡Las rocas congeladas de este túnel esconden grandes desafíos! ¡Zubat y Delibird, adelante!",
@@ -2456,9 +2682,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Explorador Ártico",
+						"trainer_title": "Arctic Explorer",
 						"trainer_title_es": "Explorador Ártico",
-						"trainer_name": "Explorador Erik",
+						"trainer_name": "Explorer Erik",
 						"trainer_name_es": "Explorador Erik",
 						"intro": "¡El frío del fondo de la Ruta Helada congela hasta el acero! ¡Golbat y Delibird, ráfaga polar!",
 						"intro_es": "¡El frío del fondo de la Ruta Helada congela hasta el acero! ¡Golbat y Delibird, ráfaga polar!",
@@ -2468,8 +2694,10 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Explorador de Élite",
-						"trainer_name": "Entrenador Paul",
+						"trainer_title": "Ace Explorer",
+						"trainer_title_es": "Explorador de Élite",
+						"trainer_name": "Ace Trainer Paul",
+						"trainer_name_es": "Entrenador Paul",
 						"intro": "Solo los mejores entrenadores llegan a Ciudad Endrino. ¡Sneasel y Seadra, ataque coordinado!",
 						"outro": "¡Estás listo para el Gimnasio Dragón!",
 						"team_pokemon_names": ["Sneasel", "Seadra"]
@@ -2486,16 +2714,20 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Domador de Dragones",
-						"trainer_name": "Domador Cody",
+						"trainer_title": "Dragon Tamer",
+						"trainer_title_es": "Domador de Dragones",
+						"trainer_name": "Dragon Tamer Cody",
+						"trainer_name_es": "Domador Cody",
 						"intro": "¡Descendemos del clan de dragones de Lance! ¡Dratini y Horsea, ráfaga de dragón!",
 						"outro": "¡Débora no tendrá piedad contigo!",
 						"team_pokemon_names": ["Dratini", "Horsea"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Líder Débora",
-						"trainer_name": "Líder Débora",
+						"trainer_title": "Gym Leader Clair",
+						"trainer_title_es": "Líder Débora",
+						"trainer_name": "Gym Leader Clair",
+						"trainer_name_es": "Líder Débora",
 						"is_boss": true,
 						"intro": "¡Soy Débora, la mejor maestra de dragones del mundo! Ni siquiera Lance puede vencerme fácilmente. ¡Mi Kingdra te hará añicos!",
 						"outro": "¿Perdí yo?! ¡Imposible! ¡No puedo aceptarlo! ¡No te daré ninguna medalla hasta que los Venerables de la Cueva del Dragón te juzguen!",
@@ -2513,17 +2745,19 @@ const ADVENTURE_EPISODES: Dictionary = {
 				"stages": [
 					{
 						"stage_num": 1,
-						"trainer_title": "Aprendiz del Santuario",
-						"trainer_name": "Aprendiz del Clan Dragón",
+						"trainer_title": "Shrine Apprentice",
+						"trainer_title_es": "Aprendiz del Santuario",
+						"trainer_name": "Dragon Clan Apprentice",
+						"trainer_name_es": "Aprendiz del Clan Dragón",
 						"intro": "Solo quienes respetan a los dragones pueden acceder al altar. ¡Dratini y Horsea, pongan a prueba su espíritu!",
 						"outro": "Tu vínculo es digno. Avanza por las aguas sagradas.",
 						"team_pokemon_names": ["Dratini", "Horsea"]
 					},
 					{
 						"stage_num": 2,
-						"trainer_title": "Discípulo del Santuario",
+						"trainer_title": "Shrine Disciple",
 						"trainer_title_es": "Discípulo del Santuario",
-						"trainer_name": "Discípulo Darío",
+						"trainer_name": "Disciple Dario",
 						"trainer_name_es": "Discípulo Darío",
 						"intro": "¡Incluso el más humilde Magikarp sueña con remontar la cascada! ¡Magikarp y Dratini, adelante!",
 						"intro_es": "¡Incluso el más humilde Magikarp sueña con remontar la cascada! ¡Magikarp y Dratini, adelante!",
@@ -2533,9 +2767,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 3,
-						"trainer_title": "Domadragones",
+						"trainer_title": "Dragon Tamer",
 						"trainer_title_es": "Domadragones",
-						"trainer_name": "Domadragones Kenji",
+						"trainer_name": "Dragon Tamer Kenji",
 						"trainer_name_es": "Domadragones Kenji",
 						"intro": "¡Dos crías de dragón unidas en perfecta armonía! ¡Dratini, muestren su fuerza ancestral!",
 						"intro_es": "¡Dos crías de dragón unidas en perfecta armonía! ¡Dratini, muestren su fuerza ancestral!",
@@ -2545,9 +2779,9 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 4,
-						"trainer_title": "Guardiana del Altar",
+						"trainer_title": "Altar Guardian",
 						"trainer_title_es": "Guardiana del Altar",
-						"trainer_name": "Guardiana Elena",
+						"trainer_name": "Guardian Elena",
 						"trainer_name_es": "Guardiana Elena",
 						"intro": "Las corrientes del santuario protegen la entrada al altar mayor. ¡Seadra y Dratini, furia del remolino!",
 						"intro_es": "Las corrientes del santuario protegen la entrada al altar mayor. ¡Seadra y Dratini, furia del remolino!",
@@ -2557,8 +2791,10 @@ const ADVENTURE_EPISODES: Dictionary = {
 					},
 					{
 						"stage_num": 5,
-						"trainer_title": "Venerable del Santuario",
-						"trainer_name": "Venerable del Clan Dragón",
+						"trainer_title": "Shrine Elder",
+						"trainer_title_es": "Venerable del Santuario",
+						"trainer_name": "Dragon Clan Elder",
+						"trainer_name_es": "Venerable del Clan Dragón",
 						"is_boss": true,
 						"badge_name": "Rising Badge",
 						"badge_name_es": "Medalla Dragón",

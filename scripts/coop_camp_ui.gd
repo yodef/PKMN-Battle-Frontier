@@ -1,0 +1,629 @@
+class_name CoopCampUI
+extends Control
+
+## Self-contained Online Co-op 2v2 Lobby & Shared Camp UI.
+## Supports Team Rocket Raid (6 battles) and Duo League (9 battles),
+## 2-Pokémon team selection (no Legendaries), 3-item personal bag cap,
+## in-camp shop/heal/evolution, and synchronized Dual-Ready battle launch.
+
+const _CoopData = preload("res://scripts/coop_campaign_data.gd")
+const _UIStyle = preload("res://scripts/ui_style.gd")
+const _TrackScript = preload("res://scripts/campaign_track_diagram.gd")
+
+signal request_team_edit
+signal request_close
+
+var selected_adv_id: String = "team_rocket"
+var _my_ready: bool = false
+var _launching_battle: bool = false
+
+# UI nodes
+var _panel: PanelContainer
+var _title_lbl: Label
+var _status_lbl: Label
+var _lobby_box: VBoxContainer
+var _camp_box: VBoxContainer
+var _code_input: LineEdit
+var _adv_rocket_btn: Button
+var _adv_duo_btn: Button
+var _camp_code_lbl: Label
+var _camp_track: Control
+var _camp_next_lbl: RichTextLabel
+var _my_team_box: VBoxContainer
+var _partner_team_box: VBoxContainer
+var _bag_lbl: Label
+var _shop_row: HBoxContainer
+var _btn_ready: Button
+
+func _ready() -> void:
+	name = "OnlineCoopModal"
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	z_index = 55
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_ui()
+	_connect_online_signals()
+	refresh_ui()
+
+func _exit_tree() -> void:
+	_disconnect_online_signals()
+
+func _connect_online_signals() -> void:
+	if not OnlineManager.coop_state_updated.is_connected(_on_coop_state_updated):
+		OnlineManager.coop_state_updated.connect(_on_coop_state_updated)
+	if not OnlineManager.coop_battle_launch.is_connected(_on_coop_battle_launch):
+		OnlineManager.coop_battle_launch.connect(_on_coop_battle_launch)
+	if not OnlineManager.coop_partner_left.is_connected(_on_coop_partner_left):
+		OnlineManager.coop_partner_left.connect(_on_coop_partner_left)
+	if not OnlineManager.coop_error.is_connected(_on_coop_error):
+		OnlineManager.coop_error.connect(_on_coop_error)
+
+func _disconnect_online_signals() -> void:
+	if OnlineManager.coop_state_updated.is_connected(_on_coop_state_updated):
+		OnlineManager.coop_state_updated.disconnect(_on_coop_state_updated)
+	if OnlineManager.coop_battle_launch.is_connected(_on_coop_battle_launch):
+		OnlineManager.coop_battle_launch.disconnect(_on_coop_battle_launch)
+	if OnlineManager.coop_partner_left.is_connected(_on_coop_partner_left):
+		OnlineManager.coop_partner_left.disconnect(_on_coop_partner_left)
+	if OnlineManager.coop_error.is_connected(_on_coop_error):
+		OnlineManager.coop_error.disconnect(_on_coop_error)
+
+func _build_ui() -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.05, 0.09, 0.90)
+	add_child(bg)
+
+	var outer := MarginContainer.new()
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer.add_theme_constant_override("margin_left", 14)
+	outer.add_theme_constant_override("margin_right", 14)
+	outer.add_theme_constant_override("margin_top", 20)
+	outer.add_theme_constant_override("margin_bottom", 20)
+	add_child(outer)
+
+	_panel = PanelContainer.new()
+	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.07, 0.10, 0.16, 0.98), Color("#38BDF8"), 12, 2, 12, 12))
+	outer.add_child(_panel)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_theme_constant_override("separation", 8)
+	_panel.add_child(root_vb)
+
+	# Header
+	var hdr := HBoxContainer.new()
+	root_vb.add_child(hdr)
+	_title_lbl = Label.new()
+	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_lbl.add_theme_font_size_override("font_size", 16)
+	_title_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	hdr.add_child(_title_lbl)
+
+	var btn_x := Button.new()
+	btn_x.text = "✖"
+	btn_x.custom_minimum_size = Vector2(32, 28)
+	_UIStyle.apply_button(btn_x, Color("#7F1D1D"), Color("#EF4444"), 6, 1)
+	btn_x.pressed.connect(_on_leave_pressed)
+	hdr.add_child(btn_x)
+
+	_status_lbl = Label.new()
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.add_theme_font_size_override("font_size", 11)
+	_status_lbl.add_theme_color_override("font_color", Color("#93C5FD"))
+	root_vb.add_child(_status_lbl)
+
+	# Scroll body
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 420)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(scroll)
+
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	scroll.add_child(body)
+
+	# === LOBBY BOX (Before creating/joining room) ===
+	_lobby_box = VBoxContainer.new()
+	_lobby_box.add_theme_constant_override("separation", 10)
+	body.add_child(_lobby_box)
+
+	var adv_hdr := Label.new()
+	adv_hdr.name = "AdvHdr"
+	adv_hdr.add_theme_font_size_override("font_size", 13)
+	adv_hdr.add_theme_color_override("font_color", Color("#FDE047"))
+	_lobby_box.add_child(adv_hdr)
+
+	_adv_rocket_btn = Button.new()
+	_adv_rocket_btn.custom_minimum_size = Vector2(0, 62)
+	_adv_rocket_btn.add_theme_font_size_override("font_size", 12)
+	_adv_rocket_btn.pressed.connect(func():
+		selected_adv_id = "team_rocket"
+		refresh_ui()
+	)
+	_lobby_box.add_child(_adv_rocket_btn)
+
+	_adv_duo_btn = Button.new()
+	_adv_duo_btn.custom_minimum_size = Vector2(0, 62)
+	_adv_duo_btn.add_theme_font_size_override("font_size", 12)
+	_adv_duo_btn.pressed.connect(func():
+		selected_adv_id = "duo_league"
+		refresh_ui()
+	)
+	_lobby_box.add_child(_adv_duo_btn)
+
+	var btn_edit_team := Button.new()
+	btn_edit_team.name = "BtnEditTeam"
+	btn_edit_team.custom_minimum_size = Vector2(0, 38)
+	btn_edit_team.add_theme_font_size_override("font_size", 12)
+	_UIStyle.apply_button(btn_edit_team, Color("#1E3A5F"), Color("#60A5FA"), 8, 1)
+	btn_edit_team.pressed.connect(func():
+		request_team_edit.emit()
+	)
+	_lobby_box.add_child(btn_edit_team)
+
+	var btn_create := Button.new()
+	btn_create.name = "BtnCreateCoop"
+	btn_create.custom_minimum_size = Vector2(0, 44)
+	btn_create.add_theme_font_size_override("font_size", 14)
+	_UIStyle.apply_button(btn_create, Color("#15803D"), Color("#4ADE80"), 8, 2)
+	btn_create.pressed.connect(_on_create_room_pressed)
+	_lobby_box.add_child(btn_create)
+
+	var join_panel := PanelContainer.new()
+	join_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.09, 0.13, 0.21, 0.95), Color("#334155"), 8, 1, 10, 8))
+	_lobby_box.add_child(join_panel)
+	var join_vb := VBoxContainer.new()
+	join_vb.add_theme_constant_override("separation", 6)
+	join_panel.add_child(join_vb)
+	var join_lbl := Label.new()
+	join_lbl.name = "JoinLbl"
+	join_lbl.add_theme_font_size_override("font_size", 12)
+	join_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
+	join_vb.add_child(join_lbl)
+
+	var join_row := HBoxContainer.new()
+	join_row.add_theme_constant_override("separation", 6)
+	join_vb.add_child(join_row)
+	_code_input = LineEdit.new()
+	_code_input.placeholder_text = "XXXX"
+	_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_code_input.custom_minimum_size = Vector2(0, 36)
+	join_row.add_child(_code_input)
+
+	var btn_join := Button.new()
+	btn_join.name = "BtnJoinCoop"
+	btn_join.custom_minimum_size = Vector2(120, 36)
+	btn_join.add_theme_font_size_override("font_size", 12)
+	_UIStyle.apply_button(btn_join, Color("#1D4ED8"), Color("#60A5FA"), 6, 1)
+	btn_join.pressed.connect(_on_join_room_pressed)
+	join_row.add_child(btn_join)
+
+	# === SHARED CO-OP CAMP BOX ===
+	_camp_box = VBoxContainer.new()
+	_camp_box.add_theme_constant_override("separation", 8)
+	_camp_box.visible = false
+	body.add_child(_camp_box)
+
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 6)
+	_camp_box.add_child(code_row)
+	_camp_code_lbl = Label.new()
+	_camp_code_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_camp_code_lbl.add_theme_font_size_override("font_size", 13)
+	_camp_code_lbl.add_theme_color_override("font_color", Color("#FACC15"))
+	code_row.add_child(_camp_code_lbl)
+
+	var btn_copy := Button.new()
+	btn_copy.name = "BtnCopyCode"
+	btn_copy.text = "📋"
+	btn_copy.custom_minimum_size = Vector2(74, 28)
+	btn_copy.add_theme_font_size_override("font_size", 11)
+	_UIStyle.apply_button(btn_copy, Color("#1E293B"), Color("#38BDF8"), 6, 1)
+	btn_copy.pressed.connect(func():
+		DisplayServer.clipboard_set(OnlineManager.coop_code)
+		_status_lbl.text = GameData.tr_text("Code copied: %s" % OnlineManager.coop_code, "Código copiado: %s" % OnlineManager.coop_code)
+	)
+	code_row.add_child(btn_copy)
+
+	_camp_track = _TrackScript.new()
+	_camp_box.add_child(_camp_track)
+
+	var next_panel := PanelContainer.new()
+	next_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.11, 0.08, 0.16, 0.96), Color("#A855F7"), 8, 1, 8, 6))
+	_camp_box.add_child(next_panel)
+	_camp_next_lbl = RichTextLabel.new()
+	_camp_next_lbl.bbcode_enabled = true
+	_camp_next_lbl.fit_content = true
+	_camp_next_lbl.add_theme_font_size_override("normal_font_size", 11)
+	next_panel.add_child(_camp_next_lbl)
+
+	# My Team Panel
+	var my_panel := PanelContainer.new()
+	my_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.13, 0.19, 0.96), Color("#22C55E"), 8, 1, 8, 6))
+	_camp_box.add_child(my_panel)
+	_my_team_box = VBoxContainer.new()
+	_my_team_box.add_theme_constant_override("separation", 5)
+	my_panel.add_child(_my_team_box)
+
+	# Partner Team Panel
+	var part_panel := PanelContainer.new()
+	part_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.09, 0.11, 0.18, 0.96), Color("#38BDF8"), 8, 1, 8, 6))
+	_camp_box.add_child(part_panel)
+	_partner_team_box = VBoxContainer.new()
+	_partner_team_box.add_theme_constant_override("separation", 5)
+	part_panel.add_child(_partner_team_box)
+
+	# Mini Camp Shop & Bag (MAX 3 ITEMS!)
+	var shop_panel := PanelContainer.new()
+	shop_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.10, 0.12, 0.16, 0.96), Color("#F59E0B"), 8, 1, 8, 6))
+	_camp_box.add_child(shop_panel)
+	var shop_vb := VBoxContainer.new()
+	shop_vb.add_theme_constant_override("separation", 5)
+	shop_panel.add_child(shop_vb)
+	_bag_lbl = Label.new()
+	_bag_lbl.add_theme_font_size_override("font_size", 11)
+	_bag_lbl.add_theme_color_override("font_color", Color("#FDE047"))
+	shop_vb.add_child(_bag_lbl)
+	_shop_row = HBoxContainer.new()
+	_shop_row.add_theme_constant_override("separation", 5)
+	shop_vb.add_child(_shop_row)
+
+	# Bottom Ready Button
+	_btn_ready = Button.new()
+	_btn_ready.custom_minimum_size = Vector2(0, 44)
+	_btn_ready.add_theme_font_size_override("font_size", 14)
+	_btn_ready.pressed.connect(_on_toggle_ready_pressed)
+	_camp_box.add_child(_btn_ready)
+
+func refresh_ui() -> void:
+	if str(OnlineManager.coop_state.get("status", "")) != "COOP_BATTLE":
+		_launching_battle = false
+	var is_es = GameData.is_spanish()
+	var in_room = OnlineManager.is_in_coop and not OnlineManager.coop_code.is_empty()
+	_lobby_box.visible = not in_room
+	_camp_box.visible = in_room
+
+	_title_lbl.text = "🤝 CO-OP 2v2 CAMPAIGNS" if not is_es else "🤝 CAMPAÑAS CO-OP 2v2"
+
+	if not in_room:
+		var team_names: Array[String] = []
+		for p in GameData.coop_my_team_state:
+			team_names.append(str(p.get("name", "PKMN")))
+		var team_str = ", ".join(team_names) if not team_names.is_empty() else ("(Sin equipo)" if is_es else "(No team)")
+		_status_lbl.text = ("Tu equipo actual: %s  |  Sin Legendarios  |  Mochila máx. 3 objetos" if is_es else "Your team: %s  |  No Legendaries  |  Max 3 bag items") % team_str
+
+		var adv_hdr = _lobby_box.find_child("AdvHdr", true, false) as Label
+		if adv_hdr:
+			adv_hdr.text = "1. Elige la Aventura Cooperativa:" if is_es else "1. Choose Co-op Adventure:"
+
+		var r_info = _CoopData.ADVENTURES["team_rocket"]
+		var d_info = _CoopData.ADVENTURES["duo_league"]
+		_adv_rocket_btn.text = ("🚀 %s\n%s" % [r_info["title_es" if is_es else "title_en"], r_info["subtitle_es" if is_es else "subtitle_en"]])
+		_adv_duo_btn.text = ("🏆 %s\n%s" % [d_info["title_es" if is_es else "title_en"], d_info["subtitle_es" if is_es else "subtitle_en"]])
+		_UIStyle.apply_button(_adv_rocket_btn, Color("#450A0A") if selected_adv_id == "team_rocket" else Color("#1E293B"), Color("#F87171") if selected_adv_id == "team_rocket" else Color("#475569"), 8, 2 if selected_adv_id == "team_rocket" else 1)
+		_UIStyle.apply_button(_adv_duo_btn, Color("#451A03") if selected_adv_id == "duo_league" else Color("#1E293B"), Color("#FBBF24") if selected_adv_id == "duo_league" else Color("#475569"), 8, 2 if selected_adv_id == "duo_league" else 1)
+
+		var btn_edit = _lobby_box.find_child("BtnEditTeam", true, false) as Button
+		if btn_edit:
+			btn_edit.text = "✏️ Cambiar mi Equipo (3 PKMN sin Legendarios)" if is_es else "✏️ Change My Team (3 PKMN, No Legendaries)"
+		var btn_cr = _lobby_box.find_child("BtnCreateCoop", true, false) as Button
+		if btn_cr:
+			btn_cr.text = "🏠 CREAR SALA CO-OP" if is_es else "🏠 CREATE CO-OP ROOM"
+		var j_lbl = _lobby_box.find_child("JoinLbl", true, false) as Label
+		if j_lbl:
+			j_lbl.text = "O únete a la sala de tu amigo por código:" if is_es else "Or join your friend's Co-op room by code:"
+		var btn_jn = _lobby_box.find_child("BtnJoinCoop", true, false) as Button
+		if btn_jn:
+			btn_jn.text = "🤝 Unirse" if is_es else "🤝 Join"
+	else:
+		_refresh_camp_ui()
+
+func _refresh_camp_ui() -> void:
+	var is_es = GameData.is_spanish()
+	var st = OnlineManager.coop_state
+	var adv_id = GameData.coop_adventure_id
+	var adv = _CoopData.ADVENTURES.get(adv_id, _CoopData.ADVENTURES["team_rocket"])
+	var total_m = _CoopData.get_total_matches(adv_id)
+	var cur_m = GameData.coop_match_number
+	var completed = (cur_m > total_m) or str(st.get("status", "")) == "COOP_VICTORY"
+
+	_camp_code_lbl.text = "🔑 %s: %s  •  %s" % [
+		"Sala" if is_es else "Room",
+		OnlineManager.coop_code,
+		adv["title_es" if is_es else "title_en"]
+	]
+	if _camp_track and _camp_track.has_method("set_campaign_progress"):
+		_camp_track.set_campaign_progress(total_m, min(cur_m, total_m), completed, adv_id == "team_rocket")
+
+	var btn_copy = _camp_box.find_child("BtnCopyCode", true, false) as Button
+	if btn_copy:
+		btn_copy.text = "📋 Copiar" if is_es else "📋 Copy"
+
+	if completed:
+		_camp_next_lbl.text = "[color=#4ADE80][b]👑 %s[/b][/color]" % (
+			"¡AVENTURA CO-OP COMPLETADA! Ambos jugadores recibieron todas las recompensas." if is_es else "CO-OP ADVENTURE COMPLETE! Both players received full rewards."
+		)
+	else:
+		var m_info = _CoopData.get_match_info(adv_id, cur_m, is_es, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
+		_camp_next_lbl.text = "[color=#FACC15][b]⚔️ %s %d/%d — %s[/b][/color]\n[color=#CBD5E1]%s • 💰 +%d G  |  💎 +%d[/color]" % [
+			"Combate" if is_es else "Battle", cur_m, total_m, str(m_info.get("title", "")),
+			str(m_info.get("phase", "")), int(m_info.get("reward_gold", 0)), int(m_info.get("reward_diamonds", 0))
+		]
+
+	# My team cards
+	for c in _my_team_box.get_children():
+		c.queue_free()
+	var my_hdr := Label.new()
+	my_hdr.text = ("🟢 TU EQUIPO (%s) — %s" if is_es else "🟢 YOUR TEAM (%s) — %s") % [
+		GameData.profile_name,
+		("✅ LISTO" if _my_ready else "⏳ Ajustando...") if is_es else ("✅ READY" if _my_ready else "⏳ Preparing...")
+	]
+	my_hdr.add_theme_font_size_override("font_size", 12)
+	my_hdr.add_theme_color_override("font_color", Color("#4ADE80"))
+	_my_team_box.add_child(my_hdr)
+
+	for i in range(GameData.coop_my_team_state.size()):
+		var p = GameData.coop_my_team_state[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_my_team_box.add_child(row)
+
+		var lbl := Label.new()
+		var hp = int(p.get("current_hp", 0))
+		var mhp = max(1, int(p.get("max_hp", 20)))
+		var c_exp = int(p.get("current_exp", 0))
+		var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
+		var exp_s = " • EXP %d/%d" % [c_exp, req_exp] if req_exp > 0 else ""
+		lbl.text = "%s%s  ❤️ %d/%d%s" % ["⭐ " if i == 0 else "• ", str(p.get("name", "PKMN")), hp, mhp, exp_s]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color("#F87171") if hp <= 0 else Color.WHITE)
+		row.add_child(lbl)
+
+		if i > 0 and hp > 0 and not _my_ready:
+			var b_lead := Button.new()
+			b_lead.text = "⬆"
+			b_lead.custom_minimum_size = Vector2(28, 24)
+			var idx_swap = i
+			b_lead.pressed.connect(func():
+				var tmp = GameData.coop_my_team_state[0]
+				GameData.coop_my_team_state[0] = GameData.coop_my_team_state[idx_swap]
+				GameData.coop_my_team_state[idx_swap] = tmp
+				OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+				_refresh_camp_ui()
+			)
+			row.add_child(b_lead)
+
+		# Heal or Revive directly from Co-op Bag
+		if hp <= 0 and int(GameData.coop_inventory.get("revive", 0)) > 0 and not _my_ready:
+			var b_rev := Button.new()
+			b_rev.text = "💛 Revive"
+			b_rev.custom_minimum_size = Vector2(72, 24)
+			b_rev.add_theme_font_size_override("font_size", 10)
+			var idx_r = i
+			b_rev.pressed.connect(func():
+				GameData.coop_inventory["revive"] = max(0, int(GameData.coop_inventory.get("revive", 0)) - 1)
+				GameData.coop_my_team_state[idx_r]["current_hp"] = max(1, int(round(float(mhp) * 0.50)))
+				OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+				_refresh_camp_ui()
+			)
+			row.add_child(b_rev)
+		elif hp > 0 and hp < mhp and (int(GameData.coop_inventory.get("potion", 0)) > 0 or int(GameData.coop_inventory.get("super_potion", 0)) > 0) and not _my_ready:
+			var use_super = int(GameData.coop_inventory.get("super_potion", 0)) > 0
+			var b_heal := Button.new()
+			b_heal.text = "🧪+50%" if use_super else "🧪+25%"
+			b_heal.custom_minimum_size = Vector2(64, 24)
+			b_heal.add_theme_font_size_override("font_size", 10)
+			var idx_h = i
+			b_heal.pressed.connect(func():
+				var k = "super_potion" if use_super else "potion"
+				var pct = 0.50 if use_super else 0.25
+				GameData.coop_inventory[k] = max(0, int(GameData.coop_inventory.get(k, 0)) - 1)
+				GameData.coop_my_team_state[idx_h]["current_hp"] = min(mhp, hp + max(10, int(round(float(mhp) * pct))))
+				OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+				_refresh_camp_ui()
+			)
+			row.add_child(b_heal)
+
+		# Evolution button if ready & unlocked!
+		if req_exp > 0 and c_exp >= req_exp and hp > 0 and not _my_ready:
+			var evo_opts = GameData.get_available_evolution_targets(int(p.get("id", -1)))
+			if not evo_opts.is_empty():
+				var target_id = int(evo_opts[0])
+				var b_evo := Button.new()
+				b_evo.text = "✨ Evolve"
+				b_evo.custom_minimum_size = Vector2(68, 24)
+				b_evo.add_theme_font_size_override("font_size", 10)
+				_UIStyle.apply_button(b_evo, Color("#7E22CE"), Color("#E879F9"), 5, 1)
+				var idx_e = i
+				b_evo.pressed.connect(func():
+					var new_inst = GameData.create_pokemon_instance(target_id, true)
+					if new_inst:
+						GameData.coop_my_team_state[idx_e] = GameData.normalize_campaign_pokemon_state({
+							"id": target_id, "name": new_inst.name, "stage": new_inst.stage, "type": new_inst.type,
+							"speed": new_inst.speed, "texture_path": new_inst.texture_path,
+							"current_hp": new_inst.max_hp, "max_hp": new_inst.max_hp,
+							"current_exp": 0, "max_exp": new_inst.get_required_exp(),
+							"burn_turns": 0, "is_poisoned": false, "is_flinched": false, "held_item": ""
+						})
+						OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+						_refresh_camp_ui()
+				)
+				row.add_child(b_evo)
+
+	# Partner Team Box
+	for c in _partner_team_box.get_children():
+		c.queue_free()
+	var partner_name = GameData.coop_partner_name
+	var partner_ready = bool(st.get("guest_ready" if OnlineManager.coop_is_host else "host_ready", false))
+	var part_hdr := Label.new()
+	if partner_name == "":
+		part_hdr.text = "🔵 COMPAÑERO: ⏳ Esperando a que se una con el código..." if is_es else "🔵 PARTNER: ⏳ Waiting for teammate to join with code..."
+	else:
+		part_hdr.text = ("🔵 COMPAÑERO (%s) — %s" if is_es else "🔵 PARTNER (%s) — %s") % [
+			partner_name,
+			("✅ LISTO" if partner_ready else "⏳ Preparando...") if is_es else ("✅ READY" if partner_ready else "⏳ Preparing...")
+		]
+	part_hdr.add_theme_font_size_override("font_size", 12)
+	part_hdr.add_theme_color_override("font_color", Color("#38BDF8"))
+	_partner_team_box.add_child(part_hdr)
+
+	for pp in GameData.coop_partner_team_state:
+		var pl := Label.new()
+		var php = int(pp.get("current_hp", 0))
+		var pmhp = max(1, int(pp.get("max_hp", 20)))
+		pl.text = "• %s  ❤️ %d/%d" % [str(pp.get("name", "PKMN")), php, pmhp]
+		pl.add_theme_font_size_override("font_size", 11)
+		pl.add_theme_color_override("font_color", Color("#94A3B8") if php <= 0 else Color("#E2E8F0"))
+		_partner_team_box.add_child(pl)
+
+	# Shop & Bag (MAX 3 ITEMS!)
+	var bag_cnt = GameData.get_coop_consumable_count()
+	_bag_lbl.text = ("🎒 Mochila Co-op: %d / %d máx.  |  💰 Oro Co-op: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d)" if is_es else "🎒 Co-op Bag: %d / %d max  |  💰 Co-op Gold: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d)") % [
+		bag_cnt, _CoopData.COOP_MAX_BAG_ITEMS, GameData.coop_gold,
+		int(GameData.coop_inventory.get("potion", 0)),
+		int(GameData.coop_inventory.get("super_potion", 0)),
+		int(GameData.coop_inventory.get("revive", 0)),
+		int(GameData.coop_inventory.get("remedy", 0))
+	]
+	for c in _shop_row.get_children():
+		c.queue_free()
+	var shop_items = [
+		["potion", "🧪 Pot", 10],
+		["super_potion", "🧴 Super", 22],
+		["revive", "💛 Revive", 30],
+		["remedy", "💊 Cura", 15]
+	]
+	for si in shop_items:
+		var b_buy := Button.new()
+		b_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_buy.custom_minimum_size = Vector2(0, 30)
+		b_buy.add_theme_font_size_override("font_size", 10)
+		b_buy.text = "%s (%dG)" % [si[1], si[2]]
+		var can_buy = (not GameData.is_coop_bag_full()) and (GameData.coop_gold >= int(si[2])) and (not _my_ready)
+		b_buy.disabled = not can_buy
+		var item_k: String = si[0]
+		var item_cost: int = int(si[2])
+		b_buy.pressed.connect(func():
+			if GameData.is_coop_bag_full() or GameData.coop_gold < item_cost:
+				return
+			GameData.coop_gold -= item_cost
+			GameData.coop_inventory[item_k] = int(GameData.coop_inventory.get(item_k, 0)) + 1
+			GameData.play_combat_sfx("purchase")
+			_refresh_camp_ui()
+		)
+		_shop_row.add_child(b_buy)
+
+	# Ready button
+	var any_alive = false
+	for p in GameData.coop_my_team_state:
+		if int(p.get("current_hp", 0)) > 0:
+			any_alive = true
+			break
+	if completed:
+		_btn_ready.disabled = false
+		_btn_ready.text = "🏆 Volver al Menú Online" if is_es else "🏆 Return to Online Hub"
+		_UIStyle.apply_button(_btn_ready, Color("#B45309"), Color("#FBBF24"), 8, 2)
+	elif partner_name == "":
+		_btn_ready.disabled = true
+		_btn_ready.text = "⏳ Esperando al 2.º Jugador..." if is_es else "⏳ Waiting for Partner..."
+		_UIStyle.apply_button(_btn_ready, Color("#334155"), Color("#64748B"), 8, 1)
+	elif not any_alive:
+		_btn_ready.disabled = true
+		_btn_ready.text = "💀 Usa Revive para continuar" if is_es else "💀 Use Revive to continue"
+		_UIStyle.apply_button(_btn_ready, Color("#7F1D1D"), Color("#EF4444"), 8, 1)
+	elif _my_ready:
+		_btn_ready.disabled = false
+		_btn_ready.text = "⏳ LISTO (Esperando compañero... tocar para cancelar)" if is_es else "⏳ READY (Waiting for partner... tap to cancel)"
+		_UIStyle.apply_button(_btn_ready, Color("#0F766E"), Color("#2DD4BF"), 8, 2)
+	else:
+		_btn_ready.disabled = false
+		_btn_ready.text = "✅ MARCAR LISTO PARA COMBATE" if is_es else "✅ READY FOR BATTLE"
+		_UIStyle.apply_button(_btn_ready, Color("#15803D"), Color("#4ADE80"), 8, 2)
+
+func _on_create_room_pressed() -> void:
+	if GameData.coop_my_team_state.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
+		request_team_edit.emit()
+		return
+	var saved_team = GameData.coop_my_team_state.duplicate(true)
+	GameData.reset_coop_run_state(selected_adv_id)
+	GameData.coop_my_team_state = saved_team
+	_my_ready = false
+	_status_lbl.text = GameData.tr_text("Creating Co-op room...", "Creando sala Co-op...")
+	OnlineManager.create_coop_room(selected_adv_id, GameData.profile_name, GameData.coop_my_team_state, func(ok: bool, info: String):
+		if ok:
+			_status_lbl.text = GameData.tr_text("Room %s created! Share the code." % info, "¡Sala %s creada! Comparte el código." % info)
+			refresh_ui()
+		else:
+			_status_lbl.text = info
+	)
+
+func _on_join_room_pressed() -> void:
+	if GameData.coop_my_team_state.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
+		request_team_edit.emit()
+		return
+	var code = _code_input.text.strip_edges().to_upper()
+	if code == "":
+		_status_lbl.text = GameData.tr_text("Enter a room code first.", "Ingresa un código de sala primero.")
+		return
+	var saved_team = GameData.coop_my_team_state.duplicate(true)
+	GameData.reset_coop_run_state("team_rocket")
+	GameData.coop_my_team_state = saved_team
+	_my_ready = false
+	_status_lbl.text = GameData.tr_text("Joining room %s..." % code, "Uniéndose a la sala %s..." % code)
+	OnlineManager.join_coop_room(code, GameData.profile_name, GameData.coop_my_team_state, func(ok: bool, info: String):
+		if ok:
+			_status_lbl.text = GameData.tr_text("Joined Co-op room %s!" % info, "¡Unido a la sala Co-op %s!" % info)
+			refresh_ui()
+		else:
+			_status_lbl.text = info
+	)
+
+func _on_toggle_ready_pressed() -> void:
+	var total_m = _CoopData.get_total_matches(GameData.coop_adventure_id)
+	if GameData.coop_match_number > total_m or str(OnlineManager.coop_state.get("status", "")) == "COOP_VICTORY":
+		_on_leave_pressed()
+		return
+	_my_ready = not _my_ready
+	OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+	_refresh_camp_ui()
+
+func _on_coop_state_updated(_st: Dictionary) -> void:
+	if visible:
+		refresh_ui()
+
+func _on_coop_battle_launch(_st: Dictionary) -> void:
+	if _launching_battle:
+		return
+	_launching_battle = true
+	_my_ready = false
+	GameData.is_campaign_mode = true
+	GameData.campaign_submode = "COOP"
+	GameData.is_online_coop_mode = true
+	GameData.is_online_pvp = false
+	GameData.is_pvp_mode = false
+	GameData.is_online_tourney_mode = false
+	GameData.online_coop_return_to_camp = true
+	get_tree().change_scene_to_file("res://scenes/coop_battle_2v2.tscn")
+
+func _on_coop_partner_left() -> void:
+	_my_ready = false
+	_status_lbl.text = GameData.tr_text("Partner disconnected or room closed.", "El compañero se desconectó o la sala cerró.")
+	refresh_ui()
+
+func _on_coop_error(msg: String) -> void:
+	_status_lbl.text = "⚠️ " + msg
+
+func _on_leave_pressed() -> void:
+	OnlineManager.leave_coop_room()
+	GameData.is_online_coop_mode = false
+	GameData.online_coop_return_to_camp = false
+	_my_ready = false
+	visible = false
+	request_close.emit()

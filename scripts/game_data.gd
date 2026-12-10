@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.2"
+const GAME_VERSION: String = "v0.9.3"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -877,6 +877,24 @@ func tr_text(en_text: String, es_text: String = "") -> String:
 		return GameLocalizationScript.translate_en_to_es(en_text)
 	return en_text
 
+func get_localized_trainer_name(info: Dictionary, fallback: String = "") -> String:
+	var fb = fallback if fallback != "" else tr_text("Trainer", "Entrenador")
+	if is_spanish():
+		var es_v = str(info.get("trainer_name_es", "")).strip_edges()
+		if es_v != "":
+			return es_v
+	var en_v = str(info.get("trainer_name", "")).strip_edges()
+	return en_v if en_v != "" else fb
+
+func get_localized_trainer_title(info: Dictionary, fallback: String = "") -> String:
+	var fb = fallback if fallback != "" else get_localized_trainer_name(info)
+	if is_spanish():
+		var es_v = str(info.get("trainer_title_es", "")).strip_edges()
+		if es_v != "":
+			return es_v
+	var en_v = str(info.get("trainer_title", "")).strip_edges()
+	return en_v if en_v != "" else fb
+
 func set_language(lang: String, persist: bool = true) -> void:
 	var norm = normalize_language_code(lang)
 	var changed = (settings_language != norm)
@@ -905,7 +923,7 @@ var player_team_held_items: Array[String] = ["", "", ""]
 var enemy_team_ids: Array[int] = [4, 6, 5]
 
 # --- ESTADO DE CAMPAÑA (TORNEO Y AVENTURA) ---
-const TOURNAMENT_TOTAL_MATCHES: int = 9
+const TOURNAMENT_TOTAL_MATCHES: int = 10
 
 var is_campaign_mode: bool = false
 var campaign_submode: String = "TOURNAMENT" # "TOURNAMENT" or "ADVENTURE"
@@ -1110,8 +1128,13 @@ func get_consumable_items_count(inv: Dictionary = {}) -> int:
 		total += int(target_inv.get(it_id, 0))
 	return total
 
+func get_active_max_consumables() -> int:
+	if is_online_coop_mode or campaign_submode == "COOP":
+		return _CoopData.COOP_MAX_BAG_ITEMS
+	return MAX_CONSUMABLE_ITEMS
+
 func is_consumable_inventory_full(inv: Dictionary = {}) -> bool:
-	return get_consumable_items_count(inv) >= MAX_CONSUMABLE_ITEMS
+	return get_consumable_items_count(inv) >= get_active_max_consumables()
 
 const EVOLUTION_STONE_TYPES: Array[String] = [
 	"Fire", "Water", "Leaf", "Thunder", "Ground",
@@ -1136,20 +1159,66 @@ const DEFAULT_INVENTORY: Dictionary = {
 
 # --- SISTEMA DE ACHIEVEMENTS / LOGROS ---
 const _StaticContent = preload("res://scripts/static_content_data.gd")
+const _CoopData = preload("res://scripts/coop_campaign_data.gd")
 const ACHIEVEMENTS_DEF: Array[Dictionary] = _StaticContent.ACHIEVEMENTS_DEF
 
 var unlocked_achievements: Array[String] = []
 var pending_achievement_notifications: Array[String] = []
 var has_unlocked_exp_share: bool = false
 
-var campaign_match_number: int = 1 # 1 to 9 (10 = Tournament Champion)
+var campaign_match_number: int = 1 # 1 to 10 (11 = Stadium Champion)
 var campaign_gold: int = 0
 var campaign_inventory: Dictionary = DEFAULT_INVENTORY.duplicate()
 var campaign_player_team_state: Array = []
 var current_tournament_rival_team: Array[int] = []
 var current_tournament_rival_match: int = -1
+var current_tournament_champion_key: String = ""
+var current_tournament_ace_nature: String = ""
 var tournament_rewards_last_date: String = ""
 var tournament_claimed_matches_today: Array[int] = []
+
+const STADIUM_CHAMPIONS: Dictionary = {
+	"blue": {
+		"key": "blue",
+		"name_en": "Champion Blue",
+		"name_es": "Campeón Azul",
+		"region": "Kanto",
+		"team_ids": [68, 62, 9], # Alakazam, Arcanine, Ace: Blastoise
+		"ace_name": "Blastoise"
+	},
+	"lance": {
+		"key": "lance",
+		"name_en": "Champion Lance",
+		"name_es": "Campeón Lance",
+		"region": "Johto",
+		"team_ids": [145, 157, 164], # Gyarados, Aerodactyl, Ace: Dragonite
+		"ace_name": "Dragonite"
+	},
+	"steven": {
+		"key": "steven",
+		"name_en": "Champion Steven",
+		"name_es": "Campeón Máximo",
+		"region": "Hoenn",
+		"team_ids": [236, 311, 381], # Skarmory, Aggron, Ace: Metagross
+		"ace_name": "Metagross"
+	},
+	"cynthia": {
+		"key": "cynthia",
+		"name_en": "Champion Cynthia",
+		"name_es": "Campeona Cintia",
+		"region": "Sinnoh",
+		"team_ids": [446, 452, 449], # Spiritomb, Lucario, Ace: Garchomp
+		"ace_name": "Garchomp"
+	},
+	"red": {
+		"key": "red",
+		"name_en": "Legend Red",
+		"name_es": "Leyenda Rojo",
+		"region": "Kanto",
+		"team_ids": [158, 146, 7], # Snorlax, Lapras, Ace: Charizard
+		"ace_name": "Charizard"
+	}
+}
 
 # Modo Aventura (Episodios):
 var adventure_current_episode: int = 1
@@ -3064,6 +3133,58 @@ func get_pokemon_line_member_names(pkmn_id: int) -> Array[String]:
 					stack.push_back(ch)
 	return names
 
+func pick_random_nature_key() -> String:
+	var keys = NATURES.keys()
+	if keys.is_empty():
+		return "neutral"
+	return str(keys[randi() % keys.size()])
+
+func apply_upgrade_level_to_instance(inst: PokemonData, target_level: int, nature_key: String = "") -> void:
+	if not inst or not pokemon_catalog.has(inst.id):
+		return
+	var d = pokemon_catalog[inst.id]
+	var base_hp = int(d.get("hp", inst.max_hp))
+	var base_atk = int(d.get("attack", inst.attack))
+	var base_def = int(d.get("defense", inst.defense))
+	var base_spd = int(d.get("speed", inst.speed))
+
+	var lvl = clampi(target_level, 1, MAX_CARD_LEVEL)
+	var nat = nature_key.strip_edges().to_lower()
+	if nat == "" or not NATURES.has(nat):
+		nat = pick_random_nature_key()
+	var n_data = get_nature_data(nat)
+	var inc_stat = str(n_data.get("increased", "")).to_lower()
+	var dec_stat = str(n_data.get("decreased", "")).to_lower()
+	var lvl_bonus = lvl - 1
+
+	var calc_val = func(stat_name: String, base_val: int) -> int:
+		var growth = 0.02
+		var nature_mult = 1.0
+		if stat_name == inc_stat:
+			growth = 0.03
+			nature_mult = 1.10
+		elif stat_name == dec_stat:
+			growth = 0.01
+			nature_mult = 0.90
+		return max(1, int(round(float(base_val) * nature_mult * (1.0 + float(lvl_bonus) * growth))))
+
+	var spd_growth = 0
+	if lvl >= 5: spd_growth += 1
+	if lvl >= 10: spd_growth += 1
+	var eff_spd = base_spd + spd_growth
+	if inc_stat == "speed":
+		eff_spd += 1
+	elif dec_stat == "speed":
+		eff_spd = max(1, eff_spd - 1)
+
+	inst.level = lvl
+	inst.nature = nat
+	inst.max_hp = calc_val.call("hp", base_hp)
+	inst.current_hp = inst.max_hp
+	inst.attack = calc_val.call("attack", base_atk)
+	inst.defense = calc_val.call("defense", base_def)
+	inst.speed = eff_spd
+
 func get_pokemon_effective_stats(pkmn_id: int) -> Dictionary:
 	if not pokemon_catalog.has(pkmn_id):
 		return {"hp": 10, "attack": 10, "defense": 10, "speed": 1, "level": 1, "nature": "neutral", "base_hp": 10, "base_atk": 10, "base_def": 10, "base_spd": 1}
@@ -3307,6 +3428,90 @@ const ONLINE_TOURNEY_PRIZE_3RD_DIAMONDS: int = 8
 
 var is_online_tourney_mode: bool = false
 var online_tourney_return_to_camp: bool = false
+
+# --- MODO CO-OP 2v2 ONLINE (Team Rocket Raid & Liga de Dúos) ---
+var is_online_coop_mode: bool = false
+var online_coop_return_to_camp: bool = false
+var coop_adventure_id: String = "team_rocket" # "team_rocket" (6) o "duo_league" (9)
+var coop_match_number: int = 1
+var coop_room_seed: int = 1001
+var coop_boss_legendary_id: int = 165
+var coop_duo_champion_key: String = "kanto_legends"
+var coop_ace_nature: String = "neutral"
+var coop_gold: int = 20
+var coop_inventory: Dictionary = {
+	"potion": 1, "super_potion": 0, "hyper_potion": 0, "full_restore": 0, "revive": 0, "max_revive": 0,
+	"energy_drink": 0, "mega_energy": 0, "antidote": 0, "burn_heal": 0, "ice_heal": 0, "awakening": 0,
+	"paralyze_heal": 0, "full_heal": 0, "poke_flute": 0, "exp_share": 0, "leftovers": 0, "dragon_fang": 0,
+	"twisted_spoon": 0, "quick_claw": 0, "wise_glasses": 0
+}
+var coop_my_team_state: Array = []
+var coop_partner_team_state: Array = []
+var coop_partner_name: String = ""
+var coop_run_completed: bool = false
+
+func get_coop_consumable_count() -> int:
+	return get_consumable_items_count(coop_inventory)
+
+func is_coop_bag_full() -> bool:
+	return get_coop_consumable_count() >= _CoopData.COOP_MAX_BAG_ITEMS
+
+func validate_coop_team(ids: Array) -> Dictionary:
+	if ids.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
+		return {
+			"ok": false,
+			"reason": tr_text(
+				"Select %d Pokémon for Co-op 2v2 (no Legendaries)." % _CoopData.COOP_TEAM_SIZE_PER_PLAYER,
+				"Elige %d Pokémon para Co-op 2v2 (sin Legendarios)." % _CoopData.COOP_TEAM_SIZE_PER_PLAYER
+			)
+		}
+	for raw_id in ids:
+		var pid = int(raw_id)
+		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
+			return {"ok": false, "reason": tr_text("Invalid or locked Pokémon selected.", "Pokémon inválido o bloqueado.")}
+		if pid in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID] or not is_valid_tournament_rival_id(pid, true):
+			return {"ok": false, "reason": tr_text("Legendaries & Bosses are banned in Co-op 2v2!", "¡Legendarios y Jefes están prohibidos en Co-op 2v2!")}
+		var st = str(pokemon_catalog[pid].get("stage", "Basic")).strip_edges().to_lower()
+		if st != "basic":
+			return {"ok": false, "reason": tr_text("Only Basic (unevolved) Pokémon allowed like Campaign!", "¡Solo Pokémon Básicos (sin evolucionar) como en Campaña!")}
+	return {"ok": true, "reason": ""}
+
+func reset_coop_run_state(adv_id: String = "team_rocket", seed_val: int = 0) -> void:
+	coop_adventure_id = adv_id if _CoopData.ADVENTURES.has(adv_id) else "team_rocket"
+	coop_match_number = 1
+	coop_room_seed = seed_val if seed_val != 0 else randi_range(1000, 999999)
+	coop_boss_legendary_id = _CoopData.pick_random_legendary_boss_id(coop_room_seed)
+	coop_duo_champion_key = _CoopData.pick_random_duo_champion_key(coop_room_seed)
+	coop_ace_nature = pick_random_nature_key()
+	coop_gold = 20
+	coop_run_completed = false
+	coop_inventory = DEFAULT_INVENTORY.duplicate()
+	coop_inventory["potion"] = 1 # Empiezan con 1 Poción (1/3 espacio de mochila)
+	coop_my_team_state.clear()
+	coop_partner_team_state.clear()
+
+func init_coop_my_team(chosen_ids: Array) -> void:
+	coop_my_team_state.clear()
+	for raw_id in chosen_ids:
+		var pid = int(raw_id)
+		var inst = create_pokemon_instance(pid, true)
+		if inst:
+			coop_my_team_state.append(normalize_campaign_pokemon_state({
+				"id": pid,
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"current_hp": inst.max_hp,
+				"max_hp": inst.max_hp,
+				"current_exp": 0,
+				"max_exp": inst.get_required_exp(),
+				"burn_turns": 0,
+				"is_poisoned": false,
+				"is_flinched": false,
+				"held_item": ""
+			}))
 var online_return_to_rematch_lobby: bool = false
 var online_tourney_code: String = ""
 var online_tourney_match_index: int = -1
@@ -5000,14 +5205,24 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 # --- MÉTODOS DE CAMPAÑA (TORNEO Y AVENTURA) ---
 # Billetera Global de Campaña: campaign_gold es compartido permanentemente entre Torneo y Aventura
 func get_active_campaign_gold() -> int:
+	if campaign_submode == "COOP" or is_online_coop_mode:
+		return coop_gold
 	return campaign_gold
 
 func set_active_campaign_gold(val: int) -> void:
+	if campaign_submode == "COOP" or is_online_coop_mode:
+		coop_gold = max(0, val)
+		gold_changed.emit(coop_gold)
+		return
 	campaign_gold = max(0, val)
 	adventure_gold = campaign_gold
 	gold_changed.emit(campaign_gold)
 
 func add_active_campaign_gold(val: int) -> void:
+	if campaign_submode == "COOP" or is_online_coop_mode:
+		coop_gold = max(0, coop_gold + val)
+		gold_changed.emit(coop_gold)
+		return
 	campaign_gold = max(0, campaign_gold + val)
 	adventure_gold = campaign_gold
 	gold_changed.emit(campaign_gold)
@@ -5025,6 +5240,8 @@ func get_active_campaign_inventory() -> Dictionary:
 		return celestial_flight_inventory
 	elif campaign_submode == "PRIMAL_CALL":
 		return primal_call_inventory
+	elif campaign_submode == "COOP" or is_online_coop_mode:
+		return coop_inventory
 	return campaign_inventory
 
 func normalize_campaign_pokemon_state(p: Dictionary) -> Dictionary:
@@ -5083,6 +5300,8 @@ func get_active_campaign_team_state() -> Array:
 		team = celestial_flight_player_team_state
 	elif campaign_submode == "PRIMAL_CALL":
 		team = primal_call_player_team_state
+	elif campaign_submode == "COOP" or is_online_coop_mode:
+		team = coop_my_team_state
 	else:
 		team = campaign_player_team_state
 
@@ -5160,6 +5379,8 @@ func reset_campaign(auto_save: bool = true) -> void:
 	campaign_player_team_state.clear()
 	current_tournament_rival_team.clear()
 	current_tournament_rival_match = -1
+	current_tournament_champion_key = ""
+	current_tournament_ace_nature = ""
 	if auto_save:
 		save_profile()
 
@@ -5241,6 +5462,8 @@ func init_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
 		campaign_inventory["twisted_spoon"] = 1
 	current_tournament_rival_team.clear()
 	current_tournament_rival_match = -1
+	current_tournament_champion_key = ""
+	current_tournament_ace_nature = ""
 	save_profile()
 
 func change_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
@@ -5327,6 +5550,8 @@ func change_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
 			})
 	current_tournament_rival_team.clear()
 	current_tournament_rival_match = -1
+	current_tournament_champion_key = ""
+	current_tournament_ace_nature = ""
 	save_profile()
 
 # --- MÉTODOS DE MODO AVENTURA ---
@@ -6641,6 +6866,38 @@ func prepare_campaign_pokemon_evolution_with_option(team_idx: int, to_id: int) -
 	return evo_info
 
 # --- TOURNAMENT STRUCTURE & RIVAL GENERATION ---
+func get_active_stadium_champion() -> Dictionary:
+	if current_tournament_champion_key == "" or not STADIUM_CHAMPIONS.has(current_tournament_champion_key):
+		var keys = STADIUM_CHAMPIONS.keys()
+		current_tournament_champion_key = str(keys[randi() % keys.size()])
+	return STADIUM_CHAMPIONS[current_tournament_champion_key]
+
+func get_tournament_expected_team_size(match_num: int) -> int:
+	if match_num in [1, 2, 4]:
+		return 2
+	return 3
+
+func get_tournament_ace_config(match_num: int) -> Dictionary:
+	if match_num >= 7 and match_num <= 9:
+		if current_tournament_ace_nature == "" or not NATURES.has(current_tournament_ace_nature):
+			current_tournament_ace_nature = pick_random_nature_key()
+		return {
+			"has_ace": true,
+			"level": 5,
+			"foil_type": "gym_leader_ace",
+			"nature": current_tournament_ace_nature
+		}
+	elif match_num == 10:
+		if current_tournament_ace_nature == "" or not NATURES.has(current_tournament_ace_nature):
+			current_tournament_ace_nature = pick_random_nature_key()
+		return {
+			"has_ace": true,
+			"level": MAX_CARD_LEVEL,
+			"foil_type": "champion_ace",
+			"nature": current_tournament_ace_nature
+		}
+	return {"has_ace": false, "level": 1, "foil_type": "", "nature": "neutral"}
+
 func get_tournament_match_info(match_num: int) -> Dictionary:
 	match match_num:
 		1:
@@ -6648,18 +6905,18 @@ func get_tournament_match_info(match_num: int) -> Dictionary:
 				"phase_num": 1,
 				"phase_name": "Classification",
 				"match_in_phase": 1,
-				"reward_gold": 10,
+				"reward_gold": 12,
 				"reward_diamonds": 1,
-				"desc": "Battle 1/3 (Warmup): 1 Basic Pokémon (Quick test battle)"
+				"desc": "Battle 1/3 (Warmup Duo): 2 Basic Pokémon (Tier D)"
 			}
 		2:
 			return {
 				"phase_num": 1,
 				"phase_name": "Classification",
 				"match_in_phase": 2,
-				"reward_gold": 15,
+				"reward_gold": 16,
 				"reward_diamonds": 2,
-				"desc": "Battle 2/3 (Duo): 2 Basic Pokémon (Fast-paced clash)"
+				"desc": "Battle 2/3 (Duo Clash): 2 Basic Pokémon (Tier D/C)"
 			}
 		3:
 			return {
@@ -6668,25 +6925,25 @@ func get_tournament_match_info(match_num: int) -> Dictionary:
 				"match_in_phase": 3,
 				"reward_gold": 25,
 				"reward_diamonds": 5,
-				"desc": "Battle 3/3 (Phase 1 Finale): 3 Basic / Stage 1 Pokémon (+5 💎 Phase Bonus!)"
+				"desc": "Battle 3/3 (Phase 1 Finale): 3 Pokémon (2 Basic + 1 Stage 1 Tier D/C) (+5 💎 Phase Bonus!)"
 			}
 		4:
 			return {
 				"phase_num": 2,
 				"phase_name": "Elimination",
 				"match_in_phase": 1,
-				"reward_gold": 20,
+				"reward_gold": 22,
 				"reward_diamonds": 2,
-				"desc": "Battle 1/3 (Duel): 1 Stage 1 Pokémon (Speed & tactics test)"
+				"desc": "Battle 1/3 (Evolved Duo): 2 Stage 1 Pokémon (Tier C/B)"
 			}
 		5:
 			return {
 				"phase_num": 2,
 				"phase_name": "Elimination",
 				"match_in_phase": 2,
-				"reward_gold": 25,
+				"reward_gold": 30,
 				"reward_diamonds": 3,
-				"desc": "Battle 2/3 (Tag Team): 2 Evolved / Strong Pokémon (Tier B/A)"
+				"desc": "Battle 2/3 (Full Squad): 3 Pokémon (Mixed Stage 1 / Basic Tier C/B/A)"
 			}
 		6:
 			return {
@@ -6694,41 +6951,56 @@ func get_tournament_match_info(match_num: int) -> Dictionary:
 				"phase_name": "Elimination",
 				"match_in_phase": 3,
 				"reward_gold": 40,
-				"reward_diamonds": 10,
-				"desc": "Battle 3/3 (Phase 2 Finale): 3 Evolved Pokémon (Tier B/A) (+10 💎 Phase Bonus!)"
+				"reward_diamonds": 8,
+				"desc": "Battle 3/3 (Phase 2 Finale): 3 Evolved Pokémon (Tier B/A) (+8 💎 Phase Bonus!)"
 			}
 		7:
 			return {
 				"phase_num": 3,
 				"phase_name": "Grand Finale",
 				"match_in_phase": 1,
-				"reward_gold": 30,
+				"reward_gold": 35,
 				"reward_diamonds": 4,
-				"desc": "Battle 1/3 (Quarterfinals): 1 Stage 2 / Tier S Colossus"
+				"desc": "Battle 1/3 (Quarterfinals): 3 Pokémon (Mid/High + Lv.5 Foil Ace!)"
 			}
 		8:
 			return {
 				"phase_num": 3,
 				"phase_name": "Grand Finale",
 				"match_in_phase": 2,
-				"reward_gold": 40,
+				"reward_gold": 45,
 				"reward_diamonds": 5,
-				"desc": "Battle 2/3 (Semifinals): 2 Elite Tier A / Tier S Pokémon"
+				"desc": "Battle 2/3 (Semifinals): 3 Elite Pokémon (w/ Lv.5 Tier S Foil Ace!)"
 			}
 		9:
 			return {
 				"phase_num": 3,
 				"phase_name": "Grand Finale",
 				"match_in_phase": 3,
-				"reward_gold": 75,
+				"reward_gold": 60,
+				"reward_diamonds": 10,
+				"desc": "Battle 3/3 (Grand Finalist): 3 Top Contenders (w/ Lv.5 Tier S Foil Ace!) (+10 💎 Phase Bonus!)"
+			}
+		10:
+			var champ = get_active_stadium_champion()
+			var c_name = str(champ.get("name_es" if is_spanish() else "name_en", "League Champion"))
+			var ace_n = str(champ.get("ace_name", "Ace"))
+			return {
+				"phase_num": 4,
+				"phase_name": "Champion Match",
+				"match_in_phase": 1,
+				"reward_gold": 100,
 				"reward_diamonds": 25,
-				"desc": "Battle 3/3 (Championship): 3 Elite Tier A / Tier S Pokémon! (+25 💎 Trophy Bonus!)"
+				"champion_key": str(champ.get("key", "blue")),
+				"champion_name": c_name,
+				"ace_name": ace_n,
+				"desc": "Final Champion Match vs %s (3 PKMN • %s Lv.10 Foil Ace!) (+25 💎 Trophy Bonus!)" % [c_name, ace_n]
 			}
 		_:
 			return {
-				"phase_num": 3,
-				"phase_name": "Grand Finale",
-				"match_in_phase": 3,
+				"phase_num": 4,
+				"phase_name": "Champion Match",
+				"match_in_phase": 1,
 				"reward_gold": 0,
 				"reward_diamonds": 0,
 				"desc": "Tournament Complete"
@@ -6840,13 +7112,19 @@ func pick_random_unique(pool: Array[int], count: int, exclude_ids: Array = []) -
 	return picked
 
 func generate_tournament_rival_team(match_num: int) -> Array[int]:
+	# Roll a fresh random nature for Ace matches (7-10)
+	if match_num >= 7:
+		current_tournament_ace_nature = pick_random_nature_key()
+	else:
+		current_tournament_ace_nature = ""
+
 	match match_num:
 		1:
-			# Match 1 (Phase 1 Warmup): 1 Basic Pokémon (Strictly Tier D) - gentle opening duel
+			# Match 1 (Phase 1 Warmup): 2 Basic Pokémon (Tier D) - no 3v1!
 			var pool = get_tournament_candidates("basic", "any", ["D"])
-			return pick_random_unique(pool, 1)
+			return pick_random_unique(pool, 2)
 		2:
-			# Match 2 (Phase 1 Skirmish): 2 Basic Pokémon (Tier D/C)
+			# Match 2 (Phase 1 Duo): 2 Basic Pokémon (Tier D/C)
 			var pool = get_tournament_candidates("basic", "any", ["D", "C"])
 			return pick_random_unique(pool, 2)
 		3:
@@ -6860,67 +7138,94 @@ func generate_tournament_rival_team(match_num: int) -> Array[int]:
 				team.append_array(fill)
 			return team
 		4:
-			# Match 4 (Phase 2 Duel): 1 Stage 1 Pokémon (Tier B/A) - snappy evolved clash
-			var pool = get_tournament_candidates("stage 1", "any", ["B", "A"])
-			return pick_random_unique(pool, 1)
-		5:
-			# Match 5 (Phase 2 Tag Team): 2 Pokémon (1 Stage 1 + 1 Basic Tier B/A)
-			var s1 = pick_random_unique(get_tournament_candidates("stage 1", "any", ["B", "A"]), 1)
-			var b = pick_random_unique(get_tournament_candidates("basic", "any", ["B", "A"]), 1, s1)
-			var team = s1 + b
+			# Match 4 (Phase 2 Evolved Duo): 2 Stage 1 Pokémon (Tier C/B) - no 3v1!
+			var pool = get_tournament_candidates("stage 1", "any", ["C", "B"])
+			var team = pick_random_unique(pool, 2)
 			while team.size() < 2:
+				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["C", "B"]), 1, team)
+				if fill.is_empty(): break
+				team.append_array(fill)
+			return team
+		5:
+			# Match 5 (Phase 2 Full Squad 3v3): 1 Tier C/B + 1 Stage 1 Tier B + 1 Stage 1 Tier B/A
+			var p1 = pick_random_unique(get_tournament_candidates("any", "any", ["C", "B"]), 1)
+			var p2 = pick_random_unique(get_tournament_candidates("stage 1", "any", ["B"]), 1, p1)
+			var p3 = pick_random_unique(get_tournament_candidates("stage 1", "any", ["B", "A"]), 1, p1 + p2)
+			var team = p1 + p2 + p3
+			while team.size() < 3:
 				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["B", "A"]), 1, team)
 				if fill.is_empty(): break
 				team.append_array(fill)
 			return team
 		6:
-			# Match 6 (Phase 2 Finale): 3 Pokémon (2 Stage 1 + 1 Basic/Stage 1 Tier B/A)
-			var s1_pool = get_tournament_candidates("stage 1", "any", ["B", "A"])
-			var s1 = pick_random_unique(s1_pool, 2)
-			var other = pick_random_unique(get_tournament_candidates("any", "any", ["B", "A"]), 1, s1)
-			var team = s1 + other
+			# Match 6 (Phase 2 Finale 3v3): 2 Stage 1 Tier B/A + 1 Strong Tier A (Stage 1/2)
+			var s1 = pick_random_unique(get_tournament_candidates("stage 1", "any", ["B", "A"]), 2)
+			var anchor = pick_random_unique(get_tournament_candidates("any", "any", ["A"]), 1, s1)
+			var team = s1 + anchor
 			while team.size() < 3:
 				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["B", "A"]), 1, team)
 				if fill.is_empty(): break
 				team.append_array(fill)
 			return team
 		7:
-			# Match 7 (Phase 3 Quarterfinals): 1 Stage 2 or Tier S powerhouse (NO Legendaries)
-			var pool = get_tournament_candidates("stage 2", "any", ["A", "S", "S+"], true)
-			if pool.is_empty():
-				pool = get_tournament_candidates("any", "any", ["A", "S", "S+"], true)
-			return pick_random_unique(pool, 1)
+			# Match 7 (Phase 3 Quarterfinals): 1 Mid-Tier B wildcard + 1 Elite Tier A + Ace Lv.5 Foil (Stage 2 Tier A/S)
+			var mid = pick_random_unique(get_tournament_candidates("any", "any", ["B"]), 1)
+			var high = pick_random_unique(get_tournament_candidates("any", "any", ["A"]), 1, mid)
+			var ace = pick_random_unique(get_tournament_candidates("stage 2", "any", ["A", "S"], true), 1, mid + high)
+			var team = mid + high + ace
+			while team.size() < 3:
+				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S"], true), 1, team)
+				if fill.is_empty(): break
+				team.append_array(fill)
+			return team
 		8:
-			# Match 8 (Phase 3 Semifinals): 2 Pokémon (1 Stage 2 Tier A/S + 1 Elite Tier A/S)
-			var s2 = pick_random_unique(get_tournament_candidates("stage 2", "any", ["A", "S", "S+"], true), 1)
-			var elite = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S", "S+"], true), 1, s2)
-			var team = s2 + elite
-			while team.size() < 2:
-				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S", "S+"], true), 1, team)
+			# Match 8 (Phase 3 Semifinals): 1 Tier B/A wildcard + 1 Elite Tier A/S + Ace Lv.5 Foil (Stage 2 Tier S)
+			var mid = pick_random_unique(get_tournament_candidates("any", "any", ["B", "A"]), 1)
+			var high = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S"], true), 1, mid)
+			var ace = pick_random_unique(get_tournament_candidates("stage 2", "any", ["S", "S+"], true), 1, mid + high)
+			var team = mid + high + ace
+			while team.size() < 3:
+				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S"], true), 1, team)
 				if fill.is_empty(): break
 				team.append_array(fill)
 			return team
 		9:
-			# Match 9 (Phase 3 Grand Championship): 3 Elite Tier A / Tier S Pokémon (NO Legendaries)
-			var s2_pool = get_tournament_candidates("stage 2", "any", ["A", "S", "S+"], true)
-			var other_pool = get_tournament_candidates("any", "any", ["A", "S", "S+"], true)
-			var team: Array[int] = []
-			var leader = pick_random_unique(s2_pool, 1)
-			if not leader.is_empty():
-				team.append_array(leader)
-			var rest = pick_random_unique(other_pool, 3 - team.size(), team)
-			team.append_array(rest)
+			# Match 9 (Phase 3 Grand Finalist): 1 Tier B/A wildcard + 1 Tier S + Ace Lv.5 Foil (Stage 2 Tier S/S+)
+			var mid = pick_random_unique(get_tournament_candidates("any", "any", ["B", "A"]), 1)
+			var elite_s = pick_random_unique(get_tournament_candidates("any", "any", ["S", "S+"], true), 1, mid)
+			var ace = pick_random_unique(get_tournament_candidates("stage 2", "any", ["S", "S+"], true), 1, mid + elite_s)
+			var team = mid + elite_s + ace
 			while team.size() < 3:
 				var fill = pick_random_unique(get_tournament_candidates("any", "any", ["A", "S", "S+"], true), 1, team)
 				if fill.is_empty(): break
 				team.append_array(fill)
 			return team
+		10:
+			# Match 10 (Phase 4 Champion Match): 5 Rotating League Champions (last slot is Lv.10 Foil Signature Ace!)
+			var champ = get_active_stadium_champion()
+			var raw_ids = champ.get("team_ids", [68, 62, 9])
+			var team: Array[int] = []
+			for cid in raw_ids:
+				team.append(int(cid))
+			return team
 		_:
-			return pick_random_unique(get_tournament_candidates("basic", "any", ["D"]), 1)
+			return pick_random_unique(get_tournament_candidates("basic", "any", ["D"]), 2)
 
 func get_campaign_rival_team(match_num: int) -> Array[int]:
 	var allow_s = (match_num >= 7)
-	var expected_size = ((match_num - 1) % 3) + 1
+	var expected_size = get_tournament_expected_team_size(match_num)
+	if match_num == 10:
+		var champ = get_active_stadium_champion()
+		var raw_ids = champ.get("team_ids", [68, 62, 9])
+		var team10: Array[int] = []
+		for cid in raw_ids:
+			team10.append(int(cid))
+		if current_tournament_rival_match != 10 or current_tournament_rival_team != team10:
+			current_tournament_rival_team = team10
+			current_tournament_rival_match = 10
+			if current_tournament_ace_nature == "" or not NATURES.has(current_tournament_ace_nature):
+				current_tournament_ace_nature = pick_random_nature_key()
+		return current_tournament_rival_team
 	if match_num == current_tournament_rival_match and current_tournament_rival_team.size() == expected_size:
 		var all_legal = true
 		for pid in current_tournament_rival_team:
@@ -8131,7 +8436,9 @@ func get_save_dict() -> Dictionary:
 			"tutorial_rival_stage1_id": tutorial_rival_stage1_id,
 			"tutorial_combat_phase": tutorial_combat_phase,
 			"tournament_rewards_last_date": tournament_rewards_last_date,
-			"tournament_claimed_matches_today": tournament_claimed_matches_today.duplicate()
+			"tournament_claimed_matches_today": tournament_claimed_matches_today.duplicate(),
+			"current_tournament_champion_key": current_tournament_champion_key,
+			"current_tournament_ace_nature": current_tournament_ace_nature
 		},
 		"adventure": {
 			"current_episode": adventure_current_episode,
@@ -8387,6 +8694,8 @@ func apply_save_dict(data: Dictionary) -> bool:
 	tutorial_rival_stage1_id = int(camp.get("tutorial_rival_stage1_id", -1))
 	tutorial_combat_phase = int(camp.get("tutorial_combat_phase", 1))
 	tournament_rewards_last_date = str(camp.get("tournament_rewards_last_date", ""))
+	current_tournament_champion_key = str(camp.get("current_tournament_champion_key", ""))
+	current_tournament_ace_nature = str(camp.get("current_tournament_ace_nature", ""))
 	var raw_tourn_claimed = camp.get("tournament_claimed_matches_today", [])
 	tournament_claimed_matches_today.clear()
 	if typeof(raw_tourn_claimed) == TYPE_ARRAY:

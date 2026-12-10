@@ -18,6 +18,13 @@ signal tourney_state_updated(state: Dictionary)
 signal tourney_error(message: String)
 signal tourney_match_launch_ready(match_info: Dictionary)
 
+# Señales del Modo Co-op 2v2
+signal coop_state_updated(state: Dictionary)
+signal coop_battle_launch(state: Dictionary)
+signal coop_action_received(action: Dictionary)
+signal coop_partner_left()
+signal coop_error(message: String)
+
 const BASE_ROOMS_URL: String = "https://firestore.googleapis.com/v1/projects/" + CloudSync.PROJECT_ID + "/databases/(default)/documents/rooms"
 
 var is_online_match: bool = false
@@ -1976,3 +1983,416 @@ func leave_tourney() -> void:
 			)
 			if get_http.request(_get_tourney_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
 				get_http.queue_free()
+
+# ==============================================================================
+# MODO ONLINE CO-OP 2v2 (CAMPAMENTO COMPARTIDO + COMBATE COOPERATIVO VS IA)
+# Usa documentos "COOP-XXXX" dentro de la colección autorizada BASE_ROOMS_URL.
+# ==============================================================================
+
+var is_in_coop: bool = false
+var coop_code: String = ""
+var coop_is_host: bool = false
+var coop_my_role: String = "" # "HOST" o "GUEST"
+var coop_state: Dictionary = {}
+var coop_last_launched_gen: int = 0
+var coop_last_seq: int = 0
+var _coop_poll_timer: Timer = null
+var _coop_poll_http: HTTPRequest = null
+var _coop_poll_start_msec: int = 0
+var _coop_launching_guard: bool = false
+
+func _get_coop_doc_id(code: String) -> String:
+	var c = code.strip_edges().to_upper()
+	if c.begins_with("COOP-"):
+		return c
+	return "COOP-" + c
+
+func _get_coop_url(code: String) -> String:
+	return "%s/%s?key=%s" % [BASE_ROOMS_URL, _get_coop_doc_id(code), CloudSync.API_KEY]
+
+func _build_coop_patch_url(code: String, fields_dict: Dictionary) -> String:
+	var doc_id = _get_coop_doc_id(code)
+	var mask_parts: Array[String] = []
+	for k in fields_dict.keys():
+		mask_parts.append("updateMask.fieldPaths=" + str(k))
+	return "%s/%s?%s&key=%s" % [BASE_ROOMS_URL, doc_id, "&".join(mask_parts), CloudSync.API_KEY]
+
+func reset_coop_session() -> void:
+	stop_coop_polling()
+	is_in_coop = false
+	coop_code = ""
+	coop_is_host = false
+	coop_my_role = ""
+	coop_state.clear()
+	coop_last_launched_gen = 0
+	coop_last_seq = 0
+	_coop_launching_guard = false
+
+func start_coop_polling(interval: float = 1.0) -> void:
+	if _coop_poll_timer == null:
+		_coop_poll_timer = Timer.new()
+		_coop_poll_timer.one_shot = false
+		_coop_poll_timer.timeout.connect(_on_coop_poll_tick)
+		add_child(_coop_poll_timer)
+	_coop_poll_timer.wait_time = interval
+	if _coop_poll_timer.is_stopped():
+		_coop_poll_timer.start()
+
+func stop_coop_polling() -> void:
+	if _coop_poll_timer and not _coop_poll_timer.is_stopped():
+		_coop_poll_timer.stop()
+	if _coop_poll_http and is_instance_valid(_coop_poll_http):
+		_coop_poll_http.queue_free()
+		_coop_poll_http = null
+
+func create_coop_room(adv_id: String, host_name: String, host_team_state: Array, callback: Callable = Callable()) -> void:
+	reset_coop_session()
+	var short_code = generate_room_code()
+	var doc_id = _get_coop_doc_id(short_code)
+	var seed_val = GameData.coop_room_seed if GameData.coop_room_seed != 0 else randi_range(1000, 999999)
+	GameData.coop_room_seed = seed_val
+
+	var init_data := {
+		"room_type": "COOP",
+		"code": short_code,
+		"adventure_id": adv_id,
+		"status": "COOP_CAMP",
+		"match_num": 1,
+		"match_gen": 0,
+		"room_seed": seed_val,
+		"boss_legendary_id": GameData.coop_boss_legendary_id,
+		"duo_champion_key": GameData.coop_duo_champion_key,
+		"ace_nature": GameData.coop_ace_nature,
+		"host_name": host_name,
+		"host_team_json": JSON.stringify(host_team_state),
+		"host_ready": false,
+		"guest_name": "",
+		"guest_team_json": "[]",
+		"guest_ready": false,
+		"action_seq": 0,
+		"updated_unix": _now_unix()
+	}
+	var url = "%s?documentId=%s&key=%s" % [BASE_ROOMS_URL, doc_id, CloudSync.API_KEY]
+	var payload = { "fields": _dict_to_firestore_fields(init_data) }
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, body: PackedByteArray):
+		http.queue_free()
+		if code >= 200 and code < 300:
+			is_in_coop = true
+			coop_code = short_code
+			coop_is_host = true
+			coop_my_role = "HOST"
+			coop_state = init_data.duplicate(true)
+			coop_state["host_team"] = host_team_state.duplicate(true)
+			coop_state["guest_team"] = []
+			start_coop_polling(1.0)
+			coop_state_updated.emit(coop_state)
+			if callback.is_valid():
+				callback.call(true, short_code)
+		else:
+			var err_msg = "Failed to create Co-op room (HTTP %d)" % code
+			coop_error.emit(err_msg)
+			if callback.is_valid():
+				callback.call(false, err_msg)
+	)
+	if http.request(url, _get_nocache_headers(true), HTTPClient.METHOD_POST, JSON.stringify(payload)) != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, "HTTP error")
+
+func join_coop_room(target_code: String, guest_name: String, guest_team_state: Array, callback: Callable = Callable()) -> void:
+	reset_coop_session()
+	var clean_code = target_code.strip_edges().to_upper().replace("COOP-", "")
+	if clean_code.length() < 3:
+		if callback.is_valid():
+			callback.call(false, GameData.tr_text("Invalid Co-op room code.", "Código de sala Co-op inválido."))
+		return
+	var url = _get_coop_url(clean_code)
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, body: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			var msg = GameData.tr_text("Co-op room '%s' not found.", "Sala Co-op '%s' no encontrada.") % clean_code
+			coop_error.emit(msg)
+			if callback.is_valid():
+				callback.call(false, msg)
+			return
+		var parsed = JSON.parse_string(body.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid():
+				callback.call(false, "Invalid room data.")
+			return
+		var st = _parse_coop_doc(parsed["fields"])
+		if str(st.get("room_type", "")) != "COOP":
+			if callback.is_valid():
+				callback.call(false, GameData.tr_text("That code is not a Co-op room.", "Ese código no corresponde a una sala Co-op."))
+			return
+		var existing_guest = str(st.get("guest_name", ""))
+		if existing_guest != "" and existing_guest != guest_name:
+			if callback.is_valid():
+				callback.call(false, GameData.tr_text("Co-op room is already full.", "La sala Co-op ya está llena."))
+			return
+
+		# Adopt Host's adventure, seed, boss & duo champion!
+		GameData.coop_adventure_id = str(st.get("adventure_id", "team_rocket"))
+		GameData.coop_match_number = int(st.get("match_num", 1))
+		GameData.coop_room_seed = int(st.get("room_seed", 1001))
+		GameData.coop_boss_legendary_id = int(st.get("boss_legendary_id", 165))
+		GameData.coop_duo_champion_key = str(st.get("duo_champion_key", "kanto_legends"))
+		GameData.coop_ace_nature = str(st.get("ace_nature", "neutral"))
+		GameData.coop_partner_name = str(st.get("host_name", "Host"))
+		GameData.coop_partner_team_state = st.get("host_team", []).duplicate(true)
+
+		var patch_data := {
+			"guest_name": guest_name,
+			"guest_team_json": JSON.stringify(guest_team_state),
+			"guest_ready": false,
+			"updated_unix": _now_unix()
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 8.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			if c2 >= 200 and c2 < 300:
+				is_in_coop = true
+				coop_code = clean_code
+				coop_is_host = false
+				coop_my_role = "GUEST"
+				coop_last_launched_gen = int(st.get("match_gen", 0))
+				st["guest_name"] = guest_name
+				st["guest_team"] = guest_team_state.duplicate(true)
+				st["guest_ready"] = false
+				coop_state = st
+				start_coop_polling(1.0)
+				coop_state_updated.emit(coop_state)
+				if callback.is_valid():
+					callback.call(true, clean_code)
+			else:
+				if callback.is_valid():
+					callback.call(false, "Failed to join Co-op room (HTTP %d)" % c2)
+		)
+		if p_http.request(_build_coop_patch_url(clean_code, patch_data), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(patch_data)})) != OK:
+			p_http.queue_free()
+			if callback.is_valid():
+				callback.call(false, "HTTP error")
+	)
+	if http.request(url, _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, "HTTP error")
+
+func _parse_coop_doc(fields: Dictionary) -> Dictionary:
+	var d = _firestore_fields_to_dict(fields)
+	var ht = JSON.parse_string(str(d.get("host_team_json", "[]")))
+	var gt = JSON.parse_string(str(d.get("guest_team_json", "[]")))
+	d["host_team"] = ht if typeof(ht) == TYPE_ARRAY else []
+	d["guest_team"] = gt if typeof(gt) == TYPE_ARRAY else []
+	return d
+
+func sync_coop_my_camp(team_state: Array, is_ready: bool, callback: Callable = Callable()) -> void:
+	if not is_in_coop or coop_code.is_empty():
+		return
+	var upd: Dictionary = {"updated_unix": _now_unix()}
+	if coop_is_host:
+		upd["host_team_json"] = JSON.stringify(team_state)
+		upd["host_ready"] = is_ready
+		coop_state["host_team"] = team_state.duplicate(true)
+		coop_state["host_ready"] = is_ready
+	else:
+		upd["guest_team_json"] = JSON.stringify(team_state)
+		upd["guest_ready"] = is_ready
+		coop_state["guest_team"] = team_state.duplicate(true)
+		coop_state["guest_ready"] = is_ready
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_r: int, c: int, _h: PackedStringArray, _b: PackedByteArray):
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(c >= 200 and c < 300)
+	)
+	if http.request(_build_coop_patch_url(coop_code, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+		http.queue_free()
+
+func _host_launch_coop_battle(st: Dictionary) -> void:
+	if _coop_launching_guard or not coop_is_host or coop_code.is_empty():
+		return
+	_coop_launching_guard = true
+	var next_gen = int(st.get("match_gen", 0)) + 1
+	var upd := {
+		"status": "COOP_BATTLE",
+		"match_gen": next_gen,
+		"action_seq": 0,
+		"host_ready": false,
+		"guest_ready": false,
+		"updated_unix": _now_unix()
+	}
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_r: int, c: int, _h: PackedStringArray, _b: PackedByteArray):
+		http.queue_free()
+		_coop_launching_guard = false
+		if c >= 200 and c < 300:
+			coop_state["status"] = "COOP_BATTLE"
+			coop_state["match_gen"] = next_gen
+			coop_state["host_ready"] = false
+			coop_state["guest_ready"] = false
+			coop_last_launched_gen = next_gen
+			coop_last_seq = 0
+			coop_battle_launch.emit(coop_state)
+	)
+	if http.request(_build_coop_patch_url(coop_code, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+		http.queue_free()
+		_coop_launching_guard = false
+
+func send_coop_action(action_dict: Dictionary, callback: Callable = Callable()) -> void:
+	if not is_in_coop or coop_code.is_empty():
+		return
+	coop_last_seq += 1
+	action_dict["seq"] = coop_last_seq
+	action_dict["by"] = coop_my_role
+	action_dict["gen"] = coop_last_launched_gen
+	var upd := {
+		"action_seq": coop_last_seq,
+		"coop_action_" + str(coop_last_seq): JSON.stringify(action_dict),
+		"updated_unix": _now_unix()
+	}
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_r: int, c: int, _h: PackedStringArray, _b: PackedByteArray):
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(c >= 200 and c < 300)
+	)
+	if http.request(_build_coop_patch_url(coop_code, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+		http.queue_free()
+
+func finish_coop_battle_to_camp(won: bool, my_updated_team: Array, total_matches: int) -> void:
+	if not is_in_coop or coop_code.is_empty():
+		return
+	var upd: Dictionary = {"updated_unix": _now_unix()}
+	if coop_is_host:
+		upd["host_team_json"] = JSON.stringify(my_updated_team)
+		upd["host_ready"] = false
+		upd["guest_ready"] = false
+		if won:
+			var next_m = GameData.coop_match_number + 1
+			upd["match_num"] = next_m
+			upd["status"] = "COOP_VICTORY" if next_m > total_matches else "COOP_CAMP"
+		else:
+			upd["status"] = "COOP_CAMP"
+	else:
+		upd["guest_team_json"] = JSON.stringify(my_updated_team)
+		upd["guest_ready"] = false
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray):
+		http.queue_free()
+	)
+	if http.request(_build_coop_patch_url(coop_code, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+		http.queue_free()
+
+func _on_coop_poll_tick() -> void:
+	if not is_in_coop or coop_code.is_empty():
+		return
+	if _coop_poll_http != null and is_instance_valid(_coop_poll_http):
+		if Time.get_ticks_msec() - _coop_poll_start_msec < 6500:
+			return
+		_coop_poll_http.queue_free()
+		_coop_poll_http = null
+	_coop_poll_start_msec = Time.get_ticks_msec()
+	_coop_poll_http = HTTPRequest.new()
+	_coop_poll_http.timeout = 5.5
+	add_child(_coop_poll_http)
+	_coop_poll_http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, body: PackedByteArray):
+		if _coop_poll_http and is_instance_valid(_coop_poll_http):
+			_coop_poll_http.queue_free()
+		_coop_poll_http = null
+		if code == 404:
+			coop_partner_left.emit()
+			reset_coop_session()
+			return
+		if code != 200:
+			return
+		var parsed = JSON.parse_string(body.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			return
+		var st = _parse_coop_doc(parsed["fields"])
+		coop_state = st
+		GameData.coop_adventure_id = str(st.get("adventure_id", GameData.coop_adventure_id))
+		GameData.coop_match_number = int(st.get("match_num", GameData.coop_match_number))
+		GameData.coop_room_seed = int(st.get("room_seed", GameData.coop_room_seed))
+		GameData.coop_boss_legendary_id = int(st.get("boss_legendary_id", GameData.coop_boss_legendary_id))
+		GameData.coop_duo_champion_key = str(st.get("duo_champion_key", GameData.coop_duo_champion_key))
+		GameData.coop_ace_nature = str(st.get("ace_nature", GameData.coop_ace_nature))
+		if coop_is_host:
+			GameData.coop_partner_name = str(st.get("guest_name", ""))
+			GameData.coop_partner_team_state = st.get("guest_team", []).duplicate(true)
+		else:
+			GameData.coop_partner_name = str(st.get("host_name", ""))
+			GameData.coop_partner_team_state = st.get("host_team", []).duplicate(true)
+
+		var status = str(st.get("status", "COOP_CAMP"))
+		if status == "CLOSED":
+			coop_partner_left.emit()
+			reset_coop_session()
+			return
+
+		coop_state_updated.emit(st)
+
+		# Auto-launch when both Host & Guest are Ready in Camp
+		if coop_is_host and status == "COOP_CAMP" and bool(st.get("host_ready", false)) and bool(st.get("guest_ready", false)) and str(st.get("guest_name", "")) != "":
+			_host_launch_coop_battle(st)
+			return
+
+		# Guest (or Host reconnect) detects IN_BATTLE launch
+		var r_gen = int(st.get("match_gen", 0))
+		if status == "COOP_BATTLE" and r_gen > coop_last_launched_gen:
+			coop_last_launched_gen = r_gen
+			coop_last_seq = 0
+			coop_battle_launch.emit(st)
+			return
+
+		# Sync battle actions while in battle
+		if status == "COOP_BATTLE" and r_gen == coop_last_launched_gen:
+			var max_seq = int(st.get("action_seq", 0))
+			if max_seq > coop_last_seq:
+				for s in range(coop_last_seq + 1, max_seq + 1):
+					var raw_act = str(st.get("coop_action_" + str(s), ""))
+					if raw_act != "":
+						var act = JSON.parse_string(raw_act)
+						if typeof(act) == TYPE_DICTIONARY and int(act.get("gen", r_gen)) == r_gen:
+							if str(act.get("by", "")) != coop_my_role:
+								coop_action_received.emit(act)
+					coop_last_seq = s
+	)
+	if _coop_poll_http.request(_get_coop_url(coop_code), _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		_coop_poll_http.queue_free()
+		_coop_poll_http = null
+
+func leave_coop_room() -> void:
+	if not is_in_coop or coop_code.is_empty():
+		reset_coop_session()
+		return
+	var code_snap = coop_code
+	var was_host = coop_is_host
+	reset_coop_session()
+	var http = HTTPRequest.new()
+	http.timeout = 5.0
+	add_child(http)
+	http.request_completed.connect(func(_r, _c, _h, _b): http.queue_free())
+	if was_host:
+		if http.request(_get_coop_url(code_snap), _get_nocache_headers(), HTTPClient.METHOD_DELETE) != OK:
+			http.queue_free()
+	else:
+		var upd = {"guest_name": "", "guest_team_json": "[]", "guest_ready": false, "updated_unix": _now_unix()}
+		if http.request(_build_coop_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+			http.queue_free()

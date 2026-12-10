@@ -253,8 +253,12 @@ func setup(pkmn, is_enemy: bool = false) -> void:
 	# Sprite del Pokémon
 	art_sprite.texture = GameData.get_pokemon_texture(p_tex_path)
 	
-	# 6. Fila inferior (Dex / Tipo, HP y Rareza)
-	dex_label.text = "#%s • %s" % [p_dex, theme.get("name", p_type)]
+	# 6. Fila inferior (Dex / Tipo / Nivel, HP y Rareza)
+	var p_lvl = int(pkmn.level if "level" in pkmn else (pkmn.get("level", 1) if pkmn is Dictionary else 1))
+	if p_lvl > 1:
+		dex_label.text = "Lv.%d • %s" % [p_lvl, theme.get("name", p_type)]
+	else:
+		dex_label.text = "#%s • %s" % [p_dex, theme.get("name", p_type)]
 	hp_label.text = "%d HP" % p_hp
 	
 	var r_info = GameData.get_rarity_display_info(p_rarity)
