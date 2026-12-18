@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.4"
+const GAME_VERSION: String = "v0.9.5"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -988,7 +988,15 @@ const ITEM_COST_REMEDY: int = 3
 const ITEM_COST_ETHER: int = 5
 const ITEM_COST_STONE: int = 10
 
-const MAX_CONSUMABLE_ITEMS: int = 10
+const MAX_CONSUMABLE_ITEMS: int = 33
+const ITEM_MAX_CAPS: Dictionary = {
+	"potion": 10,
+	"super_potion": 5,
+	"hyper_potion": 3,
+	"revive": 5,
+	"remedy": 5,
+	"ether": 5
+}
 const CONSUMABLE_ITEM_IDS: Array[String] = [
 	"potion", "super_potion", "hyper_potion", "revive", "remedy", "ether"
 ]
@@ -1130,13 +1138,78 @@ func get_consumable_items_count(inv: Dictionary = {}) -> int:
 		total += int(target_inv.get(it_id, 0))
 	return total
 
+func get_item_max_cap(item_id: String) -> int:
+	return int(ITEM_MAX_CAPS.get(item_id, 5))
+
+func is_item_at_cap(item_id: String, inv: Dictionary = {}) -> bool:
+	var target_inv = inv if not inv.is_empty() else get_active_campaign_inventory()
+	return int(target_inv.get(item_id, 0)) >= get_item_max_cap(item_id)
+
 func get_active_max_consumables() -> int:
-	if is_online_coop_mode or campaign_submode == "COOP":
-		return _CoopData.COOP_MAX_BAG_ITEMS
 	return MAX_CONSUMABLE_ITEMS
 
 func is_consumable_inventory_full(inv: Dictionary = {}) -> bool:
-	return get_consumable_items_count(inv) >= get_active_max_consumables()
+	var target_inv = inv if not inv.is_empty() else get_active_campaign_inventory()
+	for it_id in CONSUMABLE_ITEM_IDS:
+		if int(target_inv.get(it_id, 0)) < get_item_max_cap(it_id):
+			return false
+	return true
+
+func get_camp_shop_mid_stage(total_stages: int) -> int:
+	if total_stages < 4:
+		return -1
+	return int(floor(float(total_stages) / 2.0)) + 1
+
+func _get_active_campaign_stage_and_total() -> Dictionary:
+	if is_online_coop_mode or campaign_submode == "COOP":
+		return {"cur": coop_match_number, "total": _CoopData.get_total_matches(coop_adventure_id)}
+	match campaign_submode:
+		"ADVENTURE":
+			return {"cur": adventure_current_stage, "total": get_adventure_total_stages(adventure_current_episode)}
+		"TOURNAMENT":
+			return {"cur": campaign_match_number, "total": 10}
+		"CHAMPIONSHIP":
+			return {"cur": championship_match_number, "total": 5}
+		"CHAOS":
+			return {"cur": chaos_match_number, "total": CHAOS_TOTAL_MATCHES}
+		"PSYCHIC_DUEL":
+			return {"cur": psychic_duel_current_round, "total": 3}
+		"CELESTIAL_FLIGHT":
+			return {"cur": celestial_flight_current_round, "total": 3}
+		"PRIMAL_CALL":
+			return {"cur": primal_call_current_round, "total": 3}
+		"LAKE_OF_RAGE":
+			return {"cur": 1, "total": 1}
+		_:
+			return {"cur": campaign_match_number, "total": 10}
+
+func get_camp_shop_phase() -> String:
+	var st = _get_active_campaign_stage_and_total()
+	var cur = int(st["cur"])
+	var tot = int(st["total"])
+	if cur <= 1:
+		return "START"
+	if cur >= tot:
+		return "PRE_FINAL"
+	var mid = get_camp_shop_mid_stage(tot)
+	if mid > 1 and cur == mid:
+		return "MID"
+	return "CLOSED"
+
+func get_next_camp_shop_stage() -> int:
+	var st = _get_active_campaign_stage_and_total()
+	var cur = int(st["cur"])
+	var tot = int(st["total"])
+	var mid = get_camp_shop_mid_stage(tot)
+	if mid > 1 and cur < mid:
+		return mid
+	return tot
+
+func is_camp_shop_open_now() -> bool:
+	return get_camp_shop_phase() != "CLOSED"
+
+func is_camp_shop_pre_final() -> bool:
+	return get_camp_shop_phase() == "PRE_FINAL"
 
 const EVOLUTION_STONE_TYPES: Array[String] = [
 	"Fire", "Water", "Leaf", "Thunder", "Ground",
@@ -2941,7 +3014,44 @@ func _build_evolution_node_ui(node_dict: Dictionary, on_pokemon_selected: Callab
 	return branch_hbox
 
 const MAX_CARD_LEVEL: int = 10
+const MAX_LEGENDARY_CARD_LEVEL: int = 5
+const LEVEL_UP_COPY_REQUIRED_AT: Array[int] = [3, 6, 9] # Requires 1 extra copy at Lv 3->4, 6->7, 9->10 (Legendaries max at Lv 5 -> only 1 copy at 3->4)
 const MINT_COST_GOLD: int = 500
+const DIAMOND_GOLD_PACKS: Array[Dictionary] = [
+	{"id": "gold_small",  "gold": 230,  "diamonds": 10,  "bonus_en": "",          "bonus_es": ""},
+	{"id": "gold_medium", "gold": 1200, "diamonds": 50,  "bonus_en": "+4% Bonus", "bonus_es": "+4% Extra"},
+	{"id": "gold_large",  "gold": 2500, "diamonds": 100, "bonus_en": "+9% Best!", "bonus_es": "+9% ¡Mejor!"}
+]
+const CAPTURE_MAX_ATTEMPTS: int = 3
+const POKEBALL_TIERS: Array[Dictionary] = [
+	{"id": "pokeball",  "name_en": "Poké Ball",  "name_es": "Poké Ball",  "icon": "🔴", "cost": 3,  "mult": 1.0, "col": Color("#DC2626"), "brd": Color("#FCA5A5")},
+	{"id": "greatball", "name_en": "Great Ball", "name_es": "Great Ball", "icon": "🔵", "cost": 7,  "mult": 1.6, "col": Color("#2563EB"), "brd": Color("#93C5FD")},
+	{"id": "ultraball", "name_en": "Ultra Ball", "name_es": "Ultra Ball", "icon": "🟡", "cost": 15, "mult": 2.3, "col": Color("#CA8A04"), "brd": Color("#FDE047")}
+]
+
+func get_capture_base_rate(rarity_str: String) -> float:
+	var r = rarity_str.strip_edges().to_lower()
+	if r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]:
+		return 0.08
+	elif r in ["epic", "epica", "epico", "sr", "super rare"]:
+		return 0.16
+	elif r in ["rare", "rara", "raro", "r"]:
+		return 0.28
+	elif r in ["uncommon", "poco común", "poco comun"]:
+		return 0.40
+	return 0.50
+
+func get_pokeball_tier(ball_id: String) -> Dictionary:
+	for b in POKEBALL_TIERS:
+		if str(b["id"]) == ball_id:
+			return b
+	return POKEBALL_TIERS[0]
+
+func compute_capture_chance(rarity_str: String, ball_id: String, timing_bonus: float = 0.0) -> float:
+	var b = get_pokeball_tier(ball_id)
+	var base_r = get_capture_base_rate(rarity_str)
+	var mult = float(b.get("mult", 1.0))
+	return clampf(base_r * mult + timing_bonus, 0.05, 0.98)
 
 const LEVEL_UP_GOLD_COSTS: Array[int] = [
 	0,     # Lv 0 (unused)
@@ -3095,18 +3205,90 @@ func get_nature_summary(nature_key: String) -> String:
 		return "Neutra / Balanced" if settings_language == "es" else "Neutral / Balanced"
 	return "+10% " + inc + ", -10% " + dec
 
-func get_card_level_up_cost(current_level: int) -> int:
-	if current_level < 1 or current_level >= MAX_CARD_LEVEL:
+func is_legendary_card(pkmn_id: int) -> bool:
+	if pkmn_id in ALL_BOSS_IDS:
+		return true
+	if not pokemon_catalog.has(pkmn_id):
+		return false
+	var d = pokemon_catalog[pkmn_id]
+	var r_low = str(d.get("rarity", "")).strip_edges().to_lower()
+	var s_low = str(d.get("stage", "")).strip_edges().to_lower()
+	return (r_low in ["legendary", "legendaria", "legendario", "ur", "ultra rare", "boss", "jefe"]) or (s_low in ["legendary", "legendaria", "boss", "jefe"])
+
+func get_card_max_level(pkmn_id: int) -> int:
+	return MAX_LEGENDARY_CARD_LEVEL if is_legendary_card(pkmn_id) else MAX_CARD_LEVEL
+
+func get_card_level_up_cost(current_level: int, pkmn_id: int = -1) -> int:
+	var max_lvl = get_card_max_level(pkmn_id) if pkmn_id >= 0 else MAX_CARD_LEVEL
+	if current_level < 1 or current_level >= max_lvl:
 		return 0
 	if current_level < LEVEL_UP_GOLD_COSTS.size():
 		return LEVEL_UP_GOLD_COSTS[current_level]
 	return 2600
 
+func is_unique_event_card(pkmn_id: int) -> bool:
+	if pkmn_id in ALL_BOSS_IDS:
+		return true
+	if not pokemon_catalog.has(pkmn_id):
+		return true
+	var d = pokemon_catalog[pkmn_id]
+	var r_low = str(d.get("rarity", "")).strip_edges().to_lower()
+	var s_low = str(d.get("stage", "")).strip_edges().to_lower()
+	var reg_low = str(d.get("region", "")).strip_edges().to_lower()
+	return (r_low in ["boss", "jefe", "special"]) or (s_low in ["boss", "jefe"]) or (reg_low == "special")
+
+func get_card_level_up_required_copies(pkmn_id: int, current_level: int) -> int:
+	var max_lvl = get_card_max_level(pkmn_id)
+	if current_level < 1 or current_level >= max_lvl:
+		return 0
+	# Unique event/boss reward cards cannot be pulled as duplicates, so they never require extra copies
+	if is_unique_event_card(pkmn_id):
+		return 0
+	return 1 if (current_level in LEVEL_UP_COPY_REQUIRED_AT) else 0
+
+func get_pokemon_line_member_ids(pkmn_id: int) -> Array[int]:
+	var chain = get_full_evolution_chain(pkmn_id)
+	var ids: Array[int] = []
+	var queue: Array = []
+	var r = chain.get("root", {})
+	if typeof(r) == TYPE_DICTIONARY and not r.is_empty():
+		queue.append(r)
+	while not queue.is_empty():
+		var node = queue.pop_front()
+		if typeof(node) == TYPE_DICTIONARY:
+			var nid = int(node.get("id", -1))
+			if nid >= 0 and not (nid in ids):
+				ids.append(nid)
+			var chs = node.get("children", [])
+			if typeof(chs) == TYPE_ARRAY:
+				for ch in chs:
+					queue.append(ch)
+	if ids.is_empty() and pkmn_id >= 0:
+		ids.append(pkmn_id)
+	return ids
+
+func get_available_upgrade_copy_id(pkmn_id: int) -> int:
+	# Prefer an extra copy of the currently viewed card first (never drops stock below 1)
+	if get_card_stock(pkmn_id) >= 2:
+		return pkmn_id
+	# Otherwise allow any extra copy within the same evolution line (Basic -> Stage 1 -> Stage 2)
+	for mid in get_pokemon_line_member_ids(pkmn_id):
+		if get_card_stock(mid) >= 2:
+			return mid
+	return -1
+
+func get_line_extra_copies_count(pkmn_id: int) -> int:
+	var total = 0
+	for mid in get_pokemon_line_member_ids(pkmn_id):
+		total += maxi(0, get_card_stock(mid) - 1)
+	return total
+
 func get_pokemon_line_level(pkmn_id: int) -> int:
 	var root_id = get_root_pokemon_id(pkmn_id)
+	var max_lvl = get_card_max_level(root_id)
 	var entry = player_line_upgrades.get(str(root_id), {})
 	if typeof(entry) == TYPE_DICTIONARY:
-		return clampi(int(entry.get("level", 1)), 1, MAX_CARD_LEVEL)
+		return clampi(int(entry.get("level", 1)), 1, max_lvl)
 	return 1
 
 func get_pokemon_line_nature(pkmn_id: int) -> String:
@@ -3236,6 +3418,7 @@ func get_pokemon_effective_stats(pkmn_id: int) -> Dictionary:
 		"defense": eff_def,
 		"speed": eff_spd,
 		"level": level,
+		"max_level": get_card_max_level(root_id),
 		"nature": nature_key,
 		"nature_data": n_data,
 		"base_hp": base_hp,
@@ -3246,21 +3429,46 @@ func get_pokemon_effective_stats(pkmn_id: int) -> Dictionary:
 
 func upgrade_pokemon_line_level(pkmn_id: int) -> Dictionary:
 	var root_id = get_root_pokemon_id(pkmn_id)
+	var max_lvl = get_card_max_level(root_id)
 	var cur_lvl = get_pokemon_line_level(root_id)
-	if cur_lvl >= MAX_CARD_LEVEL:
-		return {"success": false, "error": "MAX_LEVEL", "level": cur_lvl}
-	var cost = get_card_level_up_cost(cur_lvl)
+	if cur_lvl >= max_lvl:
+		return {"success": false, "error": "MAX_LEVEL", "level": cur_lvl, "max_level": max_lvl}
+	var cost = get_card_level_up_cost(cur_lvl, root_id)
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold < cost:
 		return {"success": false, "error": "NOT_ENOUGH_GOLD", "cost": cost, "current_gold": cur_gold}
-	
+	var req_copies = get_card_level_up_required_copies(root_id, cur_lvl)
+	var copy_id = -1
+	var copy_name = ""
+	if req_copies > 0:
+		copy_id = get_available_upgrade_copy_id(pkmn_id)
+		if copy_id < 0:
+			return {
+				"success": false,
+				"error": "NOT_ENOUGH_COPIES",
+				"required_copies": req_copies,
+				"available_copies": get_line_extra_copies_count(pkmn_id)
+			}
+		copy_name = str(pokemon_catalog.get(copy_id, {}).get("name", "PKMN"))
+
 	add_active_campaign_gold(-cost)
+	if copy_id >= 0:
+		player_card_stocks[copy_id] = maxi(1, get_card_stock(copy_id) - 1)
+		card_stocks_changed.emit()
 	var entry = player_line_upgrades.get(str(root_id), {"level": 1, "nature": "neutral"}).duplicate()
 	entry["level"] = cur_lvl + 1
 	player_line_upgrades[str(root_id)] = entry
 	line_upgrades_changed.emit()
 	save_profile()
-	return {"success": true, "new_level": cur_lvl + 1, "cost": cost, "root_id": root_id}
+	return {
+		"success": true,
+		"new_level": cur_lvl + 1,
+		"max_level": max_lvl,
+		"cost": cost,
+		"root_id": root_id,
+		"consumed_copy_id": copy_id,
+		"consumed_copy_name": copy_name
+	}
 
 func set_pokemon_line_nature(pkmn_id: int, new_nature: String, consume_mint: bool = true) -> Dictionary:
 	var clean_nat = new_nature.strip_edges().to_lower()
@@ -3288,6 +3496,25 @@ func buy_mint_at_camp() -> Dictionary:
 	player_mints += 1
 	save_profile()
 	return {"success": true, "mints": player_mints, "cost": MINT_COST_GOLD}
+
+func buy_gold_with_diamonds(pack_id: String) -> Dictionary:
+	for pk in DIAMOND_GOLD_PACKS:
+		if str(pk["id"]) == pack_id:
+			var d_cost = int(pk["diamonds"])
+			var g_gain = int(pk["gold"])
+			if player_diamonds < d_cost:
+				return {"success": false, "error": "NOT_ENOUGH_DIAMONDS", "cost": d_cost, "gold": g_gain}
+			player_diamonds -= d_cost
+			add_active_campaign_gold(g_gain)
+			save_profile()
+			return {
+				"success": true,
+				"cost": d_cost,
+				"gold": g_gain,
+				"new_gold": get_active_campaign_gold(),
+				"new_diamonds": player_diamonds
+			}
+	return {"success": false, "error": "INVALID_PACK"}
 
 # Recompensa dinámica al derrotar un Pokémon según su rareza y fase
 func calculate_pkmn_defeat_reward(rarity_str: String, stage_str: String = "") -> Dictionary:
@@ -3455,8 +3682,18 @@ var coop_run_completed: bool = false
 func get_coop_consumable_count() -> int:
 	return get_consumable_items_count(coop_inventory)
 
+func is_coop_item_at_cap(item_id: String) -> bool:
+	return is_item_at_cap(item_id, coop_inventory)
+
 func is_coop_bag_full() -> bool:
-	return get_coop_consumable_count() >= _CoopData.COOP_MAX_BAG_ITEMS
+	return is_consumable_inventory_full(coop_inventory)
+
+func apply_shared_coop_inventory(inv_dict: Dictionary) -> void:
+	if inv_dict.is_empty():
+		return
+	for it_id in CONSUMABLE_ITEM_IDS:
+		if inv_dict.has(it_id):
+			coop_inventory[it_id] = clampi(int(inv_dict[it_id]), 0, get_item_max_cap(it_id))
 
 func validate_coop_team(ids: Array) -> Dictionary:
 	if ids.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
@@ -3976,9 +4213,18 @@ func recycle_all_duplicates() -> Dictionary:
 		"candies_earned": total_candies
 	}
 
+func is_card_excluded_from_hidden_shop(pkmn_id: int) -> bool:
+	if is_unique_event_card(pkmn_id):
+		return true
+	if is_legendary_card(pkmn_id):
+		return true
+	return false
+
 func buy_card_from_hidden_shop(pkmn_id: int) -> Dictionary:
 	if not pokemon_catalog.has(pkmn_id):
 		return { "success": false, "message": "Card not found in catalog." }
+	if is_card_excluded_from_hidden_shop(pkmn_id):
+		return { "success": false, "message": tr_text("Legendary, Boss, and unique event cards cannot be crafted in the Hidden Shop!", "¡Las cartas Legendarias, de Jefe y de eventos únicos no se fabrican en la Tienda Oculta!") }
 	var cat = pokemon_catalog[pkmn_id]
 	var cost = get_hidden_shop_candy_cost(str(cat.get("rarity", "Common")))
 	if player_rare_candies < cost:
@@ -4895,6 +5141,53 @@ func play_custom_sfx(stream: AudioStream, delay_sec: float = 0.0) -> void:
 
 const BOOSTER_PACK_CARD_COUNT: int = 6
 const SPECIAL_BOOSTER_PACK_CARD_COUNT: int = 5
+const BOOSTER_TIER_ORDER: Array[String] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
+const BOOSTER_TIER_RATES: Dictionary = {
+	"Common": 43.0,
+	"Uncommon": 30.0,
+	"Rare": 18.0,
+	"Epic": 8.0,
+	"Legendary": 1.0
+}
+
+func _normalize_booster_tier(rarity_str: String) -> String:
+	var r_info = get_rarity_display_info(rarity_str)
+	var r_name = str(r_info.get("name", "Common"))
+	if r_name == "Starter":
+		return "Common"
+	return r_name
+
+func _pick_card_from_pool_by_tier(pool_ids: Array[int], tier_rates: Dictionary = BOOSTER_TIER_RATES) -> int:
+	if pool_ids.is_empty():
+		return -1
+	var buckets: Dictionary = {}
+	for id in pool_ids:
+		var d = pokemon_catalog.get(id, {})
+		var tier_k = _normalize_booster_tier(str(d.get("rarity", "Common")))
+		if not tier_rates.has(tier_k):
+			continue
+		if not buckets.has(tier_k):
+			buckets[tier_k] = []
+		buckets[tier_k].append(id)
+	var total_pct: float = 0.0
+	for tk in BOOSTER_TIER_ORDER:
+		if tier_rates.has(tk) and buckets.has(tk) and not buckets[tk].is_empty():
+			total_pct += float(tier_rates[tk])
+	if total_pct <= 0.0:
+		return pool_ids[randi() % pool_ids.size()]
+	var roll = randf() * total_pct
+	var acc: float = 0.0
+	var chosen_tier: String = ""
+	for tk in BOOSTER_TIER_ORDER:
+		if tier_rates.has(tk) and buckets.has(tk) and not buckets[tk].is_empty():
+			acc += float(tier_rates[tk])
+			if roll <= acc:
+				chosen_tier = tk
+				break
+	if chosen_tier == "" or not buckets.has(chosen_tier):
+		return pool_ids[randi() % pool_ids.size()]
+	var arr: Array = buckets[chosen_tier]
+	return int(arr[randi() % arr.size()])
 
 func open_booster_pack(pack_type: String = "kanto", cost_diamonds: int = 0) -> Array[Dictionary]:
 	if player_diamonds < cost_diamonds:
@@ -4951,25 +5244,11 @@ func open_booster_pack(pack_type: String = "kanto", cost_diamonds: int = 0) -> A
 	
 	var picked_ids: Array[int] = []
 	for step in range(min(BOOSTER_PACK_CARD_COUNT, candidate_ids.size())):
-		var total_weight = 0
-		var weights: Array[int] = []
-		for id in candidate_ids:
-			var d = pokemon_catalog.get(id, {})
-			var r = str(d.get("rarity", "Common"))
-			var w = get_card_rarity_weight(r)
-			total_weight += w
-			weights.append(total_weight)
-			
-		var roll = randi_range(1, max(1, total_weight))
-		var chosen_idx = 0
-		for i in range(weights.size()):
-			if roll <= weights[i]:
-				chosen_idx = i
-				break
-				
-		var chosen_id = candidate_ids[chosen_idx]
+		var chosen_id = _pick_card_from_pool_by_tier(candidate_ids)
+		if chosen_id < 0:
+			break
 		picked_ids.append(chosen_id)
-		candidate_ids.remove_at(chosen_idx)
+		candidate_ids.erase(chosen_id)
 		
 	for id in picked_ids:
 		var d = pokemon_catalog.get(id, {}).duplicate()
@@ -5009,32 +5288,18 @@ func open_special_booster_pack() -> Array[Dictionary]:
 		
 	var picked_ids: Array[int] = []
 	
-	# Cartas 1 a 4: selección aleatoria ponderada de cualquier región
+	# Cartas 1 a 4: selección aleatoria por tier exacto (1.0% Legendary)
 	var available_pool = pool_all.duplicate()
 	for step in range(SPECIAL_BOOSTER_PACK_CARD_COUNT - 1): # 4 cartas
 		if available_pool.is_empty():
 			break
-		var total_weight = 0
-		var weights: Array[int] = []
-		for id in available_pool:
-			var d = pokemon_catalog.get(id, {})
-			var r = str(d.get("rarity", "Common"))
-			var w = get_card_rarity_weight(r)
-			total_weight += w
-			weights.append(total_weight)
-			
-		var roll = randi_range(1, max(1, total_weight))
-		var chosen_idx = 0
-		for i in range(weights.size()):
-			if roll <= weights[i]:
-				chosen_idx = i
-				break
-				
-		var chosen_id = available_pool[chosen_idx]
+		var chosen_id = _pick_card_from_pool_by_tier(available_pool)
+		if chosen_id < 0:
+			break
 		picked_ids.append(chosen_id)
-		available_pool.remove_at(chosen_idx)
+		available_pool.erase(chosen_id)
 		
-	# Carta 5 (última): GARANTIZADA Épica o Legendaria de cualquier región!
+	# Carta 5 (última): GARANTIZADA Épica (85%) o Legendaria (15%) de cualquier región!
 	var available_high_tier: Array[int] = []
 	for id in pool_epic_legendary:
 		if not (id in picked_ids):
@@ -5044,22 +5309,9 @@ func open_special_booster_pack() -> Array[Dictionary]:
 		available_high_tier = pool_epic_legendary.duplicate()
 		
 	if not available_high_tier.is_empty():
-		var total_high_weight = 0
-		var high_weights: Array[int] = []
-		for id in available_high_tier:
-			var d = pokemon_catalog.get(id, {})
-			var r = str(d.get("rarity", "Epic"))
-			var w = get_card_rarity_weight(r)
-			total_high_weight += w
-			high_weights.append(total_high_weight)
-			
-		var roll = randi_range(1, max(1, total_high_weight))
-		var chosen_high_idx = 0
-		for i in range(high_weights.size()):
-			if roll <= high_weights[i]:
-				chosen_high_idx = i
-				break
-		picked_ids.append(available_high_tier[chosen_high_idx])
+		var chosen_high_id = _pick_card_from_pool_by_tier(available_high_tier, {"Epic": 85.0, "Legendary": 15.0})
+		if chosen_high_id >= 0:
+			picked_ids.append(chosen_high_id)
 	elif not available_pool.is_empty():
 		picked_ids.append(available_pool[0])
 		
@@ -6594,8 +6846,10 @@ func use_revive_on_campaign_pkmn(index: int) -> bool:
 	return true
 
 func buy_campaign_potion() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("potion", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_POTION:
@@ -6606,8 +6860,10 @@ func buy_campaign_potion() -> bool:
 	return false
 
 func buy_campaign_revive() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("revive", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_REVIVE:
@@ -6646,8 +6902,10 @@ func use_remedy_on_campaign_pkmn(index: int) -> bool:
 	return true
 
 func buy_campaign_remedy() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("remedy", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_REMEDY:
@@ -6658,8 +6916,10 @@ func buy_campaign_remedy() -> bool:
 	return false
 
 func buy_campaign_ether() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("ether", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_ETHER:
@@ -6687,8 +6947,10 @@ func use_super_potion_on_campaign_pkmn(index: int) -> bool:
 	return true
 
 func buy_campaign_super_potion() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("super_potion", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_SUPER_POTION:
@@ -6716,8 +6978,10 @@ func use_hyper_potion_on_campaign_pkmn(index: int) -> bool:
 	return true
 
 func buy_campaign_hyper_potion() -> bool:
+	if not is_camp_shop_open_now():
+		return false
 	var inv = get_active_campaign_inventory()
-	if is_consumable_inventory_full(inv):
+	if is_item_at_cap("hyper_potion", inv):
 		return false
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold >= ITEM_COST_HYPER_POTION:
@@ -7993,34 +8257,34 @@ func get_booster_pack_border_texture() -> Texture2D:
 
 func get_booster_rarity_rates(region: String = "") -> Array[Dictionary]:
 	var counts = {}
-	var weighted = {}
-	var total_w = 0.0
 	var target_ids: Array[int] = []
 	var reg_lower = region.strip_edges().to_lower()
 	if reg_lower != "" and not (reg_lower in ["all", "overall", "todas"]):
 		for id in all_pokemon_ids:
+			if id in ALL_BOSS_IDS:
+				continue
 			var d = pokemon_catalog.get(id, {})
 			if str(d.get("region", "")).to_lower() == reg_lower:
 				target_ids.append(id)
 	if target_ids.is_empty():
-		target_ids = all_pokemon_ids
-		
+		for id in all_pokemon_ids:
+			if not (id in ALL_BOSS_IDS):
+				target_ids.append(id)
+
 	for id in target_ids:
 		var d = pokemon_catalog.get(id, {})
-		var r_info = get_rarity_display_info(str(d.get("rarity", "Common")))
-		var r_name = r_info["name"]
-		if r_name == "Starter":
-			r_name = "Common"
-		var w = get_card_rarity_weight(str(d.get("rarity", "Common")))
+		var r_name = _normalize_booster_tier(str(d.get("rarity", "Common")))
 		counts[r_name] = counts.get(r_name, 0) + 1
-		weighted[r_name] = weighted.get(r_name, 0) + w
-		total_w += w
-		
+
+	var total_pct = 0.0
+	for r_name in BOOSTER_TIER_ORDER:
+		if int(counts.get(r_name, 0)) > 0:
+			total_pct += float(BOOSTER_TIER_RATES.get(r_name, 0.0))
+
 	var rates: Array[Dictionary] = []
-	var rarities_order = ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
-	for r_name in rarities_order:
-		var w = weighted.get(r_name, 0)
-		var pct = (float(w) / max(1.0, total_w)) * 100.0
+	for r_name in BOOSTER_TIER_ORDER:
+		var c_cnt = int(counts.get(r_name, 0))
+		var pct = (float(BOOSTER_TIER_RATES.get(r_name, 0.0)) / max(1.0, total_pct)) * 100.0 if c_cnt > 0 else 0.0
 		var r_info = get_rarity_display_info(r_name)
 		rates.append({
 			"name": r_name,
@@ -8028,7 +8292,7 @@ func get_booster_rarity_rates(region: String = "") -> Array[Dictionary]:
 			"color": r_info.get("color", Color.WHITE),
 			"border": r_info.get("border", Color.WHITE),
 			"percent": pct,
-			"count": counts.get(r_name, 0)
+			"count": c_cnt
 		})
 	return rates
 
@@ -8632,8 +8896,9 @@ func apply_save_dict(data: Dictionary) -> bool:
 		for k in raw_upgrades.keys():
 			var entry = raw_upgrades[k]
 			if typeof(entry) == TYPE_DICTIONARY:
+				var k_max = get_card_max_level(int(k)) if str(k).is_valid_int() else MAX_CARD_LEVEL
 				player_line_upgrades[str(k)] = {
-					"level": clampi(int(entry.get("level", 1)), 1, MAX_CARD_LEVEL),
+					"level": clampi(int(entry.get("level", 1)), 1, k_max),
 					"nature": str(entry.get("nature", "neutral")).to_lower()
 				}
 	line_upgrades_changed.emit()
@@ -9292,10 +9557,11 @@ func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: Str
 		for k in upg.keys():
 			var e = upg[k]
 			if e is Dictionary:
-				var lvl = clampi(int(e.get("level", 1)), 1, MAX_CARD_LEVEL)
+				var line_max = get_card_max_level(int(k)) if str(k).is_valid_int() else MAX_CARD_LEVEL
+				var lvl = clampi(int(e.get("level", 1)), 1, line_max)
 				if lvl > 1:
 					upgrade_lvls += (lvl - 1)
-				if lvl >= MAX_CARD_LEVEL:
+				if lvl >= line_max:
 					maxed_lines += 1
 
 	var comp_eps = adv.get("completed_episodes", [])

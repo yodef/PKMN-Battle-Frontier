@@ -1587,7 +1587,7 @@ func _open_bag_modal() -> void:
 		return
 	var is_es = GameData.is_spanish()
 	var cnt = GameData.get_coop_consumable_count()
-	_bag_cap_lbl.text = ("📦 Mochila: %d / %d objetos (puedes curar a tu equipo o al de tu compañero)" if is_es else "📦 Bag: %d / %d items (can heal your team or your partner's)") % [cnt, _CoopData.COOP_MAX_BAG_ITEMS]
+	_bag_cap_lbl.text = ("📦 Mochila Compartida: %d objetos (puedes curar a tu equipo o al de tu compañero)" if is_es else "📦 Shared Team Bag: %d items (can heal your team or your partner's)") % cnt
 	for c in _bag_list_box.get_children():
 		c.queue_free()
 
@@ -1843,11 +1843,14 @@ func _build_full_sync() -> Dictionary:
 	return {
 		"teams": t_snap,
 		"active": active_idx.duplicate(),
+		"shared_inv": GameData.coop_inventory.duplicate(),
 		"sand": sandstorm_turns, "hail": hail_turns, "grass": grassy_terrain_turns, "trick": trick_room_turns
 	}
 
 func _apply_full_sync(sync: Dictionary) -> void:
 	if sync.is_empty(): return
+	if sync.has("shared_inv") and typeof(sync["shared_inv"]) == TYPE_DICTIONARY:
+		GameData.apply_shared_coop_inventory(sync["shared_inv"])
 	var t_snap = sync.get("teams", {})
 	if typeof(t_snap) == TYPE_DICTIONARY:
 		for sk in ["P1", "P2", "E1", "E2"]:
@@ -2271,7 +2274,7 @@ func _update_ui() -> void:
 	else:
 		_btn_recover.disabled = true
 
-	_btn_bag.text = "🎒 %s %d/%d" % ["Mochila" if is_es else "Bag", GameData.get_coop_consumable_count(), _CoopData.COOP_MAX_BAG_ITEMS]
+	_btn_bag.text = "🎒 %s (%d)" % ["Mochila" if is_es else "Bag", GameData.get_coop_consumable_count()]
 	_btn_bag.disabled = not can_local_act
 
 	# Update Separated Bench Panel Cards

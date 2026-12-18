@@ -6001,22 +6001,48 @@ func update_campaign_ui() -> void:
 	var poke_flutes = cur_inv.get("poke_flute", 0)
 	var exp_shares = cur_inv.get("exp_share", 0)
 	var consumable_count = GameData.get_consumable_items_count(cur_inv)
-	var is_consumable_full = (consumable_count >= GameData.MAX_CONSUMABLE_ITEMS)
-	
+	var shop_phase = GameData.get_camp_shop_phase()
+	var shop_open_now = (shop_phase != "CLOSED")
+	var next_shop_st = GameData.get_next_camp_shop_stage()
+	var is_es_camp = GameData.is_spanish()
+
+	if btn_camp_shop:
+		btn_camp_shop.disabled = not shop_open_now
+		if shop_phase == "PRE_FINAL":
+			btn_camp_shop.text = "🏪 Tienda Pre-Final" if is_es_camp else "🏪 Pre-Final Shop"
+			_apply_retro_button_style(btn_camp_shop, Color(0.62, 0.36, 0.10), Color(1.0, 0.78, 0.30), true)
+		elif shop_phase == "MID":
+			btn_camp_shop.text = "🏪 Tienda (Mitad)" if is_es_camp else "🏪 Mid-Run Shop"
+			_apply_retro_button_style(btn_camp_shop, Color(0.18, 0.52, 0.38), Color(0.45, 0.90, 0.68), true)
+		elif shop_phase == "START":
+			btn_camp_shop.text = "🏪 Tienda (Inicio)" if is_es_camp else "🏪 Start Shop"
+			_apply_retro_button_style(btn_camp_shop, Color(0.18, 0.55, 0.65), Color(0.35, 0.80, 0.95), true)
+		else:
+			btn_camp_shop.text = ("🔒 Tienda (Combate %d)" if is_es_camp else "🔒 Shop (Battle %d)") % next_shop_st
+			_apply_retro_button_style(btn_camp_shop, Color(0.22, 0.25, 0.30), Color(0.38, 0.42, 0.50), false)
+	if camp_shop_modal and camp_shop_modal.visible and not shop_open_now:
+		camp_shop_modal.visible = false
+
 	if btn_camp_bag:
-		btn_camp_bag.text = "🎒 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
+		btn_camp_bag.text = "🎒 %s (%d)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
 	if camp_shop_stones_list and camp_shop_modal and camp_shop_modal.visible:
 		_refresh_camp_shop_stones_ui()
-	campaign_item_count_lbl.text = GameData.tr_text("Bag: %d/10 Consumables | %d Potions", "Bolso: %d/10 Consumibles | %d Pociones") % [consumable_count, potions]
+	var pot_cap = GameData.get_item_max_cap("potion")
+	var sup_cap = GameData.get_item_max_cap("super_potion")
+	var hyp_cap = GameData.get_item_max_cap("hyper_potion")
+	var rev_cap = GameData.get_item_max_cap("revive")
+	var rem_cap = GameData.get_item_max_cap("remedy")
+	var eth_cap = GameData.get_item_max_cap("ether")
+	campaign_item_count_lbl.text = GameData.tr_text("Potions: %d/%d", "Pociones: %d/%d") % [potions, pot_cap]
 	if campaign_super_potion_count_lbl:
-		campaign_super_potion_count_lbl.text = "Inventory: %d Super Potions" % super_potions
+		campaign_super_potion_count_lbl.text = GameData.tr_text("Super Potions: %d/%d", "Súper Pociones: %d/%d") % [super_potions, sup_cap]
 	if campaign_hyper_potion_count_lbl:
-		campaign_hyper_potion_count_lbl.text = "Inventory: %d Hyper Potions" % hyper_potions
-	campaign_remedy_count_lbl.text = "Inventory: %d Remedies" % remedies
+		campaign_hyper_potion_count_lbl.text = GameData.tr_text("Hyper Potions: %d/%d", "Híper Pociones: %d/%d") % [hyper_potions, hyp_cap]
+	campaign_remedy_count_lbl.text = GameData.tr_text("Remedies: %d/%d", "Remedios: %d/%d") % [remedies, rem_cap]
 	if campaign_poke_flute_count_lbl:
 		campaign_poke_flute_count_lbl.text = "Owned: 1 Poké Flute" if poke_flutes > 0 else "Not Owned (Permanent item)"
-	campaign_ether_count_lbl.text = "Inventory: %d Ethers" % ethers
-	campaign_revive_count_lbl.text = "Inventory: %d Revives" % revives
+	campaign_ether_count_lbl.text = GameData.tr_text("Ethers: %d/%d", "Éteres: %d/%d") % [ethers, eth_cap]
+	campaign_revive_count_lbl.text = GameData.tr_text("Revives: %d/%d", "Revivir: %d/%d") % [revives, rev_cap]
 	
 	# Ocultar objetos clave de la tienda (los objetos clave no se venden en la tienda)
 	if btn_buy_poke_flute:
@@ -6029,53 +6055,53 @@ func update_campaign_ui() -> void:
 		if hyper_potion_row:
 			hyper_potion_row.visible = false
 	
-	# Botones de compra respetan el límite de 10 consumibles
-	if is_consumable_full:
+	# Botones de compra respetan el tope individual por objeto + tienda abierta solo al inicio/pre-final
+	if potions >= pot_cap:
 		btn_buy_potion.disabled = true
-		btn_buy_potion.text = "Lleno (10/10)"
+		btn_buy_potion.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [potions, pot_cap]
 	else:
-		btn_buy_potion.disabled = (cur_gold < GameData.ITEM_COST_POTION)
+		btn_buy_potion.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_POTION)
 		btn_buy_potion.text = "Buy (%d G)" % GameData.ITEM_COST_POTION
 
 	if btn_buy_super_potion:
-		if is_consumable_full:
+		if super_potions >= sup_cap:
 			btn_buy_super_potion.disabled = true
-			btn_buy_super_potion.text = "Lleno (10/10)"
+			btn_buy_super_potion.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [super_potions, sup_cap]
 		else:
-			btn_buy_super_potion.disabled = (cur_gold < GameData.ITEM_COST_SUPER_POTION)
+			btn_buy_super_potion.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_SUPER_POTION)
 			btn_buy_super_potion.text = "Buy (%d G)" % GameData.ITEM_COST_SUPER_POTION
 
 	if btn_buy_hyper_potion:
-		if is_consumable_full:
+		if hyper_potions >= hyp_cap:
 			btn_buy_hyper_potion.disabled = true
-			btn_buy_hyper_potion.text = "Lleno (10/10)"
+			btn_buy_hyper_potion.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [hyper_potions, hyp_cap]
 		else:
-			btn_buy_hyper_potion.disabled = (cur_gold < GameData.ITEM_COST_HYPER_POTION)
+			btn_buy_hyper_potion.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_HYPER_POTION)
 			btn_buy_hyper_potion.text = "Buy (%d G)" % GameData.ITEM_COST_HYPER_POTION
 
-	if is_consumable_full:
+	if remedies >= rem_cap:
 		btn_buy_remedy.disabled = true
-		btn_buy_remedy.text = "Lleno (10/10)"
+		btn_buy_remedy.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [remedies, rem_cap]
 	else:
-		btn_buy_remedy.disabled = (cur_gold < GameData.ITEM_COST_REMEDY)
+		btn_buy_remedy.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_REMEDY)
 		btn_buy_remedy.text = "Buy (%d G)" % GameData.ITEM_COST_REMEDY
 
 	if btn_buy_poke_flute:
 		btn_buy_poke_flute.disabled = true
 		btn_buy_poke_flute.text = "Not for sale"
 
-	if is_consumable_full:
+	if ethers >= eth_cap:
 		btn_buy_ether.disabled = true
-		btn_buy_ether.text = "Lleno (10/10)"
+		btn_buy_ether.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [ethers, eth_cap]
 	else:
-		btn_buy_ether.disabled = (cur_gold < GameData.ITEM_COST_ETHER)
+		btn_buy_ether.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_ETHER)
 		btn_buy_ether.text = "Buy (%d G)" % GameData.ITEM_COST_ETHER
 
-	if is_consumable_full:
+	if revives >= rev_cap:
 		btn_buy_revive.disabled = true
-		btn_buy_revive.text = "Lleno (10/10)"
+		btn_buy_revive.text = ("Máx (%d/%d)" if is_es_camp else "Max (%d/%d)") % [revives, rev_cap]
 	else:
-		btn_buy_revive.disabled = (cur_gold < GameData.ITEM_COST_REVIVE)
+		btn_buy_revive.disabled = (not shop_open_now) or (cur_gold < GameData.ITEM_COST_REVIVE)
 		btn_buy_revive.text = "Buy (%d G)" % GameData.ITEM_COST_REVIVE
 		
 	if camp_shop_modal:
@@ -6871,6 +6897,8 @@ func _on_buy_mint_pressed() -> void:
 		update_campaign_ui()
 
 func _on_camp_shop_pressed() -> void:
+	if not GameData.is_camp_shop_open_now():
+		return
 	if camp_shop_modal:
 		camp_shop_modal.visible = true
 		update_campaign_ui()
@@ -7624,12 +7652,23 @@ func _refresh_camp_bag_items_ui() -> void:
 			btn_close_camp_bag.text = GameData.tr_text("⬅ Back to Camp", "⬅ Volver al Campamento")
 
 	if btn_camp_tab_consumables and btn_camp_tab_key_items:
-		btn_camp_tab_consumables.text = "🧪 %s (%d/10)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
+		btn_camp_tab_consumables.text = "🧪 %s (%d)" % [GameData.tr_text("Bag", "Bolso"), consumable_count]
 		btn_camp_tab_key_items.text = GameData.tr_text("🎒 Held Items", "🎒 Objetos")
 		if camp_bag_active_tab == "consumables":
 			_apply_retro_button_style(btn_camp_tab_consumables, Color(0.20, 0.45, 0.65), Color(0.35, 0.70, 0.95), false)
 			_apply_retro_button_style(btn_camp_tab_key_items, Color(0.18, 0.22, 0.28), Color(0.30, 0.38, 0.48), false)
-			camp_bag_capacity_lbl.text = GameData.tr_text("📦 Capacity: %d / %d Consumables (Not carried over between campaigns)", "📦 Capacidad: %d / %d Consumibles (No acumulables entre campañas)") % [consumable_count, GameData.MAX_CONSUMABLE_ITEMS]
+			camp_bag_capacity_lbl.text = GameData.tr_text(
+				"📦 Limits: %d Pot · %d Super · %d Hyper · %d Rev · %d Rem · %d Ether (Total: %d)",
+				"📦 Topes: %d Poc · %d Súper · %d Híper · %d Rev · %d Rem · %d Éter (Total: %d)"
+			) % [
+				GameData.get_item_max_cap("potion"),
+				GameData.get_item_max_cap("super_potion"),
+				GameData.get_item_max_cap("hyper_potion"),
+				GameData.get_item_max_cap("revive"),
+				GameData.get_item_max_cap("remedy"),
+				GameData.get_item_max_cap("ether"),
+				consumable_count
+			]
 		else:
 			_apply_retro_button_style(btn_camp_tab_consumables, Color(0.18, 0.22, 0.28), Color(0.30, 0.38, 0.48), false)
 			_apply_retro_button_style(btn_camp_tab_key_items, Color(0.65, 0.45, 0.15), Color(0.95, 0.70, 0.25), false)
@@ -12140,7 +12179,7 @@ func _setup_shop_sections() -> void:
 	rh_vbox.add_child(rh_title)
 	
 	var rh_desc = Label.new()
-	rh_desc.text = "Recycle extra copies (stock > 1) to earn 🍬 Rare Candies!\nUse Candies to purchase missing cards in the 🔮 Hidden Shop."
+	rh_desc.text = "Recycle extra copies (stock > 1) to earn 🍬 Rare Candies for the 🔮 Hidden Shop — or save duplicates to upgrade cards at Lv.4 / Lv.7 / Lv.10!"
 	rh_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rh_desc.add_theme_font_size_override("font_size", 11)
 	rh_desc.add_theme_color_override("font_color", Color("#E2E8F0"))
@@ -12287,8 +12326,7 @@ func _setup_shop_sections() -> void:
 		{"id": "COMMON", "label": "Common"},
 		{"id": "UNCOMMON", "label": "Uncommon"},
 		{"id": "RARE", "label": "Rare"},
-		{"id": "EPIC", "label": "Epic"},
-		{"id": "LEGENDARY", "label": "Legendary"}
+		{"id": "EPIC", "label": "Epic"}
 	]
 	hidden_filter_buttons.clear()
 	for f in filters:
@@ -12597,9 +12635,17 @@ func _populate_hidden_shop_view() -> void:
 		hidden_shop_grid.remove_child(child)
 		child.queue_free()
 		
-	# Count cards per region for button labels (Only 4 official regions + ALL)
-	var reg_counts = {"KANTO": 0, "JOHTO": 0, "HOENN": 0, "SINNOH": 0, "ALL": all_catalog_cards.size()}
+	# Filter out Boss / Event-exclusive cards from Hidden Shop (Adventure & Event rewards only)
+	var shop_catalog_cards: Array = []
 	for c in all_catalog_cards:
+		var cid_chk = int(c.get("id", -1))
+		if GameData.is_card_excluded_from_hidden_shop(cid_chk):
+			continue
+		shop_catalog_cards.append(c)
+
+	# Count cards per region for button labels (Only 4 official regions + ALL)
+	var reg_counts = {"KANTO": 0, "JOHTO": 0, "HOENN": 0, "SINNOH": 0, "ALL": shop_catalog_cards.size()}
+	for c in shop_catalog_cards:
 		var cr = str(c.get("region", "Kanto")).strip_edges().to_upper()
 		if cr == "":
 			cr = "KANTO"
@@ -12615,7 +12661,7 @@ func _populate_hidden_shop_view() -> void:
 		var btn = hidden_filter_buttons[k]
 		btn.modulate = Color(1.3, 1.2, 0.4) if k == hidden_shop_filter else Color(0.85, 0.85, 0.85)
 
-	var sorted_list = get_sorted_cards(all_catalog_cards, "DEX")
+	var sorted_list = get_sorted_cards(shop_catalog_cards, "DEX")
 	var matching_cards: Array = []
 	for card in sorted_list:
 		if hidden_shop_region != "ALL":
@@ -12919,10 +12965,120 @@ func _setup_packs_catalog_view() -> void:
 			var p_info = GameData.BOOSTER_PACKS[pid]
 			var pack_entry = _create_catalog_pack_card(pid, p_info)
 			list_vbox.add_child(pack_entry)
+	list_vbox.add_child(_create_gold_exchange_card())
 		
 	scroll.add_child(list_vbox)
 	packs_catalog_view.add_child(scroll)
 	packs_container.add_child(packs_catalog_view)
+
+func _create_gold_exchange_card() -> PanelContainer:
+	var is_es = GameData.is_spanish()
+	var is_tut_locked = (not GameData.tutorial_completed and GameData.tutorial_step == 1)
+
+	var card = PanelContainer.new()
+	card.name = "GoldExchangeCard"
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.11, 0.10, 0.06, 0.96)
+	sb.border_color = Color("#FACC15")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(10)
+	card.add_theme_stylebox_override("panel", sb)
+
+	var vb = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	card.add_child(vb)
+
+	var hdr = Label.new()
+	hdr.text = "💰 CAMBIO DE ORO POR DIAMANTES" if is_es else "💰 BUY GOLD WITH DIAMONDS"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 13)
+	hdr.add_theme_color_override("font_color", Color("#FACC15"))
+	vb.add_child(hdr)
+
+	var sub = Label.new()
+	sub.text = "Canjea tus Diamantes por Oro para mejorar cartas, comprar Mentas y objetos de campaña." if is_es else "Exchange Diamonds for Gold to upgrade cards, buy Mints, and stock campaign items."
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.add_theme_font_size_override("font_size", 10)
+	sub.add_theme_color_override("font_color", Color("#CBD5E1"))
+	vb.add_child(sub)
+
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	vb.add_child(row)
+
+	for pk in GameData.DIAMOND_GOLD_PACKS:
+		var pk_id: String = str(pk["id"])
+		var g_amt: int = int(pk["gold"])
+		var d_cost: int = int(pk["diamonds"])
+		var bonus_txt: String = str(pk["bonus_es" if is_es else "bonus_en"])
+		var can_buy: bool = (GameData.player_diamonds >= d_cost) and (not is_tut_locked)
+
+		var opt_panel = PanelContainer.new()
+		opt_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var osb = StyleBoxFlat.new()
+		osb.bg_color = Color(0.08, 0.11, 0.17, 0.96)
+		osb.border_color = Color("#F59E0B") if can_buy else Color("#334155")
+		osb.set_border_width_all(1)
+		osb.set_corner_radius_all(6)
+		osb.set_content_margin_all(6)
+		opt_panel.add_theme_stylebox_override("panel", osb)
+
+		var ovb = VBoxContainer.new()
+		ovb.alignment = BoxContainer.ALIGNMENT_CENTER
+		ovb.add_theme_constant_override("separation", 3)
+		opt_panel.add_child(ovb)
+
+		var g_lbl = Label.new()
+		g_lbl.text = "💰 %d G" % g_amt
+		g_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		g_lbl.add_theme_font_size_override("font_size", 13)
+		g_lbl.add_theme_color_override("font_color", Color("#FDE047"))
+		ovb.add_child(g_lbl)
+
+		var b_lbl = Label.new()
+		b_lbl.text = bonus_txt if not bonus_txt.is_empty() else ("Estándar" if is_es else "Standard")
+		b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b_lbl.add_theme_font_size_override("font_size", 9)
+		b_lbl.add_theme_color_override("font_color", Color("#4ADE80") if not bonus_txt.is_empty() else Color("#94A3B8"))
+		ovb.add_child(b_lbl)
+
+		var btn_buy = Button.new()
+		btn_buy.custom_minimum_size = Vector2(0, 30)
+		btn_buy.text = "💎 %d" % d_cost
+		btn_buy.add_theme_font_size_override("font_size", 11)
+		btn_buy.disabled = not can_buy
+		if can_buy:
+			GameData.apply_gba_button_style(btn_buy, Color("#B47A14"), Color("#FFE066"))
+		else:
+			GameData.apply_gba_button_style(btn_buy, Color("#334155"), Color("#64748B"))
+		btn_buy.pressed.connect(func():
+			if GameData.is_drag_scrolling():
+				return
+			var res = GameData.buy_gold_with_diamonds(pk_id)
+			if res.get("success", false):
+				GameData.play_combat_sfx("purchase")
+				if shop_feedback_lbl:
+					shop_feedback_lbl.text = ("💰 ¡Canje exitoso! +%d G por 💎 %d (Oro total: %d G)" if GameData.is_spanish() else "💰 Exchanged 💎 %d for +%d G! (Total Gold: %d G)") % (
+						[int(res["gold"]), int(res["cost"]), int(res["new_gold"])] if GameData.is_spanish() else [int(res["cost"]), int(res["gold"]), int(res["new_gold"])]
+					)
+					shop_feedback_lbl.modulate = Color(0.35, 1.0, 0.5)
+					shop_feedback_lbl.visible = true
+				_update_shop_currencies()
+				_update_lobby_header_badge()
+				_refresh_packs_catalog()
+			else:
+				if shop_feedback_lbl:
+					shop_feedback_lbl.text = ("❌ No tienes suficientes Diamantes (requiere 💎 %d)." if GameData.is_spanish() else "❌ Not enough Diamonds (requires 💎 %d).") % d_cost
+					shop_feedback_lbl.modulate = Color(1.0, 0.45, 0.45)
+					shop_feedback_lbl.visible = true
+		)
+		ovb.add_child(btn_buy)
+		row.add_child(opt_panel)
+
+	return card
 
 func _refresh_packs_catalog() -> void:
 	if not packs_catalog_view:
@@ -12940,6 +13096,7 @@ func _refresh_packs_catalog() -> void:
 			var p_info = GameData.BOOSTER_PACKS[pid]
 			var pack_entry = _create_catalog_pack_card(pid, p_info)
 			list_vbox.add_child(pack_entry)
+	list_vbox.add_child(_create_gold_exchange_card())
 	if is_inside_tree():
 		GameLocalizationScript.translate_node_tree(packs_catalog_view, GameData.get_current_language())
 
@@ -14096,6 +14253,17 @@ func _show_pack_summary_ui(cards: Array) -> void:
 		btn_tutorial_starter.visible = true
 		var t_modal = get_tree().create_timer(0.4)
 		t_modal.timeout.connect(_show_card_anatomy_and_starter_modal)
+	else:
+		# Bonus Capture Minigame for newly discovered Pokémon in this pack (+1 extra copy on catch!)
+		var new_cards_for_capture: Array = []
+		for c in cards:
+			if c is Dictionary and bool(c.get("is_new", false)):
+				new_cards_for_capture.append(c)
+		if not new_cards_for_capture.is_empty():
+			get_tree().create_timer(0.25).timeout.connect(func():
+				if is_instance_valid(self) and pack_reveal_box and pack_reveal_box.visible:
+					_launch_pack_bonus_capture(new_cards_for_capture)
+			)
 
 func _create_pack_reveal_container() -> void:
 	pack_reveal_box = VBoxContainer.new()
@@ -15338,7 +15506,9 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 		return
 		
 	var eff = GameData.get_pokemon_effective_stats(cid)
-	var lvl = eff.get("level", 1)
+	var lvl = int(eff.get("level", 1))
+	var max_lvl = int(eff.get("max_level", GameData.get_card_max_level(cid)))
+	var is_leg = GameData.is_legendary_card(cid)
 	var nat_key = eff.get("nature", "neutral")
 	var nat_name = GameData.get_nature_display_name(nat_key)
 	var nat_sum = GameData.get_nature_summary(nat_key)
@@ -15350,7 +15520,7 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 	panel.set_meta("is_card_upgrade_panel", true)
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = Color(0.09, 0.13, 0.20, 0.95)
-	sb.border_color = Color(0.3, 0.55, 0.8, 0.7)
+	sb.border_color = Color(0.95, 0.78, 0.25, 0.85) if is_leg else Color(0.3, 0.55, 0.8, 0.7)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(8)
 	panel.add_theme_stylebox_override("panel", sb)
@@ -15368,7 +15538,7 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 	
 	# Header
 	var title = Label.new()
-	title.text = "⏫ MEJORA DE CARTA & NATURALEZA (LV 1-10)" if is_es else "⏫ CARD UPGRADES & NATURE (LV 1-10)"
+	title.text = ("⏫ MEJORA DE CARTA & NATURALEZA (LV 1-%d)" if is_es else "⏫ CARD UPGRADES & NATURE (LV 1-%d)") % max_lvl
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	vbox.add_child(title)
@@ -15387,24 +15557,32 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 	lvl_row.add_theme_constant_override("separation", 8)
 	
 	var star_str = ""
-	for s in range(1, 11):
+	for s in range(1, max_lvl + 1):
 		star_str += "★" if s <= lvl else "☆"
 		
 	var lvl_lbl = Label.new()
-	lvl_lbl.text = ("⭐ Nivel %d/10  [%s]" if is_es else "⭐ Level %d/10  [%s]") % [lvl, star_str]
+	lvl_lbl.text = ("⭐ Nivel %d/%d  [%s]" if is_es else "⭐ Level %d/%d  [%s]") % [lvl, max_lvl, star_str]
 	lvl_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lvl_lbl.add_theme_font_size_override("font_size", 11)
 	lvl_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
 	lvl_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lvl_row.add_child(lvl_lbl)
 	
-	if lvl < GameData.MAX_CARD_LEVEL:
-		var next_cost = GameData.get_card_level_up_cost(lvl)
+	var req_copies = GameData.get_card_level_up_required_copies(cid, lvl)
+	var avail_copies = GameData.get_line_extra_copies_count(cid)
+	var copy_id = GameData.get_available_upgrade_copy_id(cid)
+	
+	if lvl < max_lvl:
+		var next_cost = GameData.get_card_level_up_cost(lvl, cid)
 		var btn_lvl = Button.new()
-		btn_lvl.text = ("⏫ Subir a Lv. %d (%d G)" if is_es else "⏫ Level Up to Lv. %d (%d G)") % [lvl + 1, next_cost]
-		btn_lvl.custom_minimum_size = Vector2(140, 30)
+		if req_copies > 0:
+			btn_lvl.text = ("⏫ Lv.%d (%dG + 1🃏)" if is_es else "⏫ Lv.%d (%dG + 1🃏)") % [lvl + 1, next_cost]
+		else:
+			btn_lvl.text = ("⏫ Subir a Lv. %d (%d G)" if is_es else "⏫ Level Up to Lv. %d (%d G)") % [lvl + 1, next_cost]
+		btn_lvl.custom_minimum_size = Vector2(148, 30)
 		btn_lvl.add_theme_font_size_override("font_size", 10)
-		var can_afford = (cur_gold >= next_cost)
+		var has_copies = (req_copies <= 0) or (copy_id >= 0)
+		var can_afford = (cur_gold >= next_cost) and has_copies
 		btn_lvl.disabled = not can_afford
 		if can_afford:
 			_apply_retro_button_style(btn_lvl, Color(0.2, 0.6, 0.35), Color(0.35, 0.85, 0.5), false)
@@ -15427,6 +15605,29 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 		max_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 		lvl_row.add_child(max_lbl)
 	vbox.add_child(lvl_row)
+
+	# Copy requirement / milestone helper note
+	if lvl < max_lvl:
+		var copy_info_lbl = Label.new()
+		copy_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		copy_info_lbl.add_theme_font_size_override("font_size", 9)
+		if req_copies > 0:
+			if copy_id >= 0:
+				var c_name_use = str(GameData.pokemon_catalog.get(copy_id, {}).get("name", "PKMN"))
+				copy_info_lbl.text = ("🃏 Requiere 1 copia extra para Lv.%d — usará 1 copia de %s (extras: %d)" if is_es else "🃏 Requires 1 extra copy for Lv.%d — will use 1 copy of %s (extras: %d)") % [lvl + 1, c_name_use, avail_copies]
+				copy_info_lbl.add_theme_color_override("font_color", Color(0.45, 0.95, 0.65))
+			else:
+				copy_info_lbl.text = ("🔒 Necesitas 1 copia repetida de esta carta o su línea evolutiva para subir a Lv.%d (extras: 0)" if is_es else "🔒 Needs 1 duplicate copy of this card or evolution line to reach Lv.%d (extras: 0)") % (lvl + 1)
+				copy_info_lbl.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+		else:
+			if GameData.is_card_excluded_from_hidden_shop(cid):
+				copy_info_lbl.text = "🌟 Carta de evento único (Máx. Lv.%d · no requiere copias extra)." % max_lvl if is_es else "🌟 Unique event card (Max Lv.%d · no extra copies required)." % max_lvl
+			elif is_leg:
+				copy_info_lbl.text = ("🌟 Legendario (Máx. Lv.%d) · Requiere 1 copia extra en Lv.4 (extras: %d)" if is_es else "🌟 Legendary (Max Lv.%d) · Requires 1 extra copy at Lv.4 (extras: %d)") % [max_lvl, avail_copies]
+			else:
+				copy_info_lbl.text = ("🃏 Copias extra requeridas en: Lv.4, Lv.7 y Lv.10 (extras disponibles: %d)" if is_es else "🃏 Extra copy required at: Lv.4, Lv.7 & Lv.10 (available extras: %d)") % avail_copies
+			copy_info_lbl.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
+		vbox.add_child(copy_info_lbl)
 	
 	# Nature Row
 	var nat_row = HBoxContainer.new()
@@ -16815,7 +17016,7 @@ func _on_card_stocks_changed() -> void:
 
 func _update_shop_currencies() -> void:
 	if shop_diamonds_lbl:
-		shop_diamonds_lbl.text = "💎 Diamonds: %d  |  🍬 Rare Candies: %d" % [GameData.player_diamonds, GameData.player_rare_candies]
+		shop_diamonds_lbl.text = "💎 %d  |  💰 %d G  |  🍬 %d" % [GameData.player_diamonds, GameData.get_active_campaign_gold(), GameData.player_rare_candies]
 
 func _update_lobby_header_badge() -> void:
 	if trainer_status_badge:
@@ -21291,8 +21492,38 @@ var _notif_update_release_data: Dictionary = {}
 var _notif_silent_update_checked: bool = false
 var _notif_cloud_poll_in_flight: bool = false
 var btn_leaderboard: Button = null
+var btn_discord: Button = null
 var _leaderboard_modal: Control = null
+var _capture_minigame_modal: Control = null
 const _LeaderboardScript = preload("res://scripts/leaderboard_ui.gd")
+const _CaptureMinigameScript = preload("res://scripts/capture_minigame_ui.gd")
+const DISCORD_INVITE_URL: String = "https://discord.gg/GN2zaCT2e"
+
+func _launch_pack_bonus_capture(new_cards: Array) -> void:
+	if new_cards.is_empty():
+		return
+	if _capture_minigame_modal == null or not is_instance_valid(_capture_minigame_modal):
+		_capture_minigame_modal = _CaptureMinigameScript.new()
+		_capture_minigame_modal.name = "CaptureMinigameModal"
+		_capture_minigame_modal.z_index = 65
+		add_child(_capture_minigame_modal)
+		_capture_minigame_modal.capture_session_finished.connect(func(captured_ids: Array):
+			refresh_cards_data_from_catalog()
+			_update_shop_currencies()
+			_update_lobby_header_badge()
+			if not captured_ids.is_empty() and reveal_cards_row and pack_reveal_box and pack_reveal_box.visible:
+				for c in current_showoff_cards:
+					if c is Dictionary and int(c.get("id", -1)) in captured_ids:
+						c["stock"] = GameData.get_card_stock(int(c.get("id", -1)))
+				for child in reveal_cards_row.get_children():
+					reveal_cards_row.remove_child(child)
+					child.queue_free()
+				for c in current_showoff_cards:
+					reveal_cards_row.add_child(_create_reveal_card_item(c))
+				if is_inside_tree():
+					GameLocalizationScript.translate_node_tree(pack_reveal_box, GameData.get_current_language())
+		)
+	_capture_minigame_modal.start_capture_queue(new_cards)
 
 func _open_leaderboard_modal() -> void:
 	if _leaderboard_modal == null or not is_instance_valid(_leaderboard_modal):
@@ -21321,6 +21552,31 @@ func _setup_notification_system() -> void:
 		prog_row.add_child(btn_leaderboard)
 		if btn_daily_missions and btn_daily_missions.get_parent() == prog_row:
 			prog_row.move_child(btn_leaderboard, btn_daily_missions.get_index())
+
+	# 0b. Botón pequeño de Comunidad Discord en FooterRow (junto a EXIT)
+	var footer_row = get_node_or_null("ContentContainer/FooterRow")
+	if footer_row and footer_row.get_node_or_null("BtnDiscord") == null:
+		footer_row.add_theme_constant_override("separation", 8)
+		btn_discord = Button.new()
+		btn_discord.name = "BtnDiscord"
+		btn_discord.custom_minimum_size = Vector2(90, 30)
+		btn_discord.size_flags_horizontal = Control.SIZE_SHRINK_END
+		btn_discord.add_theme_font_size_override("font_size", 11)
+		btn_discord.add_theme_constant_override("icon_max_width", 18)
+		btn_discord.add_theme_constant_override("h_separation", 6)
+		btn_discord.text = "Discord"
+		if ResourceLoader.exists("res://assets/ui/icon_discord.svg"):
+			btn_discord.icon = load("res://assets/ui/icon_discord.svg")
+		btn_discord.tooltip_text = GameData.tr_text("Join our Discord Community!", "¡Únete a nuestra comunidad de Discord!")
+		btn_discord.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_discord, Color("#5865F2"), Color("#A5B4FC"))
+		btn_discord.pressed.connect(func():
+			OS.shell_open(DISCORD_INVITE_URL)
+		)
+		footer_row.add_child(btn_discord)
+		var exit_node = footer_row.get_node_or_null("BtnExit")
+		if exit_node:
+			footer_row.move_child(btn_discord, exit_node.get_index())
 
 	# 1. Botón de Campana 🔔 junto a Settings en AuxButtonsRow
 	var aux_row = get_node_or_null("ContentContainer/HeaderHBox/HeaderRightVBox/AuxButtonsRow")

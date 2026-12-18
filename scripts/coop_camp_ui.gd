@@ -318,7 +318,7 @@ func refresh_ui() -> void:
 		for p in GameData.coop_my_team_state:
 			team_names.append(str(p.get("name", "PKMN")))
 		var team_str = ", ".join(team_names) if not team_names.is_empty() else ("(Sin equipo)" if is_es else "(No team)")
-		_status_lbl.text = ("Tu equipo actual: %s  |  Sin Legendarios  |  Mochila máx. 3 objetos" if is_es else "Your team: %s  |  No Legendaries  |  Max 3 bag items") % team_str
+		_status_lbl.text = ("Tu equipo actual: %s  |  Sin Legendarios  |  Mochila compartida (topes por objeto)" if is_es else "Your team: %s  |  No Legendaries  |  Shared team bag (per-item caps)") % team_str
 
 		var adv_hdr = _lobby_box.find_child("AdvHdr", true, false) as Label
 		if adv_hdr:
@@ -522,47 +522,70 @@ func _refresh_camp_ui() -> void:
 		pl.add_theme_color_override("font_color", Color("#94A3B8") if php <= 0 else Color("#E2E8F0"))
 		_partner_team_box.add_child(pl)
 
-	# Shop & Bag (MAX 3 ITEMS, SAME GOLD & SAME PRICES AS SOLO CAMPAIGN!)
+	# Shared Co-op Pool & Shop (Start, Mid-Run & Pre-Final Match; per-item caps shared by both players!)
 	var cur_gold = GameData.get_active_campaign_gold()
-	var bag_cnt = GameData.get_coop_consumable_count()
-	_bag_lbl.text = ("🎒 Mochila: %d / %d máx.  |  💰 Oro: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d Et:%d)" if is_es else "🎒 Bag: %d / %d max  |  💰 Gold: %d G  (Pot:%d Sup:%d Rev:%d Rem:%d Et:%d)") % [
-		bag_cnt, _CoopData.COOP_MAX_BAG_ITEMS, cur_gold,
-		int(GameData.coop_inventory.get("potion", 0)),
-		int(GameData.coop_inventory.get("super_potion", 0)),
-		int(GameData.coop_inventory.get("revive", 0)),
-		int(GameData.coop_inventory.get("remedy", 0)),
-		int(GameData.coop_inventory.get("ether", 0))
+	var mid_m = GameData.get_camp_shop_mid_stage(total_m)
+	var shop_phase = "START" if cur_m <= 1 else ("PRE_FINAL" if cur_m >= total_m else ("MID" if (mid_m > 1 and cur_m == mid_m) else "CLOSED"))
+	var shop_open = (shop_phase != "CLOSED")
+	var next_m_shop = mid_m if (mid_m > 1 and cur_m < mid_m) else total_m
+	var shop_tag = (
+		("🏪 Tienda Inicial" if is_es else "🏪 Start Shop") if shop_phase == "START" else (
+		("🏪 Tienda (Mitad)" if is_es else "🏪 Mid-Run Shop") if shop_phase == "MID" else (
+		("🏪 Tienda Pre-Final" if is_es else "🏪 Pre-Final Shop") if shop_phase == "PRE_FINAL" else
+		(("🔒 Próxima tienda: Combate %d" if is_es else "🔒 Next shop: Match %d") % next_m_shop)))
+	)
+	_bag_lbl.text = ("🎒 Pool Compartido (%s)  |  💰 Oro: %d G\nPot:%d/%d · Sup:%d/%d · Rev:%d/%d · Rem:%d/%d · Et:%d/%d" if is_es else "🎒 Shared Bag (%s)  |  💰 Gold: %d G\nPot:%d/%d · Sup:%d/%d · Rev:%d/%d · Rem:%d/%d · Eth:%d/%d") % [
+		shop_tag, cur_gold,
+		int(GameData.coop_inventory.get("potion", 0)), GameData.get_item_max_cap("potion"),
+		int(GameData.coop_inventory.get("super_potion", 0)), GameData.get_item_max_cap("super_potion"),
+		int(GameData.coop_inventory.get("revive", 0)), GameData.get_item_max_cap("revive"),
+		int(GameData.coop_inventory.get("remedy", 0)), GameData.get_item_max_cap("remedy"),
+		int(GameData.coop_inventory.get("ether", 0)), GameData.get_item_max_cap("ether")
 	]
 	for c in _shop_row.get_children():
 		c.queue_free()
-	var shop_items = [
-		["potion", "🧪 Pot", GameData.ITEM_COST_POTION],
-		["super_potion", "🧴 Super", GameData.ITEM_COST_SUPER_POTION],
-		["revive", "💛 Rev", GameData.ITEM_COST_REVIVE],
-		["remedy", "💊 Cura", GameData.ITEM_COST_REMEDY],
-		["ether", "⚡ Éter", GameData.ITEM_COST_ETHER]
-	]
-	for si in shop_items:
-		var b_buy := Button.new()
-		b_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b_buy.custom_minimum_size = Vector2(0, 30)
-		b_buy.add_theme_font_size_override("font_size", 9)
-		b_buy.text = "%s (%dG)" % [si[1], si[2]]
-		var can_buy = (not GameData.is_coop_bag_full()) and (cur_gold >= int(si[2])) and (not _my_ready)
-		b_buy.disabled = not can_buy
-		var item_k: String = si[0]
-		var item_cost: int = int(si[2])
-		b_buy.pressed.connect(func():
-			var g_now = GameData.get_active_campaign_gold()
-			if GameData.is_coop_bag_full() or g_now < item_cost:
-				return
-			GameData.set_active_campaign_gold(g_now - item_cost)
-			GameData.coop_inventory[item_k] = int(GameData.coop_inventory.get(item_k, 0)) + 1
-			GameData.save_profile()
-			GameData.play_combat_sfx("purchase")
-			_refresh_camp_ui()
-		)
-		_shop_row.add_child(b_buy)
+	if not shop_open:
+		var locked_lbl := Label.new()
+		locked_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		locked_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		locked_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		locked_lbl.text = ("🏕️ Campamento de ruta: cura, revive y evoluciona. La tienda volverá en el combate %d/%d." if is_es else "🏕️ Route Camp: heal, revive & evolve. Shop reopens at match %d/%d.") % [next_m_shop, total_m]
+		locked_lbl.add_theme_font_size_override("font_size", 10)
+		locked_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+		_shop_row.add_child(locked_lbl)
+	else:
+		var shop_items = [
+			["potion", "🧪 Pot", GameData.ITEM_COST_POTION],
+			["super_potion", "🧴 Super", GameData.ITEM_COST_SUPER_POTION],
+			["revive", "💛 Rev", GameData.ITEM_COST_REVIVE],
+			["remedy", "💊 Cura", GameData.ITEM_COST_REMEDY],
+			["ether", "⚡ Éter", GameData.ITEM_COST_ETHER]
+		]
+		for si in shop_items:
+			var item_k: String = si[0]
+			var item_cost: int = int(si[2])
+			var cur_it_cnt = int(GameData.coop_inventory.get(item_k, 0))
+			var cap_it = GameData.get_item_max_cap(item_k)
+			var at_cap = cur_it_cnt >= cap_it
+			var b_buy := Button.new()
+			b_buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b_buy.custom_minimum_size = Vector2(0, 30)
+			b_buy.add_theme_font_size_override("font_size", 9)
+			b_buy.text = ("%s MAX" % si[1]) if at_cap else ("%s (%dG)" % [si[1], item_cost])
+			var can_buy = (not at_cap) and (cur_gold >= item_cost) and (not _my_ready)
+			b_buy.disabled = not can_buy
+			b_buy.pressed.connect(func():
+				var g_now = GameData.get_active_campaign_gold()
+				if GameData.is_coop_item_at_cap(item_k) or g_now < item_cost:
+					return
+				GameData.set_active_campaign_gold(g_now - item_cost)
+				GameData.coop_inventory[item_k] = int(GameData.coop_inventory.get(item_k, 0)) + 1
+				GameData.save_profile()
+				GameData.play_combat_sfx("purchase")
+				OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
+				_refresh_camp_ui()
+			)
+			_shop_row.add_child(b_buy)
 
 	# Ready button
 	var any_alive = false

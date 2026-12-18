@@ -2064,6 +2064,7 @@ func create_coop_room(adv_id: String, host_name: String, host_team_state: Array,
 		"duo_champion_key": GameData.coop_duo_champion_key,
 		"ace_nature": GameData.coop_ace_nature,
 		"host_name": host_name,
+		"shared_inventory_json": JSON.stringify(GameData.coop_inventory),
 		"host_team_json": JSON.stringify(host_team_state),
 		"host_ready": false,
 		"guest_name": "",
@@ -2150,6 +2151,9 @@ func join_coop_room(target_code: String, guest_name: String, guest_team_state: A
 		GameData.coop_ace_nature = str(st.get("ace_nature", "neutral"))
 		GameData.coop_partner_name = str(st.get("host_name", "Host"))
 		GameData.coop_partner_team_state = st.get("host_team", []).duplicate(true)
+		var sh_inv = st.get("shared_inventory", {})
+		if typeof(sh_inv) == TYPE_DICTIONARY and not sh_inv.is_empty():
+			GameData.apply_shared_coop_inventory(sh_inv)
 
 		var patch_data := {
 			"guest_name": guest_name,
@@ -2196,14 +2200,20 @@ func _parse_coop_doc(fields: Dictionary) -> Dictionary:
 	var d = _firestore_fields_to_dict(fields)
 	var ht = JSON.parse_string(str(d.get("host_team_json", "[]")))
 	var gt = JSON.parse_string(str(d.get("guest_team_json", "[]")))
+	var si = JSON.parse_string(str(d.get("shared_inventory_json", "{}")))
 	d["host_team"] = ht if typeof(ht) == TYPE_ARRAY else []
 	d["guest_team"] = gt if typeof(gt) == TYPE_ARRAY else []
+	d["shared_inventory"] = si if typeof(si) == TYPE_DICTIONARY else {}
 	return d
 
 func sync_coop_my_camp(team_state: Array, is_ready: bool, callback: Callable = Callable()) -> void:
 	if not is_in_coop or coop_code.is_empty():
 		return
-	var upd: Dictionary = {"updated_unix": _now_unix()}
+	var upd: Dictionary = {
+		"updated_unix": _now_unix(),
+		"shared_inventory_json": JSON.stringify(GameData.coop_inventory)
+	}
+	coop_state["shared_inventory"] = GameData.coop_inventory.duplicate()
 	if coop_is_host:
 		upd["host_team_json"] = JSON.stringify(team_state)
 		upd["host_ready"] = is_ready
@@ -2283,7 +2293,10 @@ func send_coop_action(action_dict: Dictionary, callback: Callable = Callable()) 
 func finish_coop_battle_to_camp(won: bool, my_updated_team: Array, total_matches: int) -> void:
 	if not is_in_coop or coop_code.is_empty():
 		return
-	var upd: Dictionary = {"updated_unix": _now_unix()}
+	var upd: Dictionary = {
+		"updated_unix": _now_unix(),
+		"shared_inventory_json": JSON.stringify(GameData.coop_inventory)
+	}
 	if coop_is_host:
 		upd["host_team_json"] = JSON.stringify(my_updated_team)
 		upd["host_ready"] = false
@@ -2347,6 +2360,10 @@ func _on_coop_poll_tick() -> void:
 			GameData.coop_partner_team_state = st.get("host_team", []).duplicate(true)
 
 		var status = str(st.get("status", "COOP_CAMP"))
+		if status == "COOP_CAMP":
+			var sh_inv_poll = st.get("shared_inventory", {})
+			if typeof(sh_inv_poll) == TYPE_DICTIONARY and not sh_inv_poll.is_empty():
+				GameData.apply_shared_coop_inventory(sh_inv_poll)
 		if status == "CLOSED" or (not coop_is_host and bool(st.get("host_left", false))):
 			coop_state["host_left"] = true
 			coop_state["status"] = "CLOSED"

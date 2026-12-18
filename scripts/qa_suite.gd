@@ -517,6 +517,112 @@ func _test_6_scenes_and_cards(gd) -> void:
 		lb_ui.queue_free()
 		await process_frame
 
+	# Verify Hidden Shop Boss/Event Exclusion & Card Upgrade Copy/Legendary Rules
+	for boss_id in gd.ALL_BOSS_IDS:
+		if not gd.is_card_excluded_from_hidden_shop(boss_id):
+			_fail("SCENES", "Boss/Event card ID %d must be excluded from Hidden Shop" % boss_id)
+		var buy_res = gd.buy_card_from_hidden_shop(boss_id)
+		if bool(buy_res.get("success", true)):
+			_fail("SCENES", "buy_card_from_hidden_shop must reject Boss/Event ID %d" % boss_id)
+
+	var norm_id := 0 # Bulbasaur (Normal, max Lv.10, copies at Lv.3->4, 6->7, 9->10)
+	var leg_id := 165 # Mewtwo (Legendary, max Lv.5, copy only at Lv.3->4)
+	if gd.get_card_max_level(norm_id) != 10 or gd.get_card_max_level(leg_id) != 5:
+		_fail("SCENES", "Card max level mismatch (expected normal=10, legendary=5)")
+	if gd.get_card_level_up_required_copies(norm_id, 3) != 1 or gd.get_card_level_up_required_copies(norm_id, 6) != 1 or gd.get_card_level_up_required_copies(norm_id, 9) != 1 or gd.get_card_level_up_required_copies(norm_id, 2) != 0:
+		_fail("SCENES", "Normal card copy milestone schedule mismatch")
+	if gd.get_card_level_up_required_copies(leg_id, 3) != 1 or gd.get_card_level_up_required_copies(leg_id, 4) != 0 or gd.get_card_level_up_required_copies(leg_id, 5) != 0:
+		_fail("SCENES", "Legendary card copy milestone schedule mismatch")
+	if gd.get_card_level_up_required_copies(gd.RED_GYARADOS_CARD_ID, 3) != 0:
+		_fail("SCENES", "Unique event card Red Gyarados must not require duplicate copies")
+
+	# Test live upgrade copy consumption (snapshot & restore so profile stays clean)
+	var snap_gold = gd.get_active_campaign_gold()
+	var snap_upg = gd.player_line_upgrades.duplicate(true)
+	var snap_stocks = gd.player_card_stocks.duplicate(true)
+	var root_norm = gd.get_root_pokemon_id(norm_id)
+	gd.set_active_campaign_gold(5000)
+	gd.player_line_upgrades[str(root_norm)] = {"level": 3, "nature": "neutral"}
+	for mid in gd.get_pokemon_line_member_ids(norm_id):
+		gd.player_card_stocks[mid] = 1
+	var fail_u = gd.upgrade_pokemon_line_level(norm_id)
+	if bool(fail_u.get("success", true)) or str(fail_u.get("error", "")) != "NOT_ENOUGH_COPIES":
+		_fail("SCENES", "Expected NOT_ENOUGH_COPIES for Lv.3->4 without duplicate, got: %s" % str(fail_u))
+	gd.player_card_stocks[norm_id] = 2
+	var ok_u = gd.upgrade_pokemon_line_level(norm_id)
+	if not bool(ok_u.get("success", false)) or int(ok_u.get("new_level", 0)) != 4 or gd.get_card_stock(norm_id) != 1:
+		_fail("SCENES", "Expected Lv.3->4 upgrade to succeed and consume 1 copy (stock 2->1), got: %s" % str(ok_u))
+	gd.set_active_campaign_gold(snap_gold)
+	gd.player_line_upgrades = snap_upg
+	gd.player_card_stocks = snap_stocks
+
+	# Verify Diamond -> Gold Exchange packs (230G/10D, 1200G/50D, 2500G/100D)
+	var snap_d = gd.player_diamonds
+	var snap_g2 = gd.get_active_campaign_gold()
+	gd.player_diamonds = 160
+	gd.set_active_campaign_gold(0)
+	var gx1 = gd.buy_gold_with_diamonds("gold_small")
+	var gx2 = gd.buy_gold_with_diamonds("gold_medium")
+	var gx3 = gd.buy_gold_with_diamonds("gold_large")
+	var gx_fail = gd.buy_gold_with_diamonds("gold_small")
+	if not bool(gx1.get("success", false)) or not bool(gx2.get("success", false)) or not bool(gx3.get("success", false)) or bool(gx_fail.get("success", true)):
+		_fail("SCENES", "Diamond->Gold exchange check failed")
+	if gd.player_diamonds != 0 or gd.get_active_campaign_gold() != (230 + 1200 + 2500):
+		_fail("SCENES", "Diamond->Gold totals mismatch: d=%d g=%d" % [gd.player_diamonds, gd.get_active_campaign_gold()])
+	gd.player_diamonds = snap_d
+	gd.set_active_campaign_gold(snap_g2)
+
+	# Verify Legendary Hidden Shop exclusion & 1.0% Legendary booster rate across regions
+	if not gd.is_card_excluded_from_hidden_shop(165) or bool(gd.buy_card_from_hidden_shop(165).get("success", true)):
+		_fail("SCENES", "Legendary ID 165 (Mewtwo) must be excluded from Hidden Shop")
+	for reg_chk in ["Kanto", "Johto", "Hoenn", "Sinnoh"]:
+		var r_list = gd.get_booster_rarity_rates(reg_chk)
+		var leg_pct := -1.0
+		for r_it in r_list:
+			if str(r_it.get("name", "")) == "Legendary":
+				leg_pct = float(r_it.get("percent", -1.0))
+		if absf(leg_pct - 1.0) > 0.05:
+			_fail("SCENES", "Booster Legendary rate in %s expected 1.0%%, got %.2f%%" % [reg_chk, leg_pct])
+
+	# Verify per-item caps (10/5/3/5/5/5) & Camp Shop timing (Start + Pre-Final only)
+	if gd.get_item_max_cap("potion") != 10 or gd.get_item_max_cap("super_potion") != 5 or gd.get_item_max_cap("hyper_potion") != 3 or gd.get_item_max_cap("revive") != 5 or gd.get_item_max_cap("remedy") != 5 or gd.get_item_max_cap("ether") != 5:
+		_fail("SCENES", "Per-item bag caps mismatch")
+	var snap_sub = gd.campaign_submode
+	var snap_cm = gd.campaign_match_number
+	gd.is_online_coop_mode = false
+	gd.campaign_submode = "TOURNAMENT"
+	gd.campaign_match_number = 1
+	var shop_m1 = gd.get_camp_shop_phase()
+	gd.campaign_match_number = 5
+	var shop_m5 = gd.get_camp_shop_phase()
+	gd.campaign_match_number = 6
+	var shop_m6 = gd.get_camp_shop_phase()
+	gd.campaign_match_number = 10
+	var shop_m10 = gd.get_camp_shop_phase()
+	gd.campaign_submode = snap_sub
+	gd.campaign_match_number = snap_cm
+	if shop_m1 != "START" or shop_m5 != "CLOSED" or shop_m6 != "MID" or shop_m10 != "PRE_FINAL":
+		_fail("SCENES", "Camp Shop timing mismatch for Stadium (m1=%s m5=%s m6=%s m10=%s)" % [shop_m1, shop_m5, shop_m6, shop_m10])
+
+	# Verify CaptureMinigameUI & Pokeball tiers (3/7/15 G)
+	if gd.POKEBALL_TIERS.size() != 3 or int(gd.POKEBALL_TIERS[0]["cost"]) != 3 or int(gd.POKEBALL_TIERS[1]["cost"]) != 7 or int(gd.POKEBALL_TIERS[2]["cost"]) != 15:
+		_fail("SCENES", "Pokeball tiers expected costs 3, 7, 15 G")
+	var c_pb = gd.compute_capture_chance("Rare", "pokeball", 0.0)
+	var c_gb = gd.compute_capture_chance("Rare", "greatball", 0.0)
+	var c_ub = gd.compute_capture_chance("Rare", "ultraball", 0.0)
+	if not (c_pb < c_gb and c_gb < c_ub):
+		_fail("SCENES", "Pokeball capture ratios not strictly increasing")
+	var cap_script = load("res://scripts/capture_minigame_ui.gd")
+	if not cap_script:
+		_fail("SCENES", "Failed to load res://scripts/capture_minigame_ui.gd")
+	else:
+		var cap_ui = cap_script.new()
+		root.add_child(cap_ui)
+		await process_frame
+		cap_ui.start_capture_queue([gd.pokemon_catalog[0]])
+		cap_ui.queue_free()
+		await process_frame
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")
