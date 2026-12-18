@@ -42,3 +42,220 @@ static func apply_button(
 	btn.add_theme_stylebox_override("hover", hover_sb)
 	btn.add_theme_stylebox_override("pressed", pressed_sb)
 	return normal_sb
+
+static func style_slider(slider: HSlider, accent_color: Color = Color("#38BDF8")) -> void:
+	if not slider or not is_instance_valid(slider):
+		return
+	var track := flat(Color(0.08, 0.12, 0.20, 0.96), Color(0.24, 0.34, 0.48, 0.9), 5, 1, 0, 5)
+	var fill := flat(accent_color.darkened(0.08), accent_color.lightened(0.25), 5, 1, 0, 5)
+	var fill_hi := flat(accent_color.lightened(0.12), Color("#FFFFFF"), 5, 1, 0, 5)
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hi)
+
+## Builds a prominent GBA Window Frame picker where every frame tile shows a large, unobstructed
+## 9-slice border preview on top and its title cleanly underneath the frame (never overlaid in the middle).
+static func build_gba_frame_picker(compact: bool = false, on_selected: Callable = Callable()) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.name = "GbaFramePanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GameData.apply_gba_frame(panel, "", 14 if not compact else 10, 12 if not compact else 8, 0.98)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8 if not compact else 6)
+	panel.add_child(vb)
+
+	# Header row: Title + Active Badge
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	vb.add_child(hdr)
+
+	var title_lbl := Label.new()
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.add_theme_font_size_override("font_size", 13 if not compact else 12)
+	title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+	hdr.add_child(title_lbl)
+
+	var active_badge_panel := PanelContainer.new()
+	hdr.add_child(active_badge_panel)
+	var active_badge_lbl := Label.new()
+	active_badge_lbl.add_theme_font_size_override("font_size", 10)
+	active_badge_lbl.add_theme_color_override("font_color", Color("#FFFFFF"))
+	active_badge_panel.add_child(active_badge_lbl)
+
+	var sub_lbl := Label.new()
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_lbl.add_theme_font_size_override("font_size", 10)
+	sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	vb.add_child(sub_lbl)
+
+	# Featured Live Preview Banner (full mode in Lobby)
+	var preview_frame: PanelContainer = null
+	var preview_lbl: Label = null
+	if not compact:
+		preview_frame = PanelContainer.new()
+		preview_frame.name = "GbaLivePreview"
+		preview_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		preview_frame.custom_minimum_size = Vector2(0, 56)
+		vb.add_child(preview_frame)
+
+		preview_lbl = Label.new()
+		preview_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		preview_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		preview_lbl.add_theme_font_size_override("font_size", 11)
+		preview_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
+		preview_frame.add_child(preview_lbl)
+
+	# 3-Column Frame Cards Grid (Large Border Sample ON TOP, Title CLEANLY BELOW)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8 if not compact else 6)
+	grid.add_theme_constant_override("v_separation", 8 if not compact else 6)
+	vb.add_child(grid)
+
+	var cards: Dictionary = {}
+	for entry in GameData.GBA_UI_FRAMES:
+		var f_key: String = str(entry["key"])
+		var f_accent: Color = entry.get("accent", Color("#38BDF8"))
+
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+
+		var overlay_root := Control.new()
+		overlay_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		overlay_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		overlay_root.custom_minimum_size = Vector2(0, 82 if not compact else 66)
+		card.add_child(overlay_root)
+
+		var tile_vb := VBoxContainer.new()
+		tile_vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tile_vb.add_theme_constant_override("separation", 4)
+		tile_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		overlay_root.add_child(tile_vb)
+
+		# Frame swatch (completely unobstructed so the 9-slice border art shines)
+		var frame_box := PanelContainer.new()
+		frame_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		frame_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		frame_box.custom_minimum_size = Vector2(0, 56 if not compact else 42)
+		frame_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame_box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		frame_box.add_theme_stylebox_override("panel", GameData.create_gba_frame_stylebox(f_key, 4, 4, 1.0))
+		tile_vb.add_child(frame_box)
+
+		# Subtle corner check badge ONLY shown when active (never blocks the center of the border)
+		var badge_holder := Control.new()
+		badge_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame_box.add_child(badge_holder)
+		var check_lbl := Label.new()
+		check_lbl.text = "✓"
+		check_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		check_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		check_lbl.offset_left = -22
+		check_lbl.offset_right = -2
+		check_lbl.offset_top = -2
+		check_lbl.offset_bottom = 14
+		check_lbl.add_theme_font_size_override("font_size", 11)
+		check_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+		check_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge_holder.add_child(check_lbl)
+
+		# Frame Title placed BELOW the border (not inside/middle)
+		var name_lbl := Label.new()
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_lbl.add_theme_font_size_override("font_size", 10 if not compact else 9)
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_vb.add_child(name_lbl)
+
+		# Full-tile click button overlay
+		var hit_btn := Button.new()
+		hit_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hit_btn.flat = true
+		hit_btn.focus_mode = Control.FOCUS_NONE
+		hit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty_sb := StyleBoxEmpty.new()
+		var hover_sb := flat(Color(1.0, 1.0, 1.0, 0.08), f_accent.lightened(0.2), 6, 1, 0, 0)
+		var press_sb := flat(Color(0.0, 0.0, 0.0, 0.16), Color("#FFE066"), 6, 1, 0, 0)
+		hit_btn.add_theme_stylebox_override("normal", empty_sb)
+		hit_btn.add_theme_stylebox_override("hover", hover_sb)
+		hit_btn.add_theme_stylebox_override("pressed", press_sb)
+		hit_btn.pressed.connect(func():
+			GameData.set_ui_frame(f_key, true)
+			GameData.play_combat_sfx("hit_normal")
+			if on_selected.is_valid():
+				on_selected.call(f_key)
+		)
+		overlay_root.add_child(hit_btn)
+
+		cards[f_key] = {
+			"card": card,
+			"name_lbl": name_lbl,
+			"check_lbl": check_lbl,
+			"accent": f_accent,
+			"entry": entry
+		}
+
+	var refresh_fn := func() -> void:
+		var is_es: bool = GameData.is_spanish()
+		var cur_info: Dictionary = GameData.get_gba_frame_info()
+		var cur_key: String = str(cur_info["key"])
+		var cur_name: String = str(cur_info["name_es" if is_es else "name_en"])
+		var cur_accent: Color = cur_info.get("accent", Color("#38BDF8"))
+
+		GameData.apply_gba_frame(panel, "", 14 if not compact else 10, 12 if not compact else 8, 0.98)
+		title_lbl.text = "🎨 BORDES PERSONALIZABLES GBA" if is_es else "🎨 CUSTOM GBA WINDOW FRAMES"
+		sub_lbl.text = (
+			"Elige el borde clásico de tus menús, tarjetas y arenas de combate:"
+			if is_es else
+			"Choose the classic border for all menus, cards & battle arenas:"
+		)
+		active_badge_lbl.text = "★ " + cur_name
+		active_badge_panel.add_theme_stylebox_override(
+			"panel",
+			flat(cur_accent.darkened(0.55), cur_accent.lightened(0.15), 6, 1, 7, 2)
+		)
+
+		if preview_frame and is_instance_valid(preview_frame):
+			GameData.apply_gba_frame(preview_frame, cur_key, 12, 8, 1.0)
+		if preview_lbl and is_instance_valid(preview_lbl):
+			preview_lbl.text = (
+				"✨ Vista previa en vivo · Marco activo: %s" % cur_name
+				if is_es else
+				"✨ Live Preview · Active Frame: %s" % cur_name
+			)
+
+		for f_key in cards.keys():
+			var c: Dictionary = cards[f_key]
+			var entry: Dictionary = c["entry"]
+			var is_sel: bool = (cur_key == f_key)
+			var acc: Color = c["accent"]
+			var card_p: PanelContainer = c["card"]
+			var n_lbl: Label = c["name_lbl"]
+			var chk_lbl: Label = c["check_lbl"]
+			var raw_name: String = str(entry["name_es" if is_es else "name_en"])
+			# Strip leading "1. " number prefix so the title below the frame looks super clean
+			var dot_idx = raw_name.find(". ")
+			var clean_name = raw_name.substr(dot_idx + 2) if dot_idx != -1 else raw_name
+			n_lbl.text = clean_name
+			n_lbl.add_theme_color_override("font_color", Color("#FFE066") if is_sel else Color("#CBD5E1"))
+			chk_lbl.visible = is_sel
+			if is_sel:
+				card_p.add_theme_stylebox_override(
+					"panel",
+					flat(acc.darkened(0.68), Color("#FFE066"), 7, 2, 5, 5)
+				)
+			else:
+				card_p.add_theme_stylebox_override(
+					"panel",
+					flat(Color(0.05, 0.08, 0.14, 0.92), Color(0.20, 0.28, 0.40, 0.75), 7, 1, 5, 5)
+				)
+
+	refresh_fn.call()
+	return {"root": panel, "refresh": refresh_fn}

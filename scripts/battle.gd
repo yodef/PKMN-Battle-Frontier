@@ -522,6 +522,7 @@ func _ready() -> void:
 		slider_fade.value_changed.connect(_on_slider_fade_changed)
 	if battle_settings_modal:
 		battle_settings_modal.visible = false
+	_setup_battle_settings_visual_polish()
 	_update_combat_log_headers()
 	
 	if battle_title_lbl:
@@ -533,6 +534,8 @@ func _ready() -> void:
 		player_type_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if not GameData.language_changed.is_connected(_on_battle_language_changed):
 		GameData.language_changed.connect(_on_battle_language_changed)
+	if not GameData.ui_frame_changed.is_connected(_on_battle_ui_frame_changed):
+		GameData.ui_frame_changed.connect(_on_battle_ui_frame_changed)
 	
 	var em_sb = StyleBoxFlat.new()
 	em_sb.bg_color = Color("#121722")
@@ -1227,33 +1230,26 @@ func _setup_tutorial_callout_modal() -> void:
 		
 	tutorial_callout_modal = Control.new()
 	tutorial_callout_modal.name = "TutorialCalloutModal"
-	tutorial_callout_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tutorial_callout_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tutorial_callout_modal.visible = false
 	tutorial_callout_modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	tutorial_callout_modal.z_index = 70
 	add_child(tutorial_callout_modal)
 	
 	var backdrop = ColorRect.new()
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.color = Color(0.02, 0.04, 0.08, 0.85)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	tutorial_callout_modal.add_child(backdrop)
 	
 	var center = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tutorial_callout_modal.add_child(center)
 	
 	var panel = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(380, 0)
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.12, 0.18, 0.98)
-	sb.border_color = Color("#FFD700")
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	sb.shadow_color = Color(0, 0, 0, 0.8)
-	sb.shadow_size = 16
-	panel.add_theme_stylebox_override("panel", sb)
+	GameData.apply_gba_frame(panel, "", 16, 14, 0.97)
 	center.add_child(panel)
 	
 	var margin = MarginContainer.new()
@@ -1576,19 +1572,7 @@ func _cleanse_pokemon_status(pkmn) -> void:
 	var pk_side = "PLAYER" if (pkmn == get_active_player() or player_team.has(pkmn)) else "ENEMY"
 	if pkmn.has_passive and pkmn.passive_name == "Natural Cure":
 		var had_status = (pkmn.burn_turns > 0 or pkmn.is_poisoned or pkmn.is_paralyzed or pkmn.is_frozen or pkmn.is_asleep_turns > 0 or pkmn.is_confused or pkmn.is_seeded_turns > 0)
-		pkmn.burn_turns = 0
-		pkmn.is_poisoned = false
-		pkmn.toxic_envenomed = false
-		pkmn.is_paralyzed = false
-		pkmn.paralyze_turns = 0
-		pkmn.is_asleep_turns = 0
-		pkmn.is_frozen = false
-		pkmn.frozen_turns = 0
-		pkmn.is_confused = false
-		pkmn.confused_turns = 0
-		pkmn.is_seeded_turns = 0
-		pkmn.is_constricted_dmg = 0
-		pkmn.constricted_turns = 0
+		pkmn.clear_all_statuses()
 		pkmn.foe_damage_debuff = 0
 		pkmn.foe_damage_debuff_turns = 0
 		if had_status:
@@ -2374,8 +2358,8 @@ func start_new_round() -> void:
 				GameData.tr_text("TUTORIAL • PHASE 2", "TUTORIAL • FASE 2"),
 				GameData.tr_text("🎒 Using Items & Potions in Battle", "🎒 Usar Objetos y Pociones en Batalla"),
 				GameData.tr_text(
-					"You can use battle items from your Bag during your turn!\n\n• Tap [b]Bag 🎒[/b] below to view your inventory.\n• Select a [b]Potion[/b] to heal your active or benched Pokémon (+25 HP) without losing your attack action!\n• You can also use other battle items like Remedies or Ethers when needed.",
-					"¡Puedes usar objetos de combate desde tu Mochila durante tu turno!\n\n• Toca [b]Mochila 🎒[/b] abajo para ver tu inventario.\n• ¡Selecciona una [b]Poción[/b] para curar a tu Pokémon activo o de la banca (+25 HP) sin perder tu acción de ataque!\n• También puedes usar otros objetos como Antídotos o Éteres cuando sea necesario."
+					"You can use battle items from your Bag during your turn!\n\n• Tap [b]Bag 🎒[/b] below to view your inventory.\n• Select a [b]Potion[/b] to heal your active or benched Pokémon (+25 HP) without losing your attack!\n• In Campaigns, each item has its own bag limit (e.g. 10 Potions, 5 Super Potions, 5 Revives) and the [b]Item Shop opens at Start, Mid-Run, and Pre-Final[/b] camps.",
+					"¡Puedes usar objetos de combate desde tu Mochila durante tu turno!\n\n• Toca [b]Mochila 🎒[/b] abajo para ver tu inventario.\n• ¡Selecciona una [b]Poción[/b] para curar a tu Pokémon activo o de la banca (+25 HP) sin perder tu ataque!\n• En Campañas, cada objeto tiene su propio tope (ej. 10 Pociones, 5 Súper, 5 Revivir) y la [b]Tienda abre al Inicio, Mitad de Ruta y Pre-Final[/b]."
 				),
 				GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 				func():
@@ -2400,8 +2384,8 @@ func start_new_round() -> void:
 				GameData.tr_text("TUTORIAL • STEP 1 OF 5", "TUTORIAL • PASO 1 DE 5"),
 				GameData.tr_text("🎓 Welcome to Pokémon Combat!", "🎓 ¡Bienvenido al Combate Pokémon!"),
 				GameData.tr_text(
-					"This is a tactical card battle arena.\n\n• [b]Active Pokémon[/b]: Your [color=coral]%s[/color] is at the bottom; rival [color=lightgreen]%s[/color] is at the top.\n• [b]HP Bar (Hit Points)[/b]: Displays remaining life. When a Pokémon's HP reaches 0, it is knocked out (KO)!\n• [b]⚡ Energy Bar[/b]: Required to power attacks and special moves." % [p.name, e.name],
-					"Esta es una arena táctica de combate con cartas.\n\n• [b]Pokémon Activo[/b]: Tu [color=coral]%s[/color] está abajo; el rival [color=lightgreen]%s[/color] está arriba.\n• [b]Barra de HP (Puntos de Salud)[/b]: Muestra la vida restante. ¡Cuando el HP llega a 0, queda fuera de combate (KO)!\n• [b]⚡ Barra de Energía[/b]: Necesaria para ejecutar ataques y movimientos especiales." % [p.name, e.name]
+					"This is a tactical card battle arena.\n\n• [b]Active Pokémon[/b]: Your [color=coral]%s[/color] is at the bottom; rival [color=lightgreen]%s[/color] is at the top.\n• [b]🔍 Card Inspector[/b]: Tap the magnifying glass on any card to check its [b]Passive Ability[/b], stats, and full move details.\n• [b]⚖️ Types Button[/b]: Open the [b]18-Type Chart[/b] anytime to see live weaknesses (x2) and resistances (x0.5) — no x0 immunities!" % [p.name, e.name],
+					"Esta es una arena táctica de combate con cartas.\n\n• [b]Pokémon Activo[/b]: Tu [color=coral]%s[/color] está abajo; el rival [color=lightgreen]%s[/color] está arriba.\n• [b]🔍 Inspector de Carta[/b]: Toca la lupa en cualquier carta para ver su [b]Habilidad Pasiva[/b], estadísticas y ataques completos.\n• [b]⚖️ Botón Tipos[/b]: Abre la [b]Tabla de 18 Tipos[/b] en cualquier momento para ver debilidades (x2) y resistencias (x0.5) — ¡sin inmunidades x0!" % [p.name, e.name]
 				),
 				GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 				func():
@@ -2469,13 +2453,22 @@ func _apply_opponent_status_clears(actor, clears: Dictionary) -> void:
 	if bool(clears.get("thawed", false)):
 		actor.is_frozen = false
 		actor.frozen_turns = 0
+		actor.immune_freeze_rounds = 1
 		log_action("🔥 [b]%s[/b] [color=orange]%s[/color]" % [actor.name, GameData.tr_text("thawed out!", "¡se descongeló!")], "ENEMY")
+	if bool(clears.get("cured_paralysis", false)):
+		actor.is_paralyzed = false
+		actor.paralyze_turns = 0
+		actor.immune_paralyze_rounds = 1
+		log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("recovered from paralysis!", "¡se recuperó de la parálisis!")], "ENEMY")
 	if bool(clears.get("resisted_paralysis", false)):
 		log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")], "ENEMY")
 	if bool(clears.get("snapped_confusion", false)):
 		actor.is_confused = false
 		actor.confused_turns = 0
+		actor.immune_confusion_rounds = 1
 		log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")], "ENEMY")
+	if bool(clears.get("pushed_confusion", false)):
+		log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, GameData.tr_text("pushed through confusion!", "¡atacó pese a la confusión!")], "ENEMY")
 	update_ui()
 
 func _serialize_online_pokemon_state(p) -> Dictionary:
@@ -2496,8 +2489,12 @@ func _serialize_online_pokemon_state(p) -> Dictionary:
 		"res": str(p.resistant),
 		"bt": int(p.burn_turns),
 		"bd": int(p.burn_dmg),
+		"ibr": int(p.immune_burn_rounds),
 		"psn": bool(p.is_poisoned),
+		"psnt": int(p.poison_turns),
 		"tox": bool(p.toxic_envenomed),
+		"tc": int(p.toxic_counter),
+		"ipnr": int(p.immune_poison_rounds),
 		"fl": bool(p.is_flinched),
 		"wfl": bool(p.was_flinched_last_round),
 		"ftr": bool(p.flinched_this_round),
@@ -2509,8 +2506,10 @@ func _serialize_online_pokemon_state(p) -> Dictionary:
 		"isr": int(p.immune_sleep_rounds),
 		"frz": bool(p.is_frozen),
 		"fzt": int(p.frozen_turns),
+		"ifr": int(p.immune_freeze_rounds),
 		"cnf": bool(p.is_confused),
 		"cft": int(p.confused_turns),
+		"icr": int(p.immune_confusion_rounds),
 		"sd": int(p.is_seeded_turns),
 		"cd": int(p.is_constricted_dmg),
 		"ct": int(p.constricted_turns),
@@ -2529,6 +2528,7 @@ func _serialize_online_pokemon_state(p) -> Dictionary:
 		"fdb": int(p.foe_damage_debuff),
 		"fdt": int(p.foe_damage_debuff_turns),
 		"lfm": str(p.lock_foe_move),
+		"lfmt": int(p.lock_foe_move_turns),
 		"amn": bool(p.amnesia_active),
 		"gbt": int(p.ground_boost_turns),
 		"sbs": int(p.speed_boost_stacks),
@@ -2565,8 +2565,12 @@ func _apply_online_pokemon_state(p, snap: Dictionary) -> bool:
 	if snap.has("res"): p.resistant = str(snap["res"])
 	if snap.has("bt"): p.burn_turns = int(snap["bt"])
 	if snap.has("bd"): p.burn_dmg = int(snap["bd"])
+	if snap.has("ibr"): p.immune_burn_rounds = int(snap["ibr"])
 	if snap.has("psn"): p.is_poisoned = bool(snap["psn"])
+	if snap.has("psnt"): p.poison_turns = int(snap["psnt"])
 	if snap.has("tox"): p.toxic_envenomed = bool(snap["tox"])
+	if snap.has("tc"): p.toxic_counter = int(snap["tc"])
+	if snap.has("ipnr"): p.immune_poison_rounds = int(snap["ipnr"])
 	if snap.has("fl"): p.is_flinched = bool(snap["fl"])
 	if snap.has("wfl"): p.was_flinched_last_round = bool(snap["wfl"])
 	if snap.has("ftr"): p.flinched_this_round = bool(snap["ftr"])
@@ -2578,8 +2582,10 @@ func _apply_online_pokemon_state(p, snap: Dictionary) -> bool:
 	if snap.has("isr"): p.immune_sleep_rounds = int(snap["isr"])
 	if snap.has("frz"): p.is_frozen = bool(snap["frz"])
 	if snap.has("fzt"): p.frozen_turns = int(snap["fzt"])
+	if snap.has("ifr"): p.immune_freeze_rounds = int(snap["ifr"])
 	if snap.has("cnf"): p.is_confused = bool(snap["cnf"])
 	if snap.has("cft"): p.confused_turns = int(snap["cft"])
+	if snap.has("icr"): p.immune_confusion_rounds = int(snap["icr"])
 	if snap.has("sd"): p.is_seeded_turns = int(snap["sd"])
 	if snap.has("cd"): p.is_constricted_dmg = int(snap["cd"])
 	if snap.has("ct"): p.constricted_turns = int(snap["ct"])
@@ -2598,6 +2604,7 @@ func _apply_online_pokemon_state(p, snap: Dictionary) -> bool:
 	if snap.has("fdb"): p.foe_damage_debuff = int(snap["fdb"])
 	if snap.has("fdt"): p.foe_damage_debuff_turns = int(snap["fdt"])
 	if snap.has("lfm"): p.lock_foe_move = str(snap["lfm"])
+	if snap.has("lfmt"): p.lock_foe_move_turns = int(snap["lfmt"])
 	if snap.has("amn"): p.amnesia_active = bool(snap["amn"])
 	if snap.has("gbt"): p.ground_boost_turns = int(snap["gbt"])
 	if snap.has("sbs"): p.speed_boost_stacks = int(snap["sbs"])
@@ -2676,10 +2683,10 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 		GameData.play_combat_sfx("potion.wav")
 		update_ui()
 		
-	# 1. Leech Seed (Seeded)
+	# 1. Leech Seed (Seeded): 8% max HP (min 4) drained per turn for 3 turns
 	if actor.is_seeded_turns > 0:
 		actor.is_seeded_turns -= 1
-		var s_dmg = 2
+		var s_dmg = max(4, int(round(float(actor.max_hp) * 0.08)))
 		actor.current_hp = max(0, actor.current_hp - s_dmg)
 		if actor.name == "Crystal Onix":
 			register_boss_damage(s_dmg)
@@ -2699,9 +2706,10 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 			)
 			return true
 				
-	# 2. Burn
+	# 2. Burn: 3 turns duration, deals burn_dmg each turn, grants 1 round immunity on expiry
 	if actor.burn_turns > 0:
 		var bdmg = actor.burn_dmg
+		actor.burn_turns -= 1
 		actor.current_hp = max(0, actor.current_hp - bdmg)
 		if actor.name == "Crystal Onix":
 			register_boss_damage(bdmg)
@@ -2712,6 +2720,10 @@ func _process_turn_start_status(actor, opponent, actor_img: Node, opponent_img: 
 			target_overlay.trigger_burn_effect()
 		play_damage_hit(actor_img, "FIRE", bdmg)
 		spawn_floating_combat_number(actor_img, -bdmg, false)
+		if actor.burn_turns <= 0 and actor.current_hp > 0:
+			actor.burn_turns = 0
+			actor.immune_burn_rounds = 1
+			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("burn wore off!", "¡se curó de la quemadura!")], st_side)
 		if check_active_faint():
 			update_ui()
 			if check_team_defeat():
@@ -2841,20 +2853,21 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, wake_msg], st_side)
 			update_ui()
 
-	# 2. Freeze: Thaw check (20% natural thaw or Fire hit)
+	# 2. Freeze: Thaw check (25% natural thaw, max 2 turns, or Fire hit) + 1 round immunity
 	if actor.is_frozen:
 		actor.frozen_turns += 1
 		var thaw_roll = _online_deterministic_roll(role_tag + "_CHG_THAW") if is_auto_turn_start else randf()
-		if thaw_roll < 0.20:
+		if actor.frozen_turns >= 2 or thaw_roll < 0.25:
 			actor.is_frozen = false
 			actor.frozen_turns = 0
+			actor.immune_freeze_rounds = 1
 			_last_status_clears["thawed"] = true
 			var thaw_msg = GameData.tr_text("thawed out!", "¡se descongeló!")
 			log_action("🔥 [b]%s[/b] [color=orange]%s[/color]" % [actor.name, thaw_msg], st_side)
 			update_ui()
 		else:
-			var frozen_msg = GameData.tr_text("frozen solid!", "¡congelado!")
-			log_action("❄️ [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, frozen_msg], st_side)
+			var frozen_msg = GameData.tr_text("frozen solid! (%d/2)", "¡congelado! (%d/2)")
+			log_action("❄️ [b]%s[/b] [color=cyan]%s[/color]" % [actor.name, frozen_msg % actor.frozen_turns], st_side)
 			update_ui()
 			if should_sync_skip:
 				OnlineManager.send_battle_action({
@@ -2875,15 +2888,25 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 			_end_failed_action_turn(is_player)
 			return false
 
-	# 3. Paralysis: 25% chance unable to act & -50% Speed
+	# 3. Paralysis: 3 turns duration, -50% Speed, 25% unable to act, 1 round immunity on expiry
 	if actor.is_paralyzed:
+		if actor.paralyze_turns <= 0:
+			actor.paralyze_turns = 1
+		actor.paralyze_turns -= 1
 		var par_roll = _online_deterministic_roll(role_tag + "_CHG_PAR") if is_auto_turn_start else randf()
+		var par_expired = (actor.paralyze_turns <= 0)
 		if par_roll < 0.25:
 			var par_msg = GameData.tr_text("paralyzed! Can't move.", "¡paralizado! No ataca.")
 			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_msg], st_side)
 			var target_overlay = player_status_overlay if (actor == get_active_player()) else enemy_status_overlay
 			if target_overlay:
 				target_overlay.trigger_paralyze_effect(1.4)
+			if par_expired:
+				actor.is_paralyzed = false
+				actor.paralyze_turns = 0
+				actor.immune_paralyze_rounds = 1
+				_last_status_clears["cured_paralysis"] = true
+				log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("recovered from paralysis!", "¡se recuperó de la parálisis!")], st_side)
 			update_ui()
 			if should_sync_skip:
 				OnlineManager.send_battle_action({
@@ -2902,54 +2925,68 @@ func _check_action_impeding_status(actor, is_player: bool, is_auto_turn_start: b
 			_end_failed_action_turn(is_player)
 			return false
 		else:
-			_last_status_clears["resisted_paralysis"] = true
-			var par_push_msg = GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")
-			log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_push_msg], st_side)
+			if par_expired:
+				actor.is_paralyzed = false
+				actor.paralyze_turns = 0
+				actor.immune_paralyze_rounds = 1
+				_last_status_clears["cured_paralysis"] = true
+				log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, GameData.tr_text("recovered from paralysis!", "¡se recuperó de la parálisis!")], st_side)
+			else:
+				_last_status_clears["resisted_paralysis"] = true
+				var par_push_msg = GameData.tr_text("resisted paralysis!", "¡resiste parálisis!")
+				log_action("⚡ [b]%s[/b] [color=yellow]%s[/color]" % [actor.name, par_push_msg], st_side)
 			update_ui()
 
-	# 4. Confusion: 35% snap out or max 3 turns, else self-inflicts damage
+	# 4. Confusion: Max 3 turns (35% snap out/turn) + 1 round immunity; while confused: 35% self-hit (-8% HP), 65% attacks normally
 	if actor.is_confused:
 		actor.confused_turns += 1
 		var conf_roll = _online_deterministic_roll(role_tag + "_CHG_CONF") if is_auto_turn_start else randf()
 		if actor.confused_turns >= 3 or conf_roll < 0.35:
 			actor.is_confused = false
 			actor.confused_turns = 0
+			actor.immune_confusion_rounds = 1
 			_last_status_clears["snapped_confusion"] = true
 			var snap_msg = GameData.tr_text("snapped out of confusion!", "¡salió de confusión!")
 			log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [actor.name, snap_msg], st_side)
 			update_ui()
 		else:
-			var self_dmg = max(2, int(round(float(actor.max_hp) * 0.08)))
-			actor.current_hp = max(0, actor.current_hp - self_dmg)
-			var conf_msg = GameData.tr_text("confused! -%d HP (%d/3)", "¡confuso! -%d HP (%d/3)")
-			log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, conf_msg % [self_dmg, actor.confused_turns]], st_side)
-			var actor_img = player_card_img if (actor == get_active_player()) else enemy_card_img
-			play_damage_hit(actor_img, "NORMAL", self_dmg)
-			spawn_floating_combat_number(actor_img, -self_dmg, false)
-			update_ui()
-			if should_sync_skip:
-				OnlineManager.send_battle_action({
-					"type": "STATUS_SKIP",
-					"reason": "CONFUSED",
-					"confused_turns": actor.confused_turns,
-					"self_dmg": self_dmg,
-					"status_clears": _last_status_clears.duplicate(),
-					"state_sync": _build_online_state_sync()
-				})
-			elif should_coop_sync_skip:
-				OnlineManager.send_coop_action({
-					"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
-					"reason": "CONFUSED",
-					"confused_turns": actor.confused_turns,
-					"self_dmg": self_dmg,
-					"status_clears": _last_status_clears.duplicate(),
-					"state_sync": _build_coop_state_sync()
-				})
-			if check_active_faint():
-				if check_team_defeat():
-					return false
-			_end_failed_action_turn(is_player)
-			return false
+			var self_hit_roll = _online_deterministic_roll(role_tag + "_CHG_CONF_HIT") if is_auto_turn_start else randf()
+			if self_hit_roll < 0.35:
+				var self_dmg = max(2, int(round(float(actor.max_hp) * 0.08)))
+				actor.current_hp = max(0, actor.current_hp - self_dmg)
+				var conf_msg = GameData.tr_text("hurt itself in confusion! -%d HP (%d/3)", "¡se hirió por confusión! -%d HP (%d/3)")
+				log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, conf_msg % [self_dmg, actor.confused_turns]], st_side)
+				var actor_img = player_card_img if (actor == get_active_player()) else enemy_card_img
+				play_damage_hit(actor_img, "NORMAL", self_dmg)
+				spawn_floating_combat_number(actor_img, -self_dmg, false)
+				update_ui()
+				if should_sync_skip:
+					OnlineManager.send_battle_action({
+						"type": "STATUS_SKIP",
+						"reason": "CONFUSED",
+						"confused_turns": actor.confused_turns,
+						"self_dmg": self_dmg,
+						"status_clears": _last_status_clears.duplicate(),
+						"state_sync": _build_online_state_sync()
+					})
+				elif should_coop_sync_skip:
+					OnlineManager.send_coop_action({
+						"type": "COOP_STATUS_SKIP" if is_player else "COOP_AI_STATUS_SKIP",
+						"reason": "CONFUSED",
+						"confused_turns": actor.confused_turns,
+						"self_dmg": self_dmg,
+						"status_clears": _last_status_clears.duplicate(),
+						"state_sync": _build_coop_state_sync()
+					})
+				if check_active_faint():
+					if check_team_defeat():
+						return false
+				_end_failed_action_turn(is_player)
+				return false
+			else:
+				_last_status_clears["pushed_confusion"] = true
+				log_action("🌀 [b]%s[/b] [color=magenta]%s[/color]" % [actor.name, GameData.tr_text("pushed through confusion!", "¡atacó pese a la confusión!")], st_side)
+				update_ui()
 
 	return true
 
@@ -3017,8 +3054,8 @@ func start_player_turn() -> void:
 				GameData.tr_text("TUTORIAL • PHASE 2", "TUTORIAL • FASE 2"),
 				GameData.tr_text("⚡ Stage 1 Attack & Energy", "⚡ Ataques de Fase 1 y Energía"),
 				GameData.tr_text(
-					"Your Stage 1 Pokémon boasts higher HP, improved Speed, and devastating new moves!\n\n• Check your available Energy (⚡) on the Energy Bar.\n• If you need more Energy, tap [b]⚡ Recharge (+2 ⚡)[/b] instead of attacking.\n• Tap a move below to strike the rival!",
-					"¡Tu Pokémon de Fase 1 cuenta con mayor HP, mejor Velocidad y nuevos ataques devastadores!\n\n• Revisa tu Energía disponible (⚡) en la Barra de Energía.\n• Si necesitas más Energía, pulsa [b]⚡ Recargar (+2 ⚡)[/b] en vez de atacar.\n• ¡Toca un movimiento abajo para golpear al rival!"
+					"Your Stage 1 Pokémon boasts higher HP, faster Speed, and stronger moves!\n\n• Some moves let you choose how much [b]Energy (⚡)[/b] to spend using the chips below them.\n• If low on Energy, tap [b]⚡ Recharge (+%d⚡)[/b] instead of attacking.\n• If an attack lands a [b]MISS![/b], you automatically recover half the Energy spent (rounded up, min. 1⚡)." % p.recover_amount,
+					"¡Tu Pokémon de Fase 1 cuenta con mayor HP, mejor Velocidad y ataques más fuertes!\n\n• Algunos movimientos permiten elegir cuánta [b]Energía (⚡)[/b] gastar con los botones debajo de ellos.\n• Si te falta Energía, pulsa [b]⚡ Recargar (+%d⚡)[/b] en vez de atacar.\n• Si un ataque falla ([b]MISS![/b]), recuperas automáticamente la mitad de la energía gastada (redondeado hacia arriba, mín. 1⚡)." % p.recover_amount
 				),
 				GameData.tr_text("Attack! ⚔️", "¡Al Ataque! ⚔️"),
 				func():
@@ -3047,8 +3084,8 @@ func start_player_turn() -> void:
 				GameData.tr_text("TUTORIAL • STEP 3 OF 5", "TUTORIAL • PASO 3 DE 5"),
 				GameData.tr_text("🔥 Moves, Energy & Type Advantage", "🔥 Movimientos, Energía y Ventaja de Tipos"),
 				GameData.tr_text(
-					"It is your turn! Inspect your available moves below:\n\n%s\n\n%s\n\n💡 [i]Recharge:[/i] If low on energy, tap [b]⚡ Recharge (+2 ⚡)[/b] instead of attacking.\n\nTap an attack below to strike %s!" % [moves_desc, type_hint, e.name],
-					"¡Es tu turno! Revisa tus movimientos disponibles abajo:\n\n%s\n\n%s\n\n💡 [i]Recarga:[/i] Si tienes poca energía, pulsa [b]⚡ Recargar (+2 ⚡)[/b] en lugar de atacar.\n\n¡Toca un ataque abajo para golpear a %s!" % [moves_desc, type_hint, e.name]
+					"It is your turn! Inspect your available moves below:\n\n%s\n\n%s\n\n💡 [i]Energy & Misses:[/i] Tap [b]⚡ Recharge (+%d⚡)[/b] if you need Energy. On a [b]MISS![/b], half your spent Energy is refunded (min. 1⚡).\n\nTap an attack below to strike %s!" % [moves_desc, type_hint, p.recover_amount, e.name],
+					"¡Es tu turno! Revisa tus movimientos disponibles abajo:\n\n%s\n\n%s\n\n💡 [i]Energía y Fallos:[/i] Pulsa [b]⚡ Recargar (+%d⚡)[/b] si te falta Energía. Si haces [b]MISS![/b], recuperas la mitad de la energía gastada (mín. 1⚡).\n\n¡Toca un ataque abajo para golpear a %s!" % [moves_desc, type_hint, p.recover_amount, e.name]
 				),
 				GameData.tr_text("Let's Battle! ⚔️", "¡A Combatir! ⚔️"),
 				func():
@@ -3295,7 +3332,7 @@ func _finish_round() -> void:
 	if check_active_faint() and check_team_defeat():
 		return
 
-	# Poison Heal (Gliscor) & Toxic extra round-end damage
+	# Poison Heal (Gliscor), Poison (-8% max HP/rd) & Toxic escalating (6%->10%->14% max HP/rd), 4-round duration + 1 round immunity
 	for pkmn in [active_p, active_e]:
 		if pkmn and pkmn.is_poisoned:
 			var p_side = "PLAYER" if pkmn == active_p else "ENEMY"
@@ -3308,18 +3345,34 @@ func _finish_round() -> void:
 					log_action("💚 [color=green]%s +%d HP (Poison Heal)[/color]" % [pkmn.name, actual_ph], p_side)
 					spawn_floating_combat_number(node_vis, actual_ph, true)
 					GameData.play_combat_sfx("heal")
-			elif pkmn.toxic_envenomed:
-				var tox_dmg = max(3, int(round(float(pkmn.max_hp) * 0.06)))
-				pkmn.current_hp = max(0, pkmn.current_hp - tox_dmg)
+			else:
+				var p_pct: float = 0.08
+				var p_tag: String = GameData.tr_text("Poison", "Veneno")
+				if pkmn.toxic_envenomed:
+					pkmn.toxic_counter = min(3, pkmn.toxic_counter + 1)
+					p_pct = 0.06 if pkmn.toxic_counter == 1 else (0.10 if pkmn.toxic_counter == 2 else 0.14)
+					p_tag = GameData.tr_text("Toxic", "Tóxico")
+				var psn_dmg = max(3, int(round(float(pkmn.max_hp) * p_pct)))
+				pkmn.current_hp = max(0, pkmn.current_hp - psn_dmg)
 				if pkmn.name == "Crystal Onix":
-					register_boss_damage(tox_dmg)
+					register_boss_damage(psn_dmg)
 					pkmn.current_hp = pkmn.max_hp
-				log_action("☠️ [color=purple]%s -%d HP (%s)[/color]" % [pkmn.name, tox_dmg, GameData.tr_text("Toxic", "Tóxico")], p_side)
+				log_action("☠️ [color=purple]%s -%d HP (%s)[/color]" % [pkmn.name, psn_dmg, p_tag], p_side)
 				var overlay = player_status_overlay if pkmn == active_p else enemy_status_overlay
 				if overlay:
 					overlay.trigger_poison_effect()
-				spawn_floating_combat_number(node_vis, -tox_dmg, false)
-				play_damage_hit(node_vis, "POISON", tox_dmg)
+				spawn_floating_combat_number(node_vis, -psn_dmg, false)
+				play_damage_hit(node_vis, "POISON", psn_dmg)
+			if pkmn.poison_turns <= 0:
+				pkmn.poison_turns = 1
+			pkmn.poison_turns -= 1
+			if pkmn.poison_turns <= 0 and pkmn.current_hp > 0:
+				pkmn.is_poisoned = false
+				pkmn.poison_turns = 0
+				pkmn.toxic_envenomed = false
+				pkmn.toxic_counter = 0
+				pkmn.immune_poison_rounds = 1
+				log_action("✨ [b]%s[/b] [color=green]%s[/color]" % [pkmn.name, GameData.tr_text("recovered from poison!", "¡se curó del veneno!")], p_side)
 	if check_active_faint() and check_team_defeat():
 		return
 
@@ -3353,7 +3406,9 @@ func _finish_round() -> void:
 			if has_any_st and end_cure_roll < chance:
 				pkmn.burn_turns = 0
 				pkmn.is_poisoned = false
+				pkmn.poison_turns = 0
 				pkmn.toxic_envenomed = false
+				pkmn.toxic_counter = 0
 				pkmn.is_paralyzed = false
 				pkmn.paralyze_turns = 0
 				pkmn.is_asleep_turns = 0
@@ -3396,10 +3451,22 @@ func _finish_round() -> void:
 				if pkmn.stat_mod_turns == 0:
 					pkmn.reset_stat_modifiers()
 					log_action("🔄 [b]%s[/b]: %s" % [pkmn.name, GameData.tr_text("stats reset", "stats normales")], p_side)
+			if pkmn.immune_burn_rounds > 0 and pkmn.burn_turns <= 0:
+				pkmn.immune_burn_rounds -= 1
+			if pkmn.immune_poison_rounds > 0 and not pkmn.is_poisoned:
+				pkmn.immune_poison_rounds -= 1
 			if pkmn.immune_paralyze_rounds > 0 and not pkmn.is_paralyzed:
 				pkmn.immune_paralyze_rounds -= 1
-			if pkmn.immune_sleep_rounds > 0:
+			if pkmn.immune_sleep_rounds > 0 and pkmn.is_asleep_turns <= 0:
 				pkmn.immune_sleep_rounds -= 1
+			if pkmn.immune_freeze_rounds > 0 and not pkmn.is_frozen:
+				pkmn.immune_freeze_rounds -= 1
+			if pkmn.immune_confusion_rounds > 0 and not pkmn.is_confused:
+				pkmn.immune_confusion_rounds -= 1
+			if pkmn.lock_foe_move_turns > 0:
+				pkmn.lock_foe_move_turns -= 1
+				if pkmn.lock_foe_move_turns <= 0:
+					pkmn.lock_foe_move = ""
 		
 	# Actualizar historial de Flinch para la siguiente ronda
 	for team in [player_team, enemy_team]:
@@ -3444,23 +3511,23 @@ func _is_status_move_redundant(move_data, target, attacker = null) -> bool:
 	if attacker and move_data.base_damage == 0 and attacker.last_move_used == move_data.name:
 		return true
 	if eff == "SLEEP":
-		return (target.is_asleep_turns > 0 or target.immune_sleep_rounds > 0)
+		return (target.has_major_status() or target.immune_sleep_rounds > 0 or (target.has_passive and target.passive_name in ["Insomnia", "Vital Spirit"]))
 	if eff == "PARALYZE":
-		return (target.is_paralyzed or target.paralyze_turns > 0 or target.immune_paralyze_rounds > 0)
+		return (target.has_major_status() or target.immune_paralyze_rounds > 0 or target.is_type_immune_to_status("PARALYZE"))
 	if eff == "BURN" or move_data.boost_applies_burn:
-		return (target.burn_turns > 0)
+		return (target.has_major_status() or target.immune_burn_rounds > 0 or target.is_type_immune_to_status("BURN"))
 	if eff == "POISON" or move_data.causes_poison:
-		return target.is_poisoned
+		return (target.has_major_status() or target.immune_poison_rounds > 0 or target.is_type_immune_to_status("POISON"))
 	if eff == "CONFUSION":
-		return (target.is_confused or target.confused_turns > 0)
+		return (target.is_confused or target.confused_turns > 0 or target.immune_confusion_rounds > 0 or (target.has_passive and target.passive_name in ["Own Tempo", "Oblivious"]))
 	if eff == "FREEZE":
-		return (target.is_frozen or target.frozen_turns > 0)
+		return (target.has_major_status() or target.immune_freeze_rounds > 0 or target.is_type_immune_to_status("FREEZE"))
 	if eff == "CONSTRICT":
 		return (target.constricted_turns > 0)
 	if eff == "SEEDED":
-		return (target.is_seeded_turns > 0)
+		return (target.is_seeded_turns > 0 or target.is_type_immune_to_status("SEEDED"))
 	if eff == "ENVENOM":
-		return (target.toxic_envenomed or not target.is_poisoned)
+		return (target.toxic_envenomed or target.is_type_immune_to_status("POISON") or (target.has_major_status() and not target.is_poisoned) or target.immune_poison_rounds > 0)
 	if eff in ["RELAXED", "DMG_BOOST", "GROWING"]:
 		return (attacker != null and attacker.damage_buff > 0 and attacker.damage_buff_turns > 0)
 	if eff in ["SHIELD", "BLOCK", "VEIL", "COVER"]:
@@ -3534,8 +3601,9 @@ func enemy_do_switch(target_idx: int) -> void:
 	if target_pkmn.current_hp <= 0:
 		return
 		
-	# Limpiar estados volátiles en el Pokémon saliente
+	# Limpiar estados volátiles en el Pokémon saliente (y reiniciar contador progresivo de Tóxico)
 	if current:
+		current.toxic_counter = 0
 		current.is_confused = false
 		current.confused_turns = 0
 		current.is_seeded_turns = 0
@@ -4108,12 +4176,6 @@ func _apply_defensive_passives(base_dmg: int, attacker, defender, move, attack_t
 	if dmg <= 0 or not defender:
 		return {"dmg": dmg, "note": note}
 	var def_unaware = (defender.has_passive and defender.passive_name == "Unaware")
-	# Envenenamiento del atacante
-	if attacker and attacker.is_poisoned:
-		if not (attacker.has_passive and attacker.passive_name == "Guts"):
-			var p_cut = max(2, int(round(float(dmg) * 0.10)))
-			dmg = max(1, dmg - p_cut)
-			note += " [color=purple](☠️-%d)[/color]" % p_cut
 	# Intimidate & foe damage debuffs (skipped if attacker has Clear Body / Hyper Cutter / Oblivious or defender Unaware)
 	var att_debuff_immune = (attacker and attacker.has_passive and attacker.passive_name in ["Clear Body", "Hyper Cutter", "Oblivious"])
 	if attacker and not att_debuff_immune and not def_unaware:
@@ -4748,10 +4810,11 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 		if not splash_names.is_empty():
 			note_text += " [color=cyan]%s splashed the bench (-%d DMG to %s)![/color]" % [move.name, splash_dmg, ", ".join(splash_names)]
 	
-	# Descongelación por daño de Fuego
+	# Descongelación por daño de Fuego (+1 ronda de inmunidad)
 	if defender.is_frozen and (move.type == "FIRE" or move.effect_type == "BURN" or (boosted and ("boost_applies_burn" in move and move.boost_applies_burn))):
 		defender.is_frozen = false
 		defender.frozen_turns = 0
+		defender.immune_freeze_rounds = 1
 		note_text += " [color=orange]" + (GameData.tr_text("Fire thawed %s out of freeze!", "¡El fuego descongeló a %s!") % defender.name) + "[/color]"
 	
 	# Conversion (Porygon) & Color Change (Kecleon)
@@ -4763,23 +4826,25 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			defender.set("color_change_guard", true)
 		note_text += " [color=cyan](%s → %s)[/color]" % [defender.passive_name, defender.type]
 
-	# Contact Passives (Flame Body, Poison Point, Static)
+	# Contact Passives (Flame Body, Poison Point, Static) — respect 1 Major Status, elemental immunity & post-expiry immunity
 	if final_damage > 0 and defender.current_hp > 0 and defender.has_passive and attacker.current_hp > 0:
 		var dpn_c = defender.passive_name
-		if dpn_c == "Flame Body" and attacker.burn_turns <= 0 and randf() < 0.30:
-			attacker.burn_turns = 2
+		if dpn_c == "Flame Body" and not attacker.has_major_status() and attacker.immune_burn_rounds <= 0 and not attacker.is_type_immune_to_status("BURN") and randf() < 0.30:
+			attacker.burn_turns = 3
 			attacker.burn_dmg = max(3, int(round(float(attacker.max_hp) * 0.06)))
 			note_text += " [color=orange](Flame Body: +🔥)[/color]"
 			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 			if att_ov: att_ov.trigger_burn_effect()
-		elif dpn_c == "Poison Point" and not attacker.is_poisoned and randf() < 0.30:
+		elif dpn_c == "Poison Point" and not attacker.has_major_status() and attacker.immune_poison_rounds <= 0 and not attacker.is_type_immune_to_status("POISON") and randf() < 0.30:
 			attacker.is_poisoned = true
+			attacker.poison_turns = 4
+			attacker.toxic_counter = 0
 			note_text += " [color=purple](Poison Point: +☠️)[/color]"
 			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 			if att_ov: att_ov.trigger_poison_effect()
-		elif dpn_c == "Static" and not attacker.is_paralyzed and attacker.immune_paralyze_rounds <= 0 and randf() < 0.30:
+		elif dpn_c == "Static" and not attacker.has_major_status() and attacker.immune_paralyze_rounds <= 0 and not attacker.is_type_immune_to_status("PARALYZE") and randf() < 0.30:
 			attacker.is_paralyzed = true
-			attacker.paralyze_turns = 2
+			attacker.paralyze_turns = 3
 			note_text += " [color=yellow](Static: +⚡)[/color]"
 			var att_ov = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 			if att_ov: att_ov.trigger_paralyze_effect(1.0)
@@ -4877,95 +4942,119 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	if not effect_annulled and is_full_energy:
 		var desc_l = move.description.to_lower()
 		var def_magic_bounce = (defender.has_passive and defender.passive_name == "Magic Bounce")
-		# Quemadura
+		# Quemadura (Estado Principal — 3 turnos, Fuego inmune, 1 ronda inmune al vencer)
 		var should_burn = false
 		if move.effect_type == "BURN" or move.name == "Inferno":
 			should_burn = _roll_status_proc(move, attacker)
 		if should_burn:
 			if def_magic_bounce:
-				if attacker.burn_turns <= 0:
-					attacker.burn_turns = 2
+				if not attacker.has_major_status() and attacker.immune_burn_rounds <= 0 and not attacker.is_type_immune_to_status("BURN"):
+					attacker.burn_turns = 3
 					attacker.burn_dmg = max(3, int(round(float(attacker.max_hp) * 0.06)))
 				note_text += " [color=magenta](Magic Bounce: 🔥!)[/color]"
+			elif defender.is_type_immune_to_status("BURN"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("FIRE Immune", "FUEGO Inmune")
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
+			elif defender.immune_burn_rounds > 0:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Burn Immune!", "¡Inmune 🔥!"), Color("#94a3b8"))
 			elif defender.burn_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Burned!", Color("#f97316"))
+			elif defender.has_major_status():
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
 			else:
-				defender.burn_turns = 2
+				defender.burn_turns = 3
 				var is_heavy_burn = ("10%" in move.description or "3 DMG" in move.description or "2 DMG" in move.description or move.name in ["Inferno", "Burn Up", "Fire Fang", "Fire Blast", "Sacred Fire", "Flamethrower"])
-				var burn_pct = 0.10 if is_heavy_burn else 0.08
-				defender.burn_dmg = max(4, int(round(float(defender.max_hp) * burn_pct)))
+				var burn_pct = 0.08 if is_heavy_burn else 0.06
+				defender.burn_dmg = max(3, int(round(float(defender.max_hp) * burn_pct)))
 				note_text += " [color=orange]+🔥" + GameData.tr_text("Burn", "Quemado") + " (-%d/rd)[/color]" % defender.burn_dmg
 				var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 				if def_overlay:
 					def_overlay.trigger_burn_effect()
-				if defender.has_passive and defender.passive_name == "Synchronize" and attacker.burn_turns <= 0:
-					attacker.burn_turns = 2
-					attacker.burn_dmg = defender.burn_dmg
+				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.has_major_status() and attacker.immune_burn_rounds <= 0 and not attacker.is_type_immune_to_status("BURN"):
+					attacker.burn_turns = 3
+					attacker.burn_dmg = max(3, int(round(float(attacker.max_hp) * burn_pct)))
 					note_text += " [color=magenta](Sync 🔥)[/color]"
 					var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 					if att_overlay:
 						att_overlay.trigger_burn_effect()
 			
-		# Envenenamiento
+		# Envenenamiento (Estado Principal — 4 rondas, Veneno/Acero inmunes, 1 ronda inmune al vencer)
+		var wants_poison := false
 		if move.effect_type == "POISON" and _roll_status_proc(move, attacker):
+			wants_poison = true
+		elif (("causes_poison" in move and move.causes_poison) or move.effect_type == "POISON_IF_FASTER") and att_spd > def_spd:
+			wants_poison = true
+		if wants_poison:
 			if def_magic_bounce:
-				attacker.is_poisoned = true
+				if not attacker.has_major_status() and attacker.immune_poison_rounds <= 0 and not attacker.is_type_immune_to_status("POISON"):
+					attacker.is_poisoned = true
+					attacker.poison_turns = 4
+					attacker.toxic_counter = 0
 				note_text += " [color=magenta](Magic Bounce: ☠️!)[/color]"
+			elif defender.is_type_immune_to_status("POISON"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("%s Immune" % defender.type, "%s Inmune" % defender.type)
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
+			elif defender.immune_poison_rounds > 0:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Poison Immune!", "¡Inmune ☠️!"), Color("#94a3b8"))
 			elif defender.is_poisoned:
 				spawn_floating_combat_text(defender_visual, "Already Poisoned!", Color("#a855f7"))
+			elif defender.has_major_status():
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
 			else:
 				defender.is_poisoned = true
+				defender.poison_turns = 4
+				defender.toxic_counter = 0
 				note_text += " [color=purple]+☠️" + GameData.tr_text("Poison", "Veneno") + "[/color]"
 				var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
 				if def_overlay:
 					def_overlay.trigger_poison_effect()
-				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_poisoned:
+				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.has_major_status() and attacker.immune_poison_rounds <= 0 and not attacker.is_type_immune_to_status("POISON"):
 					attacker.is_poisoned = true
+					attacker.poison_turns = 4
+					attacker.toxic_counter = 0
 					note_text += " [color=magenta](Sync ☠️)[/color]"
 					var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
 					if att_overlay:
 						att_overlay.trigger_poison_effect()
-		elif ("causes_poison" in move and move.causes_poison) or move.effect_type == "POISON_IF_FASTER":
-			if att_spd > def_spd:
-				if def_magic_bounce:
-					attacker.is_poisoned = true
-					note_text += " [color=magenta](Magic Bounce: ☠️!)[/color]"
-				elif defender.is_poisoned:
-					spawn_floating_combat_text(defender_visual, "Already Poisoned!", Color("#a855f7"))
-				else:
-					defender.is_poisoned = true
-					note_text += " [color=purple]+☠️" + GameData.tr_text("Poison", "Veneno") + "[/color]"
-					var def_overlay = player_status_overlay if defender == get_active_player() else enemy_status_overlay
-					if def_overlay:
-						def_overlay.trigger_poison_effect()
-					if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_poisoned:
-						attacker.is_poisoned = true
-						note_text += " [color=magenta](Sync ☠️)[/color]"
-						var att_overlay = player_status_overlay if attacker == get_active_player() else enemy_status_overlay
-						if att_overlay:
-							att_overlay.trigger_poison_effect()
 				
-		# Toxic (ENVENOM)
+		# Toxic (ENVENOM — envenena gravemente 6%->10%->14% HP/rd por 4 rondas; Veneno/Acero inmunes)
 		if move.effect_type == "ENVENOM":
-			if defender.toxic_envenomed:
+			if defender.is_type_immune_to_status("POISON"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("%s Immune" % defender.type, "%s Inmune" % defender.type)
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
+			elif defender.immune_poison_rounds > 0 and not defender.is_poisoned:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Poison Immune!", "¡Inmune ☠️!"), Color("#94a3b8"))
+			elif defender.toxic_envenomed:
 				spawn_floating_combat_text(defender_visual, "Already Envenomed!", Color("#9333ea"))
-			elif defender.is_poisoned:
+			elif defender.has_major_status() and not defender.is_poisoned:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
+			else:
+				defender.is_poisoned = true
 				defender.toxic_envenomed = true
+				defender.poison_turns = 4
+				defender.toxic_counter = 0
 				note_text += " [color=purple]+☠️" + GameData.tr_text("Toxic", "Tóxico") + "[/color]"
 				
-		# Congelación (FREEZE)
+		# Congelación (Estado Principal — máx 2 turnos o 25%/turno o golpe Fuego; Hielo inmune; 1 ronda inmune al descongelar)
 		if move.effect_type == "FREEZE" and _roll_status_proc(move, attacker):
-			if defender.is_frozen or defender.frozen_turns > 0:
+			if defender.is_type_immune_to_status("FREEZE"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("ICE Immune", "HIELO Inmune")
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
+			elif defender.immune_freeze_rounds > 0:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Freeze Immune!", "¡Inmune ❄️!"), Color("#94a3b8"))
+			elif defender.is_frozen or defender.frozen_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Frozen!", Color("#38bdf8"))
+			elif defender.has_major_status():
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
 			else:
 				defender.is_frozen = true
 				defender.frozen_turns = 0
 				note_text += " [color=cyan]+❄️" + GameData.tr_text("Frozen", "Congelado") + "[/color]"
 			
-		# Sueño (SLEEP)
+		# Sueño (Estado Principal — 2 turnos, 1 con Early Bird; Insomnia/Vital Spirit inmunes; 1 ronda inmune al despertar)
 		if move.effect_type == "SLEEP":
 			if def_magic_bounce:
-				if attacker.immune_sleep_rounds <= 0:
+				if not attacker.has_major_status() and attacker.immune_sleep_rounds <= 0 and not (attacker.has_passive and attacker.passive_name in ["Insomnia", "Vital Spirit"]):
 					attacker.is_asleep_turns = 1 if (attacker.has_passive and attacker.passive_name == "Early Bird") else 2
 				note_text += " [color=magenta](Magic Bounce: 💤!)[/color]"
 			elif defender.has_passive and defender.passive_name in ["Insomnia", "Vital Spirit"]:
@@ -4975,62 +5064,76 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 				spawn_floating_combat_text(defender_visual, "Sleep Immune!", Color("#94a3b8"))
 			elif defender.is_asleep_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Asleep!", Color("#818cf8"))
+			elif defender.has_major_status():
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
 			else:
 				defender.is_asleep_turns = 1 if (defender.has_passive and defender.passive_name == "Early Bird") else 2
 				note_text += " [color=lightblue]+💤" + GameData.tr_text("Sleep", "Dormido") + "[/color]"
 			
-		# Parálisis (PARALYZE / THUNDER / BOUNCE)
+		# Parálisis (Estado Principal — 3 turnos, Eléctrico inmune, 1 ronda inmune al vencer)
 		if (move.effect_type in ["PARALYZE", "THUNDER", "BOUNCE"] or move.name in ["Thunder", "Bounce"]) and _roll_status_proc(move, attacker):
 			if def_magic_bounce:
-				if attacker.immune_paralyze_rounds <= 0:
+				if not attacker.has_major_status() and attacker.immune_paralyze_rounds <= 0 and not attacker.is_type_immune_to_status("PARALYZE"):
 					attacker.is_paralyzed = true
-					attacker.paralyze_turns = 2
+					attacker.paralyze_turns = 3
 				note_text += " [color=magenta](Magic Bounce: ⚡!)[/color]"
+			elif defender.is_type_immune_to_status("PARALYZE"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("ELECTRIC Immune", "ELÉCTRICO Inmune")
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
 			elif defender.immune_paralyze_rounds > 0:
 				spawn_floating_combat_text(defender_visual, "Paralyze Immune!", Color("#94a3b8"))
 			elif defender.is_paralyzed or defender.paralyze_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Paralyzed!", Color("#facc15"))
+			elif defender.has_major_status():
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Already Statused!", "¡Ya tiene estado!"), Color("#94a3b8"))
 			else:
 				defender.is_paralyzed = true
-				defender.paralyze_turns = 2
+				defender.paralyze_turns = 3
 				note_text += " [color=yellow]+⚡" + GameData.tr_text("Paralyzed", "Paralizado") + "[/color]"
-				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_paralyzed and attacker.immune_paralyze_rounds <= 0:
+				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.has_major_status() and attacker.immune_paralyze_rounds <= 0 and not attacker.is_type_immune_to_status("PARALYZE"):
 					attacker.is_paralyzed = true
-					attacker.paralyze_turns = 2
+					attacker.paralyze_turns = 3
 					note_text += " [color=magenta](Sync ⚡)[/color]"
 			
-		# Confusión (CONFUSION)
+		# Confusión (Estado Volátil — máx 3 turnos, 1 ronda inmune al salir; Own Tempo/Oblivious inmunes)
 		if move.effect_type == "CONFUSION" and _roll_status_proc(move, attacker):
 			if def_magic_bounce:
-				attacker.is_confused = true
-				attacker.confused_turns = 0
+				if not attacker.is_confused and attacker.immune_confusion_rounds <= 0 and not (attacker.has_passive and attacker.passive_name in ["Own Tempo", "Oblivious"]):
+					attacker.is_confused = true
+					attacker.confused_turns = 0
 				note_text += " [color=magenta](Magic Bounce: 🌀!)[/color]"
 			elif defender.has_passive and defender.passive_name in ["Own Tempo", "Oblivious"]:
 				note_text += " [color=gray](%s)[/color]" % defender.passive_name
 				spawn_floating_combat_text(defender_visual, defender.passive_name + "!", Color("#94a3b8"))
+			elif defender.immune_confusion_rounds > 0:
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Confusion Immune!", "¡Inmune 🌀!"), Color("#94a3b8"))
 			elif defender.is_confused or defender.confused_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Confused!", Color("#e879f9"))
 			else:
 				defender.is_confused = true
 				defender.confused_turns = 0
 				note_text += " [color=magenta]+🌀" + GameData.tr_text("Confused", "Confuso") + "[/color]"
-				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_confused:
+				if defender.has_passive and defender.passive_name == "Synchronize" and not attacker.is_confused and attacker.immune_confusion_rounds <= 0 and not (attacker.has_passive and attacker.passive_name in ["Own Tempo", "Oblivious"]):
 					attacker.is_confused = true
 					attacker.confused_turns = 0
 					note_text += " [color=magenta](Sync 🌀)[/color]"
 			
-		# Constricción (CONSTRICT e.g. Sand Tomb / Wrap)
+		# Constricción (Estado Volátil — 8% HP en Sand Tomb / 7% en Wrap, mín 4 HP, por 2 rondas)
 		if move.effect_type == "CONSTRICT":
 			if defender.constricted_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Trapped!", Color("#fb923c"))
 			else:
-				defender.is_constricted_dmg = 4 if move.name == "Sand Tomb" else 3
+				var c_pct = 0.08 if move.name == "Sand Tomb" else 0.07
+				defender.is_constricted_dmg = max(4, int(round(float(defender.max_hp) * c_pct)))
 				defender.constricted_turns = 2
 				note_text += " [color=orange]+🪢" + GameData.tr_text("Trapped", "Atrapado") + "[/color]"
 			
-		# Drenadoras (SEEDED e.g. Leech Seed)
+		# Drenadoras (Estado Volátil — Planta inmune, 8% HP/turno por 3 turnos)
 		if move.effect_type == "SEEDED":
-			if defender.is_seeded_turns > 0:
+			if defender.is_type_immune_to_status("SEEDED"):
+				note_text += " [color=gray](%s)[/color]" % GameData.tr_text("GRASS Immune", "PLANTA Inmune")
+				spawn_floating_combat_text(defender_visual, GameData.tr_text("Immune!", "¡Inmune!"), Color("#94a3b8"))
+			elif defender.is_seeded_turns > 0:
 				spawn_floating_combat_text(defender_visual, "Already Seeded!", Color("#4ade80"))
 			else:
 				defender.is_seeded_turns = 3
@@ -5259,10 +5362,11 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			attacker.ground_boost_turns = 2
 			note_text += " [color=orange]+30%% DMG to GROUND moves for 2 rounds![/color]"
 
-		# Rencor (LOCK e.g. Spite)
+		# Rencor (LOCK e.g. Spite — 2 rondas)
 		if move.effect_type == "LOCK":
 			attacker.lock_foe_move = defender.last_move_used
-			note_text += " [color=purple]" + (GameData.tr_text("Spite locked foe from using %s again!", "¡Rencor bloqueó al rival de volver a usar %s!") % attacker.lock_foe_move) + "[/color]"
+			attacker.lock_foe_move_turns = 2
+			note_text += " [color=purple]" + (GameData.tr_text("Spite locked foe from using %s for 2 rounds!", "¡Rencor bloqueó %s del rival por 2 rondas!") % attacker.lock_foe_move) + "[/color]"
 
 		# Amnesia (MEMORY_FADE)
 		if move.effect_type == "MEMORY_FADE":
@@ -5271,20 +5375,7 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 
 		# Curación de estados alterados (SUPPORT_BOOST / COVER e.g. Rapid Spin / Mist)
 		if move.effect_type in ["SUPPORT_BOOST", "COVER"]:
-			attacker.burn_turns = 0
-			attacker.is_poisoned = false
-			attacker.toxic_envenomed = false
-			attacker.is_flinched = false
-			attacker.is_paralyzed = false
-			attacker.paralyze_turns = 0
-			attacker.is_asleep_turns = 0
-			attacker.is_frozen = false
-			attacker.frozen_turns = 0
-			attacker.is_confused = false
-			attacker.confused_turns = 0
-			attacker.is_seeded_turns = 0
-			attacker.is_constricted_dmg = 0
-			attacker.constricted_turns = 0
+			attacker.clear_all_statuses()
 			attacker.foe_damage_debuff = 0
 			attacker.foe_damage_debuff_turns = 0
 			if move.effect_type == "COVER":
@@ -5704,9 +5795,9 @@ func check_team_defeat() -> bool:
 			for i in range(min(player_team.size(), active_team.size())):
 				active_team[i]["current_hp"] = player_team[i].current_hp
 				active_team[i]["current_exp"] = player_team[i].current_exp
-				active_team[i]["burn_turns"] = player_team[i].burn_turns
-				active_team[i]["is_poisoned"] = player_team[i].is_poisoned
-				active_team[i]["is_flinched"] = player_team[i].is_flinched
+				active_team[i]["burn_turns"] = 0
+				active_team[i]["is_poisoned"] = false
+				active_team[i]["is_flinched"] = false
 				
 		_resolve_battle_defeat(enemy_all_dead)
 		return true
@@ -5719,9 +5810,9 @@ func check_team_defeat() -> bool:
 			for i in range(min(player_team.size(), active_team.size())):
 				active_team[i]["current_hp"] = player_team[i].current_hp
 				active_team[i]["current_exp"] = player_team[i].current_exp
-				active_team[i]["burn_turns"] = player_team[i].burn_turns
-				active_team[i]["is_poisoned"] = player_team[i].is_poisoned
-				active_team[i]["is_flinched"] = player_team[i].is_flinched
+				active_team[i]["burn_turns"] = 0
+				active_team[i]["is_poisoned"] = false
+				active_team[i]["is_flinched"] = false
 				
 		_resolve_battle_victory()
 		return true
@@ -5841,14 +5932,14 @@ func _resolve_battle_victory() -> void:
 			]
 			show_game_over(win_hdr, win_body)
 			return
-		# Guardar la salud, experiencia y estados restantes de los Pokémon en la campaña activa
+		# Guardar la salud y experiencia restantes de los Pokémon en la campaña activa (los estados temporales se limpian al terminar el combate)
 		var active_team = GameData.get_active_campaign_team_state()
 		for i in range(min(player_team.size(), active_team.size())):
 			active_team[i]["current_hp"] = player_team[i].current_hp
 			active_team[i]["current_exp"] = player_team[i].current_exp
-			active_team[i]["burn_turns"] = player_team[i].burn_turns
-			active_team[i]["is_poisoned"] = player_team[i].is_poisoned
-			active_team[i]["is_flinched"] = player_team[i].is_flinched
+			active_team[i]["burn_turns"] = 0
+			active_team[i]["is_poisoned"] = false
+			active_team[i]["is_flinched"] = false
 			active_team[i]["held_item"] = player_team[i].held_item
 			
 		# Las evoluciones ocurren ahora en el Campamento!
@@ -6220,8 +6311,8 @@ func _resolve_battle_victory() -> void:
 						"max_hp": p.max_hp,
 						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.burn_turns),
-						"is_poisoned": bool(p.is_poisoned),
+						"burn_turns": 0,
+						"is_poisoned": false,
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
@@ -6275,8 +6366,8 @@ func _resolve_battle_victory() -> void:
 						"max_hp": p.max_hp,
 						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.burn_turns),
-						"is_poisoned": bool(p.is_poisoned),
+						"burn_turns": 0,
+						"is_poisoned": false,
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
@@ -6330,8 +6421,8 @@ func _resolve_battle_victory() -> void:
 						"max_hp": p.max_hp,
 						"current_exp": int(p.current_exp),
 						"max_exp": GameData.get_pokemon_required_exp(p.id),
-						"burn_turns": int(p.burn_turns),
-						"is_poisoned": bool(p.is_poisoned),
+						"burn_turns": 0,
+						"is_poisoned": false,
 						"is_flinched": false,
 						"held_item": p.held_item
 					}))
@@ -7409,8 +7500,9 @@ func _on_switch_pressed(benched_slot_idx: int) -> void:
 	if not is_p2 and GameData.is_campaign_mode:
 		GameData.add_daily_mission_progress("switch_pkmn", 1)
 
-	# Clear volatile battle states on outgoing Pokemon (major statuses Burn/Poison/Sleep/Freeze/Paralyze persist)
+	# Clear volatile battle states on outgoing Pokemon (major statuses persist; Toxic counter resets)
 	if current:
+		current.toxic_counter = 0
 		current.is_confused = false
 		current.confused_turns = 0
 		current.is_seeded_turns = 0
@@ -8015,6 +8107,7 @@ func _execute_opponent_action(action: Dictionary) -> void:
 		if target_idx != -1 and target_idx < enemy_team.size():
 			var current = get_active_enemy()
 			if current:
+				current.toxic_counter = 0
 				current.is_confused = false
 				current.confused_turns = 0
 				current.is_seeded_turns = 0
@@ -9391,37 +9484,225 @@ func _update_combat_log_headers() -> void:
 	if player_header_lbl:
 		player_header_lbl.text = "🟢 " + get_player_trainer_name().to_upper()
 
+var _battle_gba_picker_refresh: Callable = Callable()
+var _battle_settings_polished: bool = false
+var _battle_settings_sub_lbl: Label = null
+
+func _setup_battle_settings_visual_polish() -> void:
+	if _battle_settings_polished or not battle_settings_modal or not settings_panel or not settings_main_view:
+		return
+	_battle_settings_polished = true
+
+	var backdrop = battle_settings_modal.get_node_or_null("Backdrop")
+	if backdrop is ColorRect:
+		backdrop.color = Color(0.02, 0.04, 0.08, 0.85)
+
+	var vp_w = get_viewport_rect().size.x
+	var panel_w = clampf(vp_w - 24.0, 320.0, 460.0) if vp_w > 0 else 440.0
+	settings_panel.custom_minimum_size = Vector2(panel_w, 0)
+	GameData.apply_gba_frame(settings_panel, "", 14, 12, 0.98)
+
+	# Header visual polish
+	if settings_title_lbl:
+		settings_title_lbl.add_theme_font_size_override("font_size", 16)
+		settings_title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+	if btn_close_settings_x:
+		btn_close_settings_x.text = "✕"
+		btn_close_settings_x.custom_minimum_size = Vector2(34, 30)
+		btn_close_settings_x.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_close_settings_x, Color("#882828"), Color("#F47878"))
+
+	var vbox_root = settings_main_view.get_parent()
+	if vbox_root and vbox_root.get_node_or_null("BattleSettingsSubLbl") == null:
+		_battle_settings_sub_lbl = Label.new()
+		_battle_settings_sub_lbl.name = "BattleSettingsSubLbl"
+		_battle_settings_sub_lbl.add_theme_font_size_override("font_size", 10)
+		_battle_settings_sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+		vbox_root.add_child(_battle_settings_sub_lbl)
+		vbox_root.move_child(_battle_settings_sub_lbl, 1)
+
+	# Wrap MainView items cleanly inside styled cards + ScrollContainer so mobile screens never clip
+	var scroll := ScrollContainer.new()
+	scroll.name = "BattleSettingsScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var inner_vb := VBoxContainer.new()
+	inner_vb.name = "BattleSettingsInnerVBox"
+	inner_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner_vb.add_theme_constant_override("separation", 10)
+	scroll.add_child(inner_vb)
+
+	# Card 1: General (Language & Audio)
+	var gen_card := PanelContainer.new()
+	gen_card.name = "GeneralCard"
+	gen_card.add_theme_stylebox_override("panel", UIStyle.flat(Color(0.05, 0.08, 0.14, 0.94), Color("#334155"), 8, 1, 10, 10))
+	var gen_vb := VBoxContainer.new()
+	gen_vb.add_theme_constant_override("separation", 8)
+	gen_card.add_child(gen_vb)
+
+	var gen_hdr := Label.new()
+	gen_hdr.name = "GeneralHeaderLbl"
+	gen_hdr.add_theme_font_size_override("font_size", 11)
+	gen_hdr.add_theme_color_override("font_color", Color("#38BDF8"))
+	gen_vb.add_child(gen_hdr)
+
+	var lang_row = settings_main_view.get_node_or_null("LangRow")
+	var bgm_row = settings_main_view.get_node_or_null("BgmRow")
+	var sfx_row = settings_main_view.get_node_or_null("SfxRow")
+	var sep1 = settings_main_view.get_node_or_null("Sep1")
+	if sep1:
+		sep1.visible = false
+	for r in [lang_row, bgm_row, sfx_row]:
+		if r:
+			r.reparent(gen_vb, false)
+	inner_vb.add_child(gen_card)
+
+	# Card 2: Battle Log button
+	if btn_open_battle_log_settings:
+		btn_open_battle_log_settings.reparent(inner_vb, false)
+		btn_open_battle_log_settings.custom_minimum_size = Vector2(0, 38)
+		btn_open_battle_log_settings.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_open_battle_log_settings, Color("#4D3E8E"), Color("#A78BFA"))
+
+	# Card 3 (Placed lower with strong visual priority): GBA Customizable Frames (Title BELOW each frame)
+	var picker_res: Dictionary = UIStyle.build_gba_frame_picker(true, func(_k: String):
+		_on_battle_ui_frame_changed(_k)
+	)
+	_battle_gba_picker_refresh = picker_res["refresh"]
+	inner_vb.add_child(picker_res["root"])
+
+	settings_main_view.add_child(scroll)
+	settings_main_view.move_child(scroll, 0)
+
+	if btn_close_settings_bottom:
+		btn_close_settings_bottom.custom_minimum_size = Vector2(0, 40)
+		btn_close_settings_bottom.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_close_settings_bottom, Color("#24884E"), Color("#78F0A8"))
+
+	# Polish BattleLogView subview cards & sliders
+	if settings_battle_log_view:
+		var log_card := PanelContainer.new()
+		log_card.name = "BattleLogCard"
+		log_card.add_theme_stylebox_override("panel", UIStyle.flat(Color(0.05, 0.08, 0.14, 0.94), Color("#334155"), 8, 1, 12, 10))
+		var log_vb := VBoxContainer.new()
+		log_vb.add_theme_constant_override("separation", 8)
+		log_card.add_child(log_vb)
+		var to_move: Array[Node] = []
+		for ch in settings_battle_log_view.get_children():
+			if ch != btn_back_from_log_settings:
+				to_move.append(ch)
+		settings_battle_log_view.add_child(log_card)
+		settings_battle_log_view.move_child(log_card, 0)
+		for ch in to_move:
+			ch.reparent(log_vb, false)
+		if btn_back_from_log_settings:
+			btn_back_from_log_settings.custom_minimum_size = Vector2(0, 38)
+			btn_back_from_log_settings.focus_mode = Control.FOCUS_NONE
+			GameData.apply_gba_button_style(btn_back_from_log_settings, Color("#245E8A"), Color("#60B8F8"))
+
+func _on_battle_ui_frame_changed(_new_frame: String) -> void:
+	_refresh_battle_gba_frames()
+
+func _refresh_battle_gba_frames() -> void:
+	var frame_info: Dictionary = GameData.get_gba_frame_info()
+	var accent: Color = frame_info.get("accent", Color("#38BDF8"))
+	if has_node("MainContainer/EnemySection"):
+		GameData.apply_gba_frame($MainContainer/EnemySection, "", 12, 10, 0.93)
+	if has_node("MainContainer/PlayerSection"):
+		GameData.apply_gba_frame($MainContainer/PlayerSection, "", 12, 10, 0.93)
+	if has_node("MainContainer/CenterLog"):
+		GameData.apply_gba_frame($MainContainer/CenterLog, "", 10, 6, 0.92)
+	if game_over_card:
+		GameData.apply_gba_frame(game_over_card, "", 16, 14, 0.97)
+	if type_chart_panel:
+		GameData.apply_gba_frame(type_chart_panel, "", 12, 10, 0.97)
+	if settings_panel:
+		GameData.apply_gba_frame(settings_panel, "", 14, 12, 0.98)
+	var bag_card_node = find_child("BagCard", true, false)
+	if bag_card_node is PanelContainer:
+		GameData.apply_gba_frame(bag_card_node, "", 12, 10, 0.97)
+	var forfeit_card_node = find_child("ForfeitCard", true, false)
+	if forfeit_card_node is PanelContainer:
+		GameData.apply_gba_frame(forfeit_card_node, "", 12, 10, 0.97)
+	if slider_max_msg:
+		UIStyle.style_slider(slider_max_msg, accent)
+	if slider_fade:
+		UIStyle.style_slider(slider_fade, accent)
+	if _battle_gba_picker_refresh.is_valid():
+		_battle_gba_picker_refresh.call()
+
 func _update_battle_settings_ui() -> void:
 	var is_sp = GameData.is_spanish()
+	var frame_info: Dictionary = GameData.get_gba_frame_info()
+	var accent: Color = frame_info.get("accent", Color("#38BDF8"))
 	_update_combat_log_headers()
 	if settings_title_lbl:
 		settings_title_lbl.text = "⚙️ AJUSTES DE BATALLA" if is_sp else "⚙️ BATTLE SETTINGS"
+	if _battle_settings_sub_lbl and is_instance_valid(_battle_settings_sub_lbl):
+		_battle_settings_sub_lbl.text = (
+			"Audio, idioma, registro y bordes GBA en vivo"
+			if is_sp else
+			"Live audio, language, battle log & GBA frames"
+		)
+	var gen_hdr = battle_settings_modal.find_child("GeneralHeaderLbl", true, false) if battle_settings_modal else null
+	if gen_hdr is Label:
+		gen_hdr.text = "🎛️ AUDIO E IDIOMA" if is_sp else "🎛️ AUDIO & LANGUAGE"
+	var lang_lbl = battle_settings_modal.find_child("LangLbl", true, false) if battle_settings_modal else null
+	if lang_lbl is Label:
+		lang_lbl.text = "🌐 Idioma:" if is_sp else "🌐 Language:"
+	var bgm_lbl = battle_settings_modal.find_child("BgmLbl", true, false) if battle_settings_modal else null
+	if bgm_lbl is Label:
+		bgm_lbl.text = "🎵 Música:" if is_sp else "🎵 Music:"
+	var sfx_lbl = battle_settings_modal.find_child("SfxLbl", true, false) if battle_settings_modal else null
+	if sfx_lbl is Label:
+		sfx_lbl.text = "🔊 Efectos SFX:" if is_sp else "🔊 SFX Effects:"
 	if btn_toggle_lang:
-		btn_toggle_lang.text = "Español" if is_sp else "English"
+		btn_toggle_lang.text = "🇪🇸 Español" if is_sp else "🇺🇸 English"
+		btn_toggle_lang.custom_minimum_size = Vector2(114, 32)
+		btn_toggle_lang.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_toggle_lang, Color("#245E8A"), Color("#60B8F8"))
 	if btn_mute_bgm:
-		btn_mute_bgm.text = ("Silenciado" if GameData.settings_music_muted else "Activo") if is_sp else ("Muted" if GameData.settings_music_muted else "Active")
+		btn_mute_bgm.text = (("🔇 Silenciado" if GameData.settings_music_muted else "🔊 Activo") if is_sp else ("🔇 Muted" if GameData.settings_music_muted else "🔊 Active"))
+		btn_mute_bgm.custom_minimum_size = Vector2(114, 32)
+		btn_mute_bgm.focus_mode = Control.FOCUS_NONE
+		if GameData.settings_music_muted:
+			GameData.apply_gba_button_style(btn_mute_bgm, Color("#7F2632"), Color("#F87171"))
+		else:
+			GameData.apply_gba_button_style(btn_mute_bgm, Color("#1E8855"), Color("#5EF2A5"))
 	if btn_mute_sfx:
-		btn_mute_sfx.text = ("Silenciado" if GameData.settings_sfx_muted else "Activo") if is_sp else ("Muted" if GameData.settings_sfx_muted else "Active")
+		btn_mute_sfx.text = (("🔇 Silenciado" if GameData.settings_sfx_muted else "🔊 Activo") if is_sp else ("🔇 Muted" if GameData.settings_sfx_muted else "🔊 Active"))
+		btn_mute_sfx.custom_minimum_size = Vector2(114, 32)
+		btn_mute_sfx.focus_mode = Control.FOCUS_NONE
+		if GameData.settings_sfx_muted:
+			GameData.apply_gba_button_style(btn_mute_sfx, Color("#7F2632"), Color("#F87171"))
+		else:
+			GameData.apply_gba_button_style(btn_mute_sfx, Color("#1E8855"), Color("#5EF2A5"))
 	if btn_open_battle_log_settings:
-		btn_open_battle_log_settings.text = "📜 Configurar Battle Log" if is_sp else "📜 Battle Log Settings"
+		btn_open_battle_log_settings.text = "📜 Configurar Registro de Combate" if is_sp else "📜 Configure Battle Log"
 	if btn_close_settings_bottom:
-		btn_close_settings_bottom.text = "Cerrar" if is_sp else "Close"
+		btn_close_settings_bottom.text = "✅ Volver al Combate" if is_sp else "✅ Back to Battle"
 	if btn_back_from_log_settings:
-		btn_back_from_log_settings.text = "⬅ Volver" if is_sp else "⬅ Back"
+		btn_back_from_log_settings.text = "⬅ Volver a Ajustes" if is_sp else "⬅ Back to Settings"
 		
-	var max_lbl = $BattleSettingsModal/CenterBox/Panel/Margin/VBox/BattleLogView/MaxMsgTitle as Label if has_node("BattleSettingsModal/CenterBox/Panel/Margin/VBox/BattleLogView/MaxMsgTitle") else null
-	if max_lbl:
+	var max_lbl = battle_settings_modal.find_child("MaxMsgTitle", true, false) if battle_settings_modal else null
+	if max_lbl is Label:
 		max_lbl.text = "Máximo de mensajes (3 - 12):" if is_sp else "Max messages (3 - 12):"
 	if slider_max_msg:
 		slider_max_msg.set_value_no_signal(GameData.battle_log_max_messages)
+		UIStyle.style_slider(slider_max_msg, accent)
 	if lbl_max_msg_val:
 		lbl_max_msg_val.text = ("%d mensajes" if is_sp else "%d msgs") % GameData.battle_log_max_messages
 		
-	var fade_lbl = $BattleSettingsModal/CenterBox/Panel/Margin/VBox/BattleLogView/FadeTitle as Label if has_node("BattleSettingsModal/CenterBox/Panel/Margin/VBox/BattleLogView/FadeTitle") else null
-	if fade_lbl:
+	var fade_lbl = battle_settings_modal.find_child("FadeTitle", true, false) if battle_settings_modal else null
+	if fade_lbl is Label:
 		fade_lbl.text = "Fuerza de dilución (0 a 5):" if is_sp else "Fading strength (0 to 5):"
 	if slider_fade:
 		slider_fade.set_value_no_signal(GameData.battle_log_fade_strength)
+		UIStyle.style_slider(slider_fade, accent)
+	if _battle_gba_picker_refresh.is_valid():
+		_battle_gba_picker_refresh.call()
 	_update_fade_labels()
 	_update_dynamic_font_label()
 
@@ -10425,22 +10706,9 @@ func apply_item_in_battle(item_id: String, target_idx: int) -> void:
 	var healed: int = 0
 	var energy_recovered: int = 0
 	if item_id == "remedy":
-		target_pkmn.burn_turns = 0
-		target_pkmn.is_poisoned = false
-		target_pkmn.toxic_envenomed = false
-		target_pkmn.is_paralyzed = false
-		target_pkmn.paralyze_turns = 0
-		target_pkmn.is_asleep_turns = 0
-		target_pkmn.is_frozen = false
-		target_pkmn.frozen_turns = 0
-		target_pkmn.is_confused = false
-		target_pkmn.confused_turns = 0
-		target_pkmn.is_constricted_dmg = 0
-		target_pkmn.constricted_turns = 0
-		target_pkmn.is_seeded_turns = 0
+		target_pkmn.clear_all_statuses()
 		target_pkmn.foe_damage_debuff = 0
 		target_pkmn.foe_damage_debuff_turns = 0
-		target_pkmn.is_flinched = false
 		log_action("🌿 [color=lightgreen]%s[/color] → [b]%s[/b] (%s)" % [GameData.tr_text("Remedy", "Remedio"), target_pkmn.name, GameData.tr_text("cured", "curado")], "PLAYER")
 	elif item_id == "potion":
 		healed = min(25, target_pkmn.max_hp - target_pkmn.current_hp)

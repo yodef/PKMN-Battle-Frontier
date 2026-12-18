@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.5"
+const GAME_VERSION: String = "v0.9.6"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -107,9 +107,13 @@ class PokemonData:
 	var resistant: String
 	var burn_turns: int = 0
 	var burn_dmg: int = 1
+	var immune_burn_rounds: int = 0
 	var shield_breaker_bonus: int = 0
 	var is_poisoned: bool = false
+	var poison_turns: int = 0
 	var toxic_envenomed: bool = false
+	var toxic_counter: int = 0
+	var immune_poison_rounds: int = 0
 	var is_flinched: bool = false
 	var was_flinched_last_round: bool = false
 	var flinched_this_round: bool = false
@@ -121,8 +125,10 @@ class PokemonData:
 	var immune_sleep_rounds: int = 0
 	var is_frozen: bool = false
 	var frozen_turns: int = 0
+	var immune_freeze_rounds: int = 0
 	var is_confused: bool = false
 	var confused_turns: int = 0
+	var immune_confusion_rounds: int = 0
 	var is_seeded_turns: int = 0
 	var is_constricted_dmg: int = 0
 	var constricted_turns: int = 0
@@ -141,6 +147,7 @@ class PokemonData:
 	var foe_damage_debuff: int = 0
 	var foe_damage_debuff_turns: int = 0
 	var lock_foe_move: String = ""
+	var lock_foe_move_turns: int = 0
 	var amnesia_active: bool = false
 	var payday_used: bool = false
 	var ground_boost_turns: int = 0
@@ -194,12 +201,61 @@ class PokemonData:
 
 	func get_effective_attack() -> int:
 		var atk = max(1, attack + temp_attack_mod)
-		if burn_turns > 0:
-			atk = max(1, int(round(atk * 0.5)))
+		if burn_turns > 0 and not (has_passive and passive_name == "Guts"):
+			atk = max(1, int(round(atk * 0.70)))
 		return atk
 
 	func get_effective_defense() -> int:
 		return max(1, defense + temp_defense_mod)
+
+	# 1 Major Status rule (Burn, Poison, Paralysis, Sleep, Freeze are mutually exclusive)
+	func has_major_status() -> bool:
+		return (burn_turns > 0 or is_poisoned or is_paralyzed or is_asleep_turns > 0 or is_frozen)
+
+	func get_major_status_key() -> String:
+		if burn_turns > 0: return "BURN"
+		if is_poisoned: return "POISON"
+		if is_paralyzed: return "PARALYZE"
+		if is_asleep_turns > 0: return "SLEEP"
+		if is_frozen: return "FREEZE"
+		return ""
+
+	# Classic elemental status immunities
+	func is_type_immune_to_status(status_key: String) -> bool:
+		var t_up = type.strip_edges().to_upper()
+		match status_key.to_upper():
+			"BURN":
+				return t_up == "FIRE"
+			"PARALYZE":
+				return t_up == "ELECTRIC"
+			"FREEZE":
+				return t_up == "ICE"
+			"POISON", "TOXIC":
+				return t_up in ["POISON", "STEEL"]
+			"SEEDED":
+				return t_up == "GRASS"
+		return false
+
+	func clear_all_statuses() -> void:
+		burn_turns = 0
+		burn_dmg = 1
+		is_poisoned = false
+		poison_turns = 0
+		toxic_envenomed = false
+		toxic_counter = 0
+		is_paralyzed = false
+		paralyze_turns = 0
+		is_asleep_turns = 0
+		is_frozen = false
+		frozen_turns = 0
+		is_confused = false
+		confused_turns = 0
+		is_seeded_turns = 0
+		is_constricted_dmg = 0
+		constricted_turns = 0
+		is_flinched = false
+		lock_foe_move = ""
+		lock_foe_move_turns = 0
 
 	func reset_stat_modifiers() -> void:
 		temp_attack_mod = 0
@@ -945,6 +1001,15 @@ var tutorial_stage1_id: int = -1
 var tutorial_rival_id: int = -1
 var tutorial_rival_stage1_id: int = -1
 var tutorial_combat_phase: int = 1
+var seen_onboarding_tips: Dictionary = {}
+
+func has_seen_tip(tip_key: String) -> bool:
+	return bool(seen_onboarding_tips.get(tip_key, false))
+
+func mark_tip_seen(tip_key: String) -> void:
+	if not bool(seen_onboarding_tips.get(tip_key, false)):
+		seen_onboarding_tips[tip_key] = true
+		save_profile()
 
 const TUTORIAL_STARTERS: Dictionary = {
 	# Kanto
@@ -5378,9 +5443,13 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 	p.resistant = d["resistant"]
 	p.texture_path = d["texture_path"]
 	p.burn_turns = 0
+	p.immune_burn_rounds = 0
 	p.temp_speed_mod = 0
 	p.is_poisoned = false
+	p.poison_turns = 0
 	p.toxic_envenomed = false
+	p.toxic_counter = 0
+	p.immune_poison_rounds = 0
 	p.is_flinched = false
 	p.was_flinched_last_round = false
 	p.flinched_this_round = false
@@ -5393,9 +5462,14 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 	p.is_asleep_turns = 0
 	p.immune_sleep_rounds = 0
 	p.is_frozen = false
+	p.frozen_turns = 0
+	p.immune_freeze_rounds = 0
 	p.is_confused = false
+	p.confused_turns = 0
+	p.immune_confusion_rounds = 0
 	p.is_seeded_turns = 0
 	p.is_constricted_dmg = 0
+	p.constricted_turns = 0
 	p.shield_reduction = 0
 	p.shield_turns = 0
 	p.wall_hp = 0
@@ -5411,6 +5485,7 @@ func create_pokemon_instance(pkmn_id: int, is_player: bool = true) -> PokemonDat
 	p.foe_damage_debuff = 0
 	p.foe_damage_debuff_turns = 0
 	p.lock_foe_move = ""
+	p.lock_foe_move_turns = 0
 	p.amnesia_active = false
 	p.payday_used = false
 	p.ground_boost_turns = 0
@@ -8539,7 +8614,7 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_coop_clears = 0
 	player_diamonds = 25
 	player_rare_candies = 0
-	set_active_campaign_gold(0)
+	set_active_campaign_gold(20)
 	profile_welcome_claimed = true
 	reset_campaign(false)
 	is_tutorial_mode = false
@@ -8553,9 +8628,10 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	tutorial_rival_id = -1
 	tutorial_rival_stage1_id = -1
 	tutorial_combat_phase = 1
+	seen_onboarding_tips.clear()
 	adventure_current_episode = 1
 	adventure_current_stage = 1
-	set_active_campaign_gold(0)
+	set_active_campaign_gold(20)
 	adventure_inventory = DEFAULT_INVENTORY.duplicate()
 	adventure_player_team_state.clear()
 	adventure_completed_episodes.clear()
@@ -8697,6 +8773,7 @@ func get_save_dict() -> Dictionary:
 			"tutorial_rival_id": tutorial_rival_id,
 			"tutorial_rival_stage1_id": tutorial_rival_stage1_id,
 			"tutorial_combat_phase": tutorial_combat_phase,
+			"seen_onboarding_tips": seen_onboarding_tips.duplicate(),
 			"tournament_rewards_last_date": tournament_rewards_last_date,
 			"tournament_claimed_matches_today": tournament_claimed_matches_today.duplicate(),
 			"current_tournament_champion_key": current_tournament_champion_key,
@@ -8958,6 +9035,11 @@ func apply_save_dict(data: Dictionary) -> bool:
 	tutorial_rival_id = int(camp.get("tutorial_rival_id", -1))
 	tutorial_rival_stage1_id = int(camp.get("tutorial_rival_stage1_id", -1))
 	tutorial_combat_phase = int(camp.get("tutorial_combat_phase", 1))
+	var raw_tips = camp.get("seen_onboarding_tips", {})
+	if typeof(raw_tips) == TYPE_DICTIONARY:
+		for tk in raw_tips.keys():
+			if bool(raw_tips[tk]):
+				seen_onboarding_tips[str(tk)] = true
 	tournament_rewards_last_date = str(camp.get("tournament_rewards_last_date", ""))
 	current_tournament_champion_key = str(camp.get("current_tournament_champion_key", ""))
 	current_tournament_ace_nature = str(camp.get("current_tournament_ace_nature", ""))
@@ -9363,6 +9445,7 @@ func erase_profile() -> void:
 	tutorial_rival_id = -1
 	tutorial_rival_stage1_id = -1
 	tutorial_combat_phase = 1
+	seen_onboarding_tips.clear()
 	adventure_current_episode = 1
 	adventure_current_stage = 1
 	set_active_campaign_gold(0)

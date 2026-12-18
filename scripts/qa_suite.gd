@@ -623,6 +623,91 @@ func _test_6_scenes_and_cards(gd) -> void:
 		cap_ui.queue_free()
 		await process_frame
 
+	# Verify Bilingual TrainerGuideUI (all 5 tabs in EN & ES) & onboarding tips state
+	var snap_lang = gd.settings_language
+	var snap_tips = gd.seen_onboarding_tips.duplicate(true)
+	gd.seen_onboarding_tips = {}
+	if gd.has_seen_tip("tip_qa_test"):
+		_fail("SCENES", "Expected unseen tip_qa_test to return false")
+	gd.seen_onboarding_tips["tip_qa_test"] = true
+	if not gd.has_seen_tip("tip_qa_test"):
+		_fail("SCENES", "Expected marked tip_qa_test to return true")
+	var save_chk = gd.get_save_dict()
+	var saved_tips = save_chk.get("campaign", {}).get("seen_onboarding_tips", {})
+	if not (saved_tips is Dictionary and bool(saved_tips.get("tip_qa_test", false))):
+		_fail("SCENES", "seen_onboarding_tips missing from get_save_dict()")
+	gd.seen_onboarding_tips = snap_tips
+
+	var guide_script = load("res://scripts/trainer_guide_ui.gd")
+	if not guide_script:
+		_fail("SCENES", "Failed to load res://scripts/trainer_guide_ui.gd")
+	else:
+		var guide_ui = guide_script.new()
+		root.add_child(guide_ui)
+		await process_frame
+		for lang_code in ["en", "es"]:
+			gd.settings_language = lang_code
+			for tab_info in guide_ui.TABS:
+				var tid: String = str(tab_info["id"])
+				guide_ui.open_guide(tid)
+				if guide_ui._body_rtl.text.strip_edges().length() < 120:
+					_fail("SCENES", "TrainerGuideUI tab '%s' (%s) body unexpectedly short" % [tid, lang_code])
+		guide_ui.queue_free()
+		await process_frame
+	gd.settings_language = snap_lang
+
+	# Verify Status Overhaul (Elemental Immunities, 1 Major Status, -30% Burn ATK w/ Guts bypass, clear_all_statuses)
+	var st_p = gd.create_pokemon_instance(gd.pokemon_catalog[0]["id"])
+	if st_p:
+		st_p.type = "FIRE"
+		if not st_p.is_type_immune_to_status("BURN") or st_p.is_type_immune_to_status("PARALYZE"):
+			_fail("SCENES", "FIRE elemental immunity check failed")
+		st_p.type = "ELECTRIC"
+		if not st_p.is_type_immune_to_status("PARALYZE"):
+			_fail("SCENES", "ELECTRIC elemental immunity check failed")
+		st_p.type = "ICE"
+		if not st_p.is_type_immune_to_status("FREEZE"):
+			_fail("SCENES", "ICE elemental immunity check failed")
+		st_p.type = "STEEL"
+		if not st_p.is_type_immune_to_status("POISON") or not st_p.is_type_immune_to_status("TOXIC"):
+			_fail("SCENES", "STEEL poison/toxic immunity check failed")
+		st_p.type = "GRASS"
+		if not st_p.is_type_immune_to_status("SEEDED"):
+			_fail("SCENES", "GRASS Leech Seed immunity check failed")
+		st_p.attack = 100
+		st_p.has_passive = false
+		st_p.burn_turns = 3
+		if not st_p.has_major_status() or st_p.get_effective_attack() != 70:
+			_fail("SCENES", "Expected Burn to trigger has_major_status and -30%% ATK (70), got %d" % st_p.get_effective_attack())
+		st_p.has_passive = true
+		st_p.passive_name = "Guts"
+		if st_p.get_effective_attack() != 100:
+			_fail("SCENES", "Expected Guts to bypass Burn -30%% ATK penalty, got %d" % st_p.get_effective_attack())
+		st_p.is_confused = true
+		st_p.lock_foe_move = "Tackle"
+		st_p.lock_foe_move_turns = 2
+		st_p.clear_all_statuses()
+		if st_p.has_major_status() or st_p.is_confused or st_p.lock_foe_move != "" or st_p.lock_foe_move_turns != 0:
+			_fail("SCENES", "clear_all_statuses() failed to reset all status fields")
+
+	# Verify UIStyle GBA Frame Picker (full Lobby & compact Battle modes)
+	var uistyle_s = load("res://scripts/ui_style.gd")
+	if not uistyle_s:
+		_fail("SCENES", "Failed to load res://scripts/ui_style.gd")
+	else:
+		for is_cmp in [false, true]:
+			var pk_res: Dictionary = uistyle_s.build_gba_frame_picker(is_cmp)
+			var pk_root: Control = pk_res.get("root", null)
+			var pk_ref: Callable = pk_res.get("refresh", Callable())
+			if not pk_root or not pk_ref.is_valid():
+				_fail("SCENES", "UIStyle.build_gba_frame_picker(%s) returned invalid structure" % str(is_cmp))
+			else:
+				root.add_child(pk_root)
+				await process_frame
+				pk_ref.call()
+				pk_root.queue_free()
+				await process_frame
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")

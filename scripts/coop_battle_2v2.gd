@@ -188,6 +188,16 @@ func _build_arena_ui() -> void:
 	_title_lbl.add_theme_color_override("font_color", Color("#FACC15"))
 	top_bar.add_child(_title_lbl)
 
+	var btn_settings := Button.new()
+	btn_settings.name = "BtnCoopSettings"
+	btn_settings.text = "⚙️"
+	btn_settings.custom_minimum_size = Vector2(32, 28)
+	btn_settings.add_theme_font_size_override("font_size", 12)
+	btn_settings.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(btn_settings, Color("#5E4B9E"), Color("#B4A0F8"))
+	btn_settings.pressed.connect(_open_coop_settings_modal)
+	top_bar.add_child(btn_settings)
+
 	var btn_leave := Button.new()
 	btn_leave.text = "⬅ SALIR" if is_es else "⬅ LEAVE"
 	btn_leave.custom_minimum_size = Vector2(74, 28)
@@ -1151,6 +1161,18 @@ func _finish_round() -> void:
 				pk.damage_buff_turns -= 1
 				if pk.damage_buff_turns == 0:
 					pk.damage_buff = 0
+			if pk.immune_burn_rounds > 0 and pk.burn_turns <= 0:
+				pk.immune_burn_rounds -= 1
+			if pk.immune_poison_rounds > 0 and not pk.is_poisoned:
+				pk.immune_poison_rounds -= 1
+			if pk.immune_paralyze_rounds > 0 and not pk.is_paralyzed:
+				pk.immune_paralyze_rounds -= 1
+			if pk.immune_sleep_rounds > 0 and pk.is_asleep_turns <= 0:
+				pk.immune_sleep_rounds -= 1
+			if pk.immune_freeze_rounds > 0 and not pk.is_frozen:
+				pk.immune_freeze_rounds -= 1
+			if pk.immune_confusion_rounds > 0 and not pk.is_confused:
+				pk.immune_confusion_rounds -= 1
 			if i != act_i and pk.current_hp > 0 and pk.current_energy < pk.max_energy:
 				pk.current_energy = min(pk.max_energy, pk.current_energy + 1)
 
@@ -1161,22 +1183,64 @@ func _finish_round() -> void:
 	t.timeout.connect(_start_new_round)
 
 func _process_turn_start_ticks(slot_key: String, actor) -> bool:
+	if actor.is_seeded_turns > 0:
+		actor.is_seeded_turns -= 1
+		var s_dmg = max(4, int(round(float(actor.max_hp) * 0.08)))
+		actor.current_hp = max(0, actor.current_hp - s_dmg)
+		var opp_slots = ["E1", "E2"] if _is_ally_slot(slot_key) else ["P1", "P2"]
+		var healer = _get_alive_active(opp_slots[0])
+		if not healer:
+			healer = _get_alive_active(opp_slots[1])
+		if healer:
+			healer.current_hp = min(healer.max_hp, healer.current_hp + s_dmg)
+		_log("🌱 [b]%s[/b] -%d HP (Leech Seed)" % [actor.name, s_dmg])
+		_spawn_floating(slot_key, "-%d" % s_dmg, Color("#4ADE80"))
+		if actor.current_hp <= 0:
+			_handle_ko_replacement(slot_key)
+			_update_ui()
+			_advance_turn_after(1.2)
+			return true
 	if actor.burn_turns > 0:
 		actor.burn_turns -= 1
-		var bd = max(3, int(round(float(actor.max_hp) * 0.07)))
+		var bd = actor.burn_dmg if actor.burn_dmg >= 3 else max(3, int(round(float(actor.max_hp) * 0.06)))
 		actor.current_hp = max(0, actor.current_hp - bd)
 		_log("🔥 [b]%s[/b] -%d HP" % [actor.name, bd])
 		_spawn_floating(slot_key, "-%d" % bd, Color("#FB923C"))
+		if actor.burn_turns <= 0 and actor.current_hp > 0:
+			actor.burn_turns = 0
+			actor.immune_burn_rounds = 1
+			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("burn wore off!", "¡se curó de la quemadura!")])
 		if actor.current_hp <= 0:
 			_handle_ko_replacement(slot_key)
 			_update_ui()
 			_advance_turn_after(1.2)
 			return true
 	if actor.is_poisoned:
-		var pd = max(3, int(round(float(actor.max_hp) * 0.07)))
-		actor.current_hp = max(0, actor.current_hp - pd)
-		_log("🟣 [b]%s[/b] -%d HP" % [actor.name, pd])
-		_spawn_floating(slot_key, "-%d" % pd, Color("#C084FC"))
+		if actor.has_passive and actor.passive_name == "Poison Heal":
+			var ph = min(max(4, int(round(float(actor.max_hp) * 0.12))), actor.max_hp - actor.current_hp)
+			if ph > 0:
+				actor.current_hp += ph
+				_log("💚 [b]%s[/b] +%d HP (Poison Heal)" % [actor.name, ph])
+				_spawn_floating(slot_key, "+%d" % ph, Color("#4ADE80"))
+		else:
+			var p_pct: float = 0.08
+			if actor.toxic_envenomed:
+				actor.toxic_counter = min(3, actor.toxic_counter + 1)
+				p_pct = 0.06 if actor.toxic_counter == 1 else (0.10 if actor.toxic_counter == 2 else 0.14)
+			var pd = max(3, int(round(float(actor.max_hp) * p_pct)))
+			actor.current_hp = max(0, actor.current_hp - pd)
+			_log("🟣 [b]%s[/b] -%d HP" % [actor.name, pd])
+			_spawn_floating(slot_key, "-%d" % pd, Color("#C084FC"))
+		if actor.poison_turns <= 0:
+			actor.poison_turns = 1
+		actor.poison_turns -= 1
+		if actor.poison_turns <= 0 and actor.current_hp > 0:
+			actor.is_poisoned = false
+			actor.poison_turns = 0
+			actor.toxic_envenomed = false
+			actor.toxic_counter = 0
+			actor.immune_poison_rounds = 1
+			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("recovered from poison!", "¡se curó del veneno!")])
 		if actor.current_hp <= 0:
 			_handle_ko_replacement(slot_key)
 			_update_ui()
@@ -1184,7 +1248,7 @@ func _process_turn_start_ticks(slot_key: String, actor) -> bool:
 			return true
 	if actor.is_flinched:
 		actor.is_flinched = false
-		var rec = min(2, actor.max_energy - actor.current_energy)
+		var rec = min(actor.recover_amount, actor.max_energy - actor.current_energy)
 		actor.current_energy += rec
 		_log("💫 [b]%s[/b] %s (+%d⚡)" % [actor.name, GameData.tr_text("flinched!", "¡retrocedió!"), rec])
 		_update_ui()
@@ -1201,6 +1265,8 @@ func _predict_damage(att, def, move, spend: int) -> int:
 	var cost = max(1, int(move.cost))
 	var ratio = clampf(float(spend) / float(cost), 0.25, 1.0) if int(move.cost) > 0 else 1.0
 	var dmg: float = float(move.base_damage) * ratio
+	if att.burn_turns > 0 and not (att.has_passive and att.passive_name == "Guts"):
+		dmg *= 0.70
 	if att.damage_buff > 0:
 		dmg += float(att.damage_buff)
 	if att.temp_attack_mod != 0:
@@ -1226,31 +1292,123 @@ func _check_impeding_status(slot_key: String, actor) -> Dictionary:
 		if actor.is_asleep_turns > 0:
 			_log("💤 [b]%s[/b] %s" % [actor.name, GameData.tr_text("is asleep!", "¡dormido!")])
 			return {"blocked": true, "reason": "ASLEEP"}
+		actor.immune_sleep_rounds = 1
 		_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("woke up!", "¡despertó!")])
 	if actor.is_frozen:
-		if randf() < 0.25:
+		actor.frozen_turns += 1
+		if actor.frozen_turns >= 2 or randf() < 0.25:
 			actor.is_frozen = false
+			actor.frozen_turns = 0
+			actor.immune_freeze_rounds = 1
 			_log("🔥 [b]%s[/b] %s" % [actor.name, GameData.tr_text("thawed out!", "¡se descongeló!")])
 		else:
-			_log("❄️ [b]%s[/b] %s" % [actor.name, GameData.tr_text("frozen solid!", "¡congelado!")])
+			_log("❄️ [b]%s[/b] %s (%d/2)" % [actor.name, GameData.tr_text("frozen solid!", "¡congelado!"), actor.frozen_turns])
 			return {"blocked": true, "reason": "FROZEN"}
-	if actor.is_paralyzed and randf() < 0.25:
-		_log("⚡ [b]%s[/b] %s" % [actor.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
-		return {"blocked": true, "reason": "PARALYZED"}
+	if actor.is_paralyzed:
+		if actor.paralyze_turns <= 0:
+			actor.paralyze_turns = 1
+		actor.paralyze_turns -= 1
+		var par_expired = (actor.paralyze_turns <= 0)
+		if randf() < 0.25:
+			_log("⚡ [b]%s[/b] %s" % [actor.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
+			if par_expired:
+				actor.is_paralyzed = false
+				actor.paralyze_turns = 0
+				actor.immune_paralyze_rounds = 1
+				_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("recovered from paralysis!", "¡se recuperó de la parálisis!")])
+			return {"blocked": true, "reason": "PARALYZED"}
+		elif par_expired:
+			actor.is_paralyzed = false
+			actor.paralyze_turns = 0
+			actor.immune_paralyze_rounds = 1
+			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("recovered from paralysis!", "¡se recuperó de la parálisis!")])
 	if actor.is_confused:
 		actor.confused_turns += 1
 		if actor.confused_turns >= 3 or randf() < 0.35:
 			actor.is_confused = false
 			actor.confused_turns = 0
+			actor.immune_confusion_rounds = 1
 			_log("✨ [b]%s[/b] %s" % [actor.name, GameData.tr_text("snapped out!", "¡salió de confusión!")])
-		else:
+		elif randf() < 0.35:
 			var sd = max(2, int(round(float(actor.max_hp) * 0.08)))
 			actor.current_hp = max(0, actor.current_hp - sd)
 			_log("🌀 [b]%s[/b] -%d HP (%s)" % [actor.name, sd, GameData.tr_text("Confused", "Confuso")])
 			_spawn_floating(slot_key, "-%d" % sd, Color("#E879F9"))
 			_handle_ko_replacement(slot_key)
 			return {"blocked": true, "reason": "CONFUSED"}
+		else:
+			_log("🌀 [b]%s[/b] %s" % [actor.name, GameData.tr_text("pushed through confusion!", "¡atacó pese a la confusión!")])
 	return {"blocked": false, "reason": ""}
+
+func _try_apply_status_2v2(att, def, status_key: String, move_name: String) -> bool:
+	if not def or def.current_hp <= 0:
+		return false
+	match status_key:
+		"SLEEP":
+			if def.has_major_status() or def.immune_sleep_rounds > 0 or (def.has_passive and def.passive_name in ["Insomnia", "Vital Spirit"]):
+				return false
+			def.is_asleep_turns = 1 if (def.has_passive and def.passive_name == "Early Bird") else 2
+			_log("💤 [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("asleep!", "¡dormido!")])
+			return true
+		"PARALYZE":
+			if def.has_major_status() or def.immune_paralyze_rounds > 0 or def.is_type_immune_to_status("PARALYZE"):
+				return false
+			def.is_paralyzed = true
+			def.paralyze_turns = 3
+			_log("⚡ [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
+			return true
+		"BURN":
+			if def.has_major_status() or def.immune_burn_rounds > 0 or def.is_type_immune_to_status("BURN"):
+				return false
+			def.burn_turns = 3
+			var is_heavy = move_name in ["Inferno", "Burn Up", "Fire Fang", "Fire Blast", "Sacred Fire", "Flamethrower"]
+			def.burn_dmg = max(3, int(round(float(def.max_hp) * (0.08 if is_heavy else 0.06))))
+			_log("🔥 [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("burned!", "¡quemado!")])
+			return true
+		"POISON":
+			if def.has_major_status() or def.immune_poison_rounds > 0 or def.is_type_immune_to_status("POISON"):
+				return false
+			def.is_poisoned = true
+			def.poison_turns = 4
+			def.toxic_counter = 0
+			_log("🟣 [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("poisoned!", "¡envenenado!")])
+			return true
+		"TOXIC":
+			if def.is_type_immune_to_status("POISON") or (def.has_major_status() and not def.is_poisoned) or (def.immune_poison_rounds > 0 and not def.is_poisoned):
+				return false
+			def.is_poisoned = true
+			def.toxic_envenomed = true
+			def.poison_turns = 4
+			def.toxic_counter = 0
+			_log("☠️ [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("badly poisoned!", "¡intoxicado!")])
+			return true
+		"FREEZE":
+			if def.has_major_status() or def.immune_freeze_rounds > 0 or def.is_type_immune_to_status("FREEZE"):
+				return false
+			def.is_frozen = true
+			def.frozen_turns = 0
+			_log("❄️ [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("frozen!", "¡congelado!")])
+			return true
+		"CONFUSION":
+			if def.is_confused or def.immune_confusion_rounds > 0 or (def.has_passive and def.passive_name in ["Own Tempo", "Oblivious"]):
+				return false
+			def.is_confused = true
+			def.confused_turns = 0
+			_log("🌀 [b]%s[/b] → %s: %s %s" % [att.name, move_name, def.name, GameData.tr_text("confused!", "¡confuso!")])
+			return true
+		"SEEDED":
+			if def.is_seeded_turns > 0 or def.is_type_immune_to_status("SEEDED"):
+				return false
+			def.is_seeded_turns = 3
+			_log("🌱 [b]%s[/b] → %s: %s (Leech Seed)" % [att.name, move_name, def.name])
+			return true
+		"FLINCH":
+			if def.was_flinched_last_round or (def.has_passive and def.passive_name in ["Inner Focus", "Oblivious"]):
+				return false
+			def.is_flinched = true
+			def.flinched_this_round = true
+			return true
+	return false
 
 func _execute_move_core(actor_slot: String, target_slot: String, move, spend: int) -> void:
 	var att = _get_alive_active(actor_slot)
@@ -1305,22 +1463,27 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 			att.damage_buff = max(att.damage_buff, 10)
 			att.damage_buff_turns = max(att.damage_buff_turns, 2)
 			_log("🔥 [b]%s[/b] → %s (+ATK)" % [att.name, move.name])
-		elif eff == "SLEEP" and def.is_asleep_turns == 0:
-			def.is_asleep_turns = 2
-			_log("💤 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("asleep!", "¡dormido!")])
-		elif eff == "PARALYZE" and not def.is_paralyzed:
-			def.is_paralyzed = true
-			_log("⚡ [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("paralyzed!", "¡paralizado!")])
-		elif eff == "BURN" and def.burn_turns == 0:
-			def.burn_turns = 3
-			_log("🔥 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("burned!", "¡quemado!")])
-		elif eff == "POISON" and not def.is_poisoned:
-			def.is_poisoned = true
-			_log("🟣 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("poisoned!", "¡envenenado!")])
-		elif eff == "CONFUSION" and not def.is_confused:
-			def.is_confused = true
-			def.confused_turns = 0
-			_log("🌀 [b]%s[/b] → %s: %s %s" % [att.name, move.name, def.name, GameData.tr_text("confused!", "¡confuso!")])
+		elif eff == "SLEEP":
+			if not _try_apply_status_2v2(att, def, "SLEEP", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("resisted sleep!", "¡resistió el sueño!")])
+		elif eff == "PARALYZE":
+			if not _try_apply_status_2v2(att, def, "PARALYZE", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to paralysis!", "¡inmune a parálisis!")])
+		elif eff == "BURN":
+			if not _try_apply_status_2v2(att, def, "BURN", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to burn!", "¡inmune a quemadura!")])
+		elif eff == "POISON":
+			if not _try_apply_status_2v2(att, def, "POISON", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to poison!", "¡inmune a veneno!")])
+		elif eff == "ENVENOM":
+			if not _try_apply_status_2v2(att, def, "TOXIC", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to toxic!", "¡inmune a tóxico!")])
+		elif eff == "CONFUSION":
+			if not _try_apply_status_2v2(att, def, "CONFUSION", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to confusion!", "¡inmune a confusión!")])
+		elif eff == "SEEDED":
+			if not _try_apply_status_2v2(att, def, "SEEDED", move.name):
+				_log("🛡️ [b]%s[/b] %s" % [def.name, GameData.tr_text("immune to Leech Seed!", "¡inmune a Drenadoras!")])
 		elif eff == "RUSH":
 			var rg = GameData.scale_speed_delta(att.speed, 0.25, 6)
 			att.speed += rg
@@ -1366,22 +1529,31 @@ func _execute_move_core(actor_slot: String, target_slot: String, move, spend: in
 
 	if def.current_hp > 0:
 		var eff = str(move.effect_type)
+		# Fire hit thaws Freeze immediately (+1 round immunity)
+		if def.is_frozen and (move.type == "FIRE" or eff == "BURN" or move.boost_applies_burn):
+			def.is_frozen = false
+			def.frozen_turns = 0
+			def.immune_freeze_rounds = 1
+			_log("🔥 [b]%s[/b] %s" % [def.name, GameData.tr_text("thawed out!", "¡se descongeló!")])
 		if eff == "DRAIN" and dmg > 0:
 			var drain_h = min(max(2, int(round(float(dmg) * 0.4))), att.max_hp - att.current_hp)
 			if drain_h > 0:
 				att.current_hp += drain_h
 				_spawn_floating(actor_slot, "+%d" % drain_h, Color("#4ADE80"))
-		elif eff == "FLINCH" and not def.was_flinched_last_round and randf() < 0.35:
-			def.is_flinched = true
-			def.flinched_this_round = true
-		elif (eff == "BURN" or move.boost_applies_burn) and def.burn_turns == 0 and randf() < 0.30:
-			def.burn_turns = 3
-		elif (eff == "POISON" or move.causes_poison) and not def.is_poisoned and randf() < 0.35:
-			def.is_poisoned = true
-		elif eff == "PARALYZE" and not def.is_paralyzed and randf() < 0.30:
-			def.is_paralyzed = true
-		elif eff == "FREEZE" and not def.is_frozen and randf() < 0.20:
-			def.is_frozen = true
+		elif eff == "FLINCH" and randf() < 0.35:
+			_try_apply_status_2v2(att, def, "FLINCH", move.name)
+		elif (eff == "BURN" or move.boost_applies_burn) and randf() < 0.30:
+			_try_apply_status_2v2(att, def, "BURN", move.name)
+		elif (eff == "POISON" or move.causes_poison) and randf() < 0.35:
+			_try_apply_status_2v2(att, def, "POISON", move.name)
+		elif eff == "ENVENOM":
+			_try_apply_status_2v2(att, def, "TOXIC", move.name)
+		elif eff == "PARALYZE" and randf() < 0.30:
+			_try_apply_status_2v2(att, def, "PARALYZE", move.name)
+		elif eff == "FREEZE" and randf() < 0.20:
+			_try_apply_status_2v2(att, def, "FREEZE", move.name)
+		elif eff == "CONFUSION" and randf() < 0.30:
+			_try_apply_status_2v2(att, def, "CONFUSION", move.name)
 		if move.reduces_foe_speed or eff in ["SLOW_FOE", "BLIND"]:
 			if not (def.has_passive and def.passive_name == "Clear Body"):
 				var d_txt = str(move.description)
@@ -1676,12 +1848,7 @@ func _use_bag_item(item_id: String, target_slot: String, member_idx: int) -> voi
 	elif item_id == "ether":
 		pk.current_energy = pk.max_energy
 	elif item_id == "remedy":
-		pk.burn_turns = 0
-		pk.is_poisoned = false
-		pk.is_paralyzed = false
-		pk.is_asleep_turns = 0
-		pk.is_frozen = false
-		pk.is_confused = false
+		pk.clear_all_statuses()
 
 	GameData.play_combat_sfx("use")
 	_log("🎒 [b]%s[/b]: %s → [b]%s[/b]%s" % [trainer_names[my_slot], GameData.get_item_display_name(item_id), pk.name, (" (+%d HP)" % healed) if healed > 0 else ""])
@@ -1807,8 +1974,13 @@ func _ser_pkmn(p) -> Dictionary:
 	if not p: return {}
 	return {
 		"hp": int(p.current_hp), "en": int(p.current_energy), "exp": int(p.current_exp),
-		"bt": int(p.burn_turns), "psn": bool(p.is_poisoned), "par": bool(p.is_paralyzed),
-		"slp": int(p.is_asleep_turns), "frz": bool(p.is_frozen), "cnf": bool(p.is_confused),
+		"bt": int(p.burn_turns), "bd": int(p.burn_dmg), "ibr": int(p.immune_burn_rounds),
+		"psn": bool(p.is_poisoned), "psnt": int(p.poison_turns), "tox": bool(p.toxic_envenomed), "tc": int(p.toxic_counter), "ipnr": int(p.immune_poison_rounds),
+		"par": bool(p.is_paralyzed), "pt": int(p.paralyze_turns), "ipr": int(p.immune_paralyze_rounds),
+		"slp": int(p.is_asleep_turns), "isr": int(p.immune_sleep_rounds),
+		"frz": bool(p.is_frozen), "fzt": int(p.frozen_turns), "ifr": int(p.immune_freeze_rounds),
+		"cnf": bool(p.is_confused), "cft": int(p.confused_turns), "icr": int(p.immune_confusion_rounds),
+		"sd": int(p.is_seeded_turns),
 		"fl": bool(p.is_flinched), "sr": int(p.shield_reduction), "st": int(p.shield_turns),
 		"db": int(p.damage_buff), "dbt": int(p.damage_buff_turns),
 		"spd": int(p.speed), "ts": int(p.temp_speed_mod), "smr": int(p.speed_mod_expires_round)
@@ -1819,11 +1991,25 @@ func _apply_ser_pkmn(p, d: Dictionary) -> void:
 	p.current_hp = clampi(int(d.get("hp", p.current_hp)), 0, p.max_hp)
 	p.current_energy = clampi(int(d.get("en", p.current_energy)), 0, p.max_energy)
 	p.burn_turns = int(d.get("bt", p.burn_turns))
+	p.burn_dmg = int(d.get("bd", p.burn_dmg))
+	p.immune_burn_rounds = int(d.get("ibr", p.immune_burn_rounds))
 	p.is_poisoned = bool(d.get("psn", p.is_poisoned))
+	p.poison_turns = int(d.get("psnt", p.poison_turns))
+	p.toxic_envenomed = bool(d.get("tox", p.toxic_envenomed))
+	p.toxic_counter = int(d.get("tc", p.toxic_counter))
+	p.immune_poison_rounds = int(d.get("ipnr", p.immune_poison_rounds))
 	p.is_paralyzed = bool(d.get("par", p.is_paralyzed))
+	p.paralyze_turns = int(d.get("pt", p.paralyze_turns))
+	p.immune_paralyze_rounds = int(d.get("ipr", p.immune_paralyze_rounds))
 	p.is_asleep_turns = int(d.get("slp", p.is_asleep_turns))
+	p.immune_sleep_rounds = int(d.get("isr", p.immune_sleep_rounds))
 	p.is_frozen = bool(d.get("frz", p.is_frozen))
+	p.frozen_turns = int(d.get("fzt", p.frozen_turns))
+	p.immune_freeze_rounds = int(d.get("ifr", p.immune_freeze_rounds))
 	p.is_confused = bool(d.get("cnf", p.is_confused))
+	p.confused_turns = int(d.get("cft", p.confused_turns))
+	p.immune_confusion_rounds = int(d.get("icr", p.immune_confusion_rounds))
+	p.is_seeded_turns = int(d.get("sd", p.is_seeded_turns))
 	p.is_flinched = bool(d.get("fl", p.is_flinched))
 	p.shield_reduction = int(d.get("sr", p.shield_reduction))
 	p.shield_turns = int(d.get("st", p.shield_turns))
@@ -1999,7 +2185,7 @@ func _sync_my_team_to_gamedata(won: bool) -> void:
 			"speed": p.speed, "texture_path": p.texture_path,
 			"max_hp": p.max_hp, "current_hp": max(0, p.current_hp),
 			"current_exp": new_exp, "max_exp": req,
-			"burn_turns": p.burn_turns, "is_poisoned": p.is_poisoned,
+			"burn_turns": 0, "is_poisoned": false,
 			"is_flinched": false, "held_item": p.held_item
 		}))
 	if not out.is_empty():
@@ -2358,3 +2544,220 @@ func _log(bbcode_line: String) -> void:
 		_current_round_log_lines.pop_front()
 	if _log_rtl:
 		_log_rtl.text = "\n".join(_current_round_log_lines)
+
+# ==============================================================================
+#  POLISHED IN-BATTLE SETTINGS MODAL (CO-OP 2v2 — LIVE AUDIO, LANG & GBA FRAMES)
+# ==============================================================================
+var _coop_settings_modal: Control = null
+var _coop_settings_panel: PanelContainer = null
+var _coop_settings_refresh_cb: Callable = Callable()
+
+func _refresh_coop_arena_frames() -> void:
+	var ef = find_child("EnemySectionFrame", true, false)
+	if ef is PanelContainer:
+		GameData.apply_gba_frame(ef, "", 8, 6, 0.90)
+	var cf = find_child("CenterLogFrame", true, false)
+	if cf is PanelContainer:
+		GameData.apply_gba_frame(cf, "", 10, 6, 0.91)
+	var pf = find_child("PlayerSectionFrame", true, false)
+	if pf is PanelContainer:
+		GameData.apply_gba_frame(pf, "", 8, 6, 0.90)
+	if _coop_settings_panel and is_instance_valid(_coop_settings_panel):
+		GameData.apply_gba_frame(_coop_settings_panel, "", 14, 12, 0.98)
+
+func _open_coop_settings_modal() -> void:
+	GameData.play_combat_sfx("hit_normal")
+	if _coop_settings_modal and is_instance_valid(_coop_settings_modal):
+		if _coop_settings_refresh_cb.is_valid():
+			_coop_settings_refresh_cb.call()
+		_coop_settings_modal.visible = true
+		return
+
+	_coop_settings_modal = Control.new()
+	_coop_settings_modal.name = "CoopSettingsModal"
+	_coop_settings_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_coop_settings_modal.z_index = 65
+	_coop_settings_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_coop_settings_modal)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.02, 0.04, 0.08, 0.86)
+	_coop_settings_modal.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_coop_settings_modal.add_child(center)
+
+	var vp_w = get_viewport_rect().size.x
+	var panel_w = clampf(vp_w - 24.0, 320.0, 450.0) if vp_w > 0 else 420.0
+	_coop_settings_panel = PanelContainer.new()
+	_coop_settings_panel.custom_minimum_size = Vector2(panel_w, 0)
+	GameData.apply_gba_frame(_coop_settings_panel, "", 14, 12, 0.98)
+	center.add_child(_coop_settings_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	_coop_settings_panel.add_child(vb)
+
+	# Header
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	vb.add_child(hdr)
+
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_theme_constant_override("separation", 2)
+	hdr.add_child(title_box)
+
+	var title_lbl := Label.new()
+	title_lbl.add_theme_font_size_override("font_size", 15)
+	title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
+	title_box.add_child(title_lbl)
+
+	var sub_lbl := Label.new()
+	sub_lbl.add_theme_font_size_override("font_size", 10)
+	sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
+	title_box.add_child(sub_lbl)
+
+	var x_btn := Button.new()
+	x_btn.text = "✕"
+	x_btn.custom_minimum_size = Vector2(34, 30)
+	x_btn.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(x_btn, Color("#882828"), Color("#F47878"))
+	x_btn.pressed.connect(func():
+		_coop_settings_modal.visible = false
+		GameData.play_combat_sfx("hit_normal")
+	)
+	hdr.add_child(x_btn)
+
+	# Scroll container for Audio/Lang + GBA Frame Picker below
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 350)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+
+	var inner := VBoxContainer.new()
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_theme_constant_override("separation", 10)
+	scroll.add_child(inner)
+
+	# Card 1: Audio & Language
+	var gen_card := PanelContainer.new()
+	gen_card.add_theme_stylebox_override("panel", UIStyle.flat(Color(0.05, 0.08, 0.14, 0.94), Color("#334155"), 8, 1, 10, 10))
+	inner.add_child(gen_card)
+
+	var gen_vb := VBoxContainer.new()
+	gen_vb.add_theme_constant_override("separation", 8)
+	gen_card.add_child(gen_vb)
+
+	var gen_hdr := Label.new()
+	gen_hdr.add_theme_font_size_override("font_size", 11)
+	gen_hdr.add_theme_color_override("font_color", Color("#38BDF8"))
+	gen_vb.add_child(gen_hdr)
+
+	var row_lang := HBoxContainer.new()
+	gen_vb.add_child(row_lang)
+	var lbl_lang := Label.new()
+	lbl_lang.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_lang.add_theme_font_size_override("font_size", 12)
+	row_lang.add_child(lbl_lang)
+	var btn_lang := Button.new()
+	btn_lang.custom_minimum_size = Vector2(114, 30)
+	btn_lang.add_theme_font_size_override("font_size", 11)
+	btn_lang.focus_mode = Control.FOCUS_NONE
+	row_lang.add_child(btn_lang)
+
+	var row_bgm := HBoxContainer.new()
+	gen_vb.add_child(row_bgm)
+	var lbl_bgm := Label.new()
+	lbl_bgm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_bgm.add_theme_font_size_override("font_size", 12)
+	row_bgm.add_child(lbl_bgm)
+	var btn_bgm := Button.new()
+	btn_bgm.custom_minimum_size = Vector2(114, 30)
+	btn_bgm.add_theme_font_size_override("font_size", 11)
+	btn_bgm.focus_mode = Control.FOCUS_NONE
+	row_bgm.add_child(btn_bgm)
+
+	var row_sfx := HBoxContainer.new()
+	gen_vb.add_child(row_sfx)
+	var lbl_sfx := Label.new()
+	lbl_sfx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_sfx.add_theme_font_size_override("font_size", 12)
+	row_sfx.add_child(lbl_sfx)
+	var btn_sfx := Button.new()
+	btn_sfx.custom_minimum_size = Vector2(114, 30)
+	btn_sfx.add_theme_font_size_override("font_size", 11)
+	btn_sfx.focus_mode = Control.FOCUS_NONE
+	row_sfx.add_child(btn_sfx)
+
+	# Card 2 (Placed lower with high visual priority): GBA Frames Picker
+	var picker_res: Dictionary = UIStyle.build_gba_frame_picker(true, func(_k: String):
+		_refresh_coop_arena_frames()
+		if _coop_settings_refresh_cb.is_valid():
+			_coop_settings_refresh_cb.call()
+	)
+	var picker_refresh: Callable = picker_res["refresh"]
+	inner.add_child(picker_res["root"])
+
+	var btn_close := Button.new()
+	btn_close.custom_minimum_size = Vector2(0, 40)
+	btn_close.add_theme_font_size_override("font_size", 12)
+	btn_close.focus_mode = Control.FOCUS_NONE
+	GameData.apply_gba_button_style(btn_close, Color("#24884E"), Color("#78F0A8"))
+	btn_close.pressed.connect(func():
+		_coop_settings_modal.visible = false
+		GameData.play_combat_sfx("hit_normal")
+	)
+	vb.add_child(btn_close)
+
+	_coop_settings_refresh_cb = func() -> void:
+		var is_sp: bool = GameData.is_spanish()
+		title_lbl.text = "⚙️ AJUSTES CO-OP 2v2" if is_sp else "⚙️ CO-OP 2v2 SETTINGS"
+		sub_lbl.text = "Audio, idioma y bordes GBA en vivo" if is_sp else "Live audio, language & GBA frames"
+		gen_hdr.text = "🎛️ AUDIO E IDIOMA" if is_sp else "🎛️ AUDIO & LANGUAGE"
+		lbl_lang.text = "🌐 Idioma:" if is_sp else "🌐 Language:"
+		lbl_bgm.text = "🎵 Música:" if is_sp else "🎵 Music:"
+		lbl_sfx.text = "🔊 Efectos SFX:" if is_sp else "🔊 SFX Effects:"
+		btn_lang.text = "🇪🇸 Español" if is_sp else "🇺🇸 English"
+		GameData.apply_gba_button_style(btn_lang, Color("#245E8A"), Color("#60B8F8"))
+		btn_bgm.text = (("🔇 Silenciado" if GameData.settings_music_muted else "🔊 Activo") if is_sp else ("🔇 Muted" if GameData.settings_music_muted else "🔊 Active"))
+		if GameData.settings_music_muted:
+			GameData.apply_gba_button_style(btn_bgm, Color("#7F2632"), Color("#F87171"))
+		else:
+			GameData.apply_gba_button_style(btn_bgm, Color("#1E8855"), Color("#5EF2A5"))
+		btn_sfx.text = (("🔇 Silenciado" if GameData.settings_sfx_muted else "🔊 Activo") if is_sp else ("🔇 Muted" if GameData.settings_sfx_muted else "🔊 Active"))
+		if GameData.settings_sfx_muted:
+			GameData.apply_gba_button_style(btn_sfx, Color("#7F2632"), Color("#F87171"))
+		else:
+			GameData.apply_gba_button_style(btn_sfx, Color("#1E8855"), Color("#5EF2A5"))
+		btn_close.text = "✅ Volver al Combate" if is_sp else "✅ Back to Battle"
+		if picker_refresh.is_valid():
+			picker_refresh.call()
+		_refresh_coop_arena_frames()
+
+	btn_lang.pressed.connect(func():
+		GameData.set_language("en" if GameData.is_spanish() else "es")
+		GameData.save_profile()
+		_coop_settings_refresh_cb.call()
+		_update_ui()
+		GameData.play_combat_sfx("hit_normal")
+	)
+	btn_bgm.pressed.connect(func():
+		GameData.settings_music_muted = not GameData.settings_music_muted
+		if _bgm_player:
+			_bgm_player.volume_db = GameData.get_music_db()
+		GameData.save_profile()
+		_coop_settings_refresh_cb.call()
+		GameData.play_combat_sfx("hit_normal")
+	)
+	btn_sfx.pressed.connect(func():
+		GameData.settings_sfx_muted = not GameData.settings_sfx_muted
+		GameData.save_profile()
+		_coop_settings_refresh_cb.call()
+		if not GameData.settings_sfx_muted:
+			GameData.play_combat_sfx("hit_normal")
+	)
+	_coop_settings_refresh_cb.call()
