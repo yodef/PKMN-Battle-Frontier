@@ -5394,23 +5394,31 @@ func _setup_tutorial_confirmation_modal() -> void:
 	bg.color = Color(0.02, 0.04, 0.08, 0.88)
 	tutorial_confirm_modal.add_child(bg)
 	
-	var center = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tutorial_confirm_modal.add_child(center)
+	var margin = MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	tutorial_confirm_modal.add_child(margin)
 	
 	var panel = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(minf(410.0, get_viewport_rect().size.x - 24.0), 0)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	GameData.apply_gba_frame(panel, "", 16, 14, 0.97)
-	center.add_child(panel)
+	margin.add_child(panel)
 	
 	var vbox = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 	
 	tutorial_confirm_title_lbl = Label.new()
 	tutorial_confirm_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tutorial_confirm_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_confirm_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tutorial_confirm_title_lbl.text = "🎓 Start Combat Tutorial?"
-	tutorial_confirm_title_lbl.add_theme_font_size_override("font_size", 17)
+	tutorial_confirm_title_lbl.add_theme_font_size_override("font_size", 16)
 	tutorial_confirm_title_lbl.add_theme_color_override("font_color", Color("#FFD700"))
 	vbox.add_child(tutorial_confirm_title_lbl)
 	
@@ -5419,20 +5427,21 @@ func _setup_tutorial_confirmation_modal() -> void:
 	rich_lbl.fit_content = true
 	rich_lbl.scroll_active = false
 	rich_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rich_lbl.custom_minimum_size = Vector2(380, 0)
+	rich_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rich_lbl.add_theme_font_size_override("normal_font_size", 12)
 	rich_lbl.add_theme_color_override("default_color", Color("#CFD8DC"))
 	vbox.add_child(rich_lbl)
 	tutorial_confirm_msg_lbl = rich_lbl
 	
 	var btn_row = HBoxContainer.new()
+	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(btn_row)
 	
 	btn_cancel_tutorial = Button.new()
 	btn_cancel_tutorial.text = "Cancel"
 	btn_cancel_tutorial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_cancel_tutorial.custom_minimum_size = Vector2(0, 36)
+	btn_cancel_tutorial.custom_minimum_size = Vector2(0, 38)
 	_apply_retro_button_style(btn_cancel_tutorial, Color(0.35, 0.35, 0.40), Color(0.50, 0.50, 0.55), false)
 	btn_cancel_tutorial.pressed.connect(func(): tutorial_confirm_modal.visible = false)
 	btn_row.add_child(btn_cancel_tutorial)
@@ -5440,7 +5449,7 @@ func _setup_tutorial_confirmation_modal() -> void:
 	btn_confirm_tutorial = Button.new()
 	btn_confirm_tutorial.text = "⚔️ Start Tutorial"
 	btn_confirm_tutorial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_confirm_tutorial.custom_minimum_size = Vector2(0, 36)
+	btn_confirm_tutorial.custom_minimum_size = Vector2(0, 38)
 	_apply_retro_button_style(btn_confirm_tutorial, Color(0.20, 0.65, 0.35), Color(0.35, 0.85, 0.50), false)
 	btn_confirm_tutorial.pressed.connect(_on_confirm_start_tutorial_pressed)
 	btn_row.add_child(btn_confirm_tutorial)
@@ -12132,31 +12141,35 @@ func _setup_shop_sections() -> void:
 	
 	# 2. Insert Shop Navigation Tabs Row directly under shop_diamonds_lbl
 	shop_tabs_row = HBoxContainer.new()
-	shop_tabs_row.custom_minimum_size = Vector2(0, 42)
-	shop_tabs_row.add_theme_constant_override("separation", 8)
+	shop_tabs_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_tabs_row.custom_minimum_size = Vector2(0, 40)
+	shop_tabs_row.add_theme_constant_override("separation", 6)
 	shop_tabs_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	
 	btn_shop_tab_packs = Button.new()
-	btn_shop_tab_packs.text = "📦 Booster Packs"
+	btn_shop_tab_packs.text = "📦 Sobres" if GameData.is_spanish() else "📦 Booster Packs"
 	btn_shop_tab_packs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_shop_tab_packs.custom_minimum_size = Vector2(0, 38)
-	btn_shop_tab_packs.add_theme_font_size_override("font_size", 13)
+	btn_shop_tab_packs.custom_minimum_size = Vector2(0, 36)
+	btn_shop_tab_packs.clip_text = true
+	btn_shop_tab_packs.add_theme_font_size_override("font_size", 11)
 	btn_shop_tab_packs.pressed.connect(func(): _switch_shop_tab("PACKS"))
 	shop_tabs_row.add_child(btn_shop_tab_packs)
 	
 	btn_shop_tab_recycle = Button.new()
-	btn_shop_tab_recycle.text = "♻️ Recycle Duplicates"
+	btn_shop_tab_recycle.text = "♻️ Reciclar" if GameData.is_spanish() else "♻️ Recycle"
 	btn_shop_tab_recycle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_shop_tab_recycle.custom_minimum_size = Vector2(0, 38)
-	btn_shop_tab_recycle.add_theme_font_size_override("font_size", 13)
+	btn_shop_tab_recycle.custom_minimum_size = Vector2(0, 36)
+	btn_shop_tab_recycle.clip_text = true
+	btn_shop_tab_recycle.add_theme_font_size_override("font_size", 11)
 	btn_shop_tab_recycle.pressed.connect(func(): _switch_shop_tab("RECYCLE"))
 	shop_tabs_row.add_child(btn_shop_tab_recycle)
 	
 	btn_shop_tab_hidden = Button.new()
-	btn_shop_tab_hidden.text = "🔮 Hidden Shop"
+	btn_shop_tab_hidden.text = "🔮 Tienda Oculta" if GameData.is_spanish() else "🔮 Hidden Shop"
 	btn_shop_tab_hidden.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_shop_tab_hidden.custom_minimum_size = Vector2(0, 38)
-	btn_shop_tab_hidden.add_theme_font_size_override("font_size", 13)
+	btn_shop_tab_hidden.custom_minimum_size = Vector2(0, 36)
+	btn_shop_tab_hidden.clip_text = true
+	btn_shop_tab_hidden.add_theme_font_size_override("font_size", 11)
 	btn_shop_tab_hidden.pressed.connect(func(): _switch_shop_tab("HIDDEN"))
 	shop_tabs_row.add_child(btn_shop_tab_hidden)
 	
@@ -12188,33 +12201,51 @@ func _setup_shop_sections() -> void:
 	
 	# 4. Create Recycle Container
 	recycle_container = VBoxContainer.new()
+	recycle_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recycle_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	recycle_container.add_theme_constant_override("separation", 8)
 	recycle_container.visible = false
 	
 	# Header Card for Recycle
 	var rec_header_card = PanelContainer.new()
+	rec_header_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rec_header_card.add_theme_stylebox_override("panel", _create_pokemon_panel_stylebox())
 	var rh_vbox = VBoxContainer.new()
+	rh_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rh_vbox.add_theme_constant_override("separation", 4)
 	
 	var rh_title = Label.new()
-	rh_title.text = "♻️ DUPLICATE RECYCLE CENTER"
+	rh_title.name = "RecycleTitleLbl"
+	rh_title.text = GameData.tr_text("♻️ DUPLICATE RECYCLE CENTER", "♻️ CENTRO DE RECICLAJE")
 	rh_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rh_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rh_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rh_title.add_theme_font_size_override("font_size", 14)
 	rh_title.add_theme_color_override("font_color", Color("#FFD700"))
 	rh_vbox.add_child(rh_title)
 	
 	var rh_desc = Label.new()
-	rh_desc.text = "Recycle extra copies (stock > 1) to earn 🍬 Rare Candies for the 🔮 Hidden Shop — or save duplicates to upgrade cards at Lv.4 / Lv.7 / Lv.10!"
+	rh_desc.name = "RecycleDescLbl"
+	rh_desc.text = GameData.tr_text(
+		"Recycle extra copies (stock > 1) for 🍬 Rare Candies — or save duplicates to upgrade cards at Lv.4 / Lv.7 / Lv.10!",
+		"Recicla copias extra (stock > 1) por 🍬 Caramelos Raros — ¡o guarda copias para subir tus cartas a Lv.4 / Lv.7 / Lv.10!"
+	)
 	rh_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rh_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rh_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rh_desc.add_theme_font_size_override("font_size", 11)
 	rh_desc.add_theme_color_override("font_color", Color("#E2E8F0"))
 	rh_vbox.add_child(rh_desc)
 	
 	var rh_rates = Label.new()
-	rh_rates.text = "Yield: Common (+1 🍬) • Rare (+5 🍬) • Epic (+15 🍬) • Legendary (+40 🍬)"
+	rh_rates.name = "RecycleRatesLbl"
+	rh_rates.text = GameData.tr_text(
+		"Yield: Common (+1 🍬) • Uncommon (+2 🍬) • Rare (+5 🍬) • Epic (+15 🍬) • Legendary (+40 🍬)",
+		"Valor: Common (+1 🍬) • Uncommon (+2 🍬) • Rare (+5 🍬) • Epic (+15 🍬) • Legendary (+40 🍬)"
+	)
 	rh_rates.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rh_rates.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rh_rates.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rh_rates.add_theme_font_size_override("font_size", 10)
 	rh_rates.add_theme_color_override("font_color", Color("#81D4FA"))
 	rh_vbox.add_child(rh_rates)
@@ -12223,14 +12254,16 @@ func _setup_shop_sections() -> void:
 	
 	# Action bar with bulk recycle button
 	var rec_action_bar = HBoxContainer.new()
+	rec_action_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rec_action_bar.add_theme_constant_override("separation", 8)
 	rec_action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	
 	btn_bulk_recycle = Button.new()
-	btn_bulk_recycle.custom_minimum_size = Vector2(0, 44)
+	btn_bulk_recycle.custom_minimum_size = Vector2(0, 42)
 	btn_bulk_recycle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_bulk_recycle.text = "♻️ RECYCLE ALL DUPLICATES (+0 🍬)"
-	btn_bulk_recycle.add_theme_font_size_override("font_size", 13)
+	btn_bulk_recycle.clip_text = true
+	btn_bulk_recycle.text = GameData.tr_text("♻️ RECYCLE ALL DUPLICATES (+0 🍬)", "♻️ RECICLAR TODAS LAS COPIAS (+0 🍬)")
+	btn_bulk_recycle.add_theme_font_size_override("font_size", 12)
 	btn_bulk_recycle.add_theme_color_override("font_color", Color("#33FF77"))
 	
 	var sb_bulk_n = StyleBoxFlat.new()
@@ -12255,8 +12288,9 @@ func _setup_shop_sections() -> void:
 	
 	# Scroll area for duplicate cards
 	var rec_scroll = ScrollContainer.new()
+	rec_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rec_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rec_scroll.custom_minimum_size = Vector2(0, 320)
+	rec_scroll.custom_minimum_size = Vector2(0, 260)
 	rec_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	
 	recycle_scroll_list = VBoxContainer.new()
@@ -12267,11 +12301,16 @@ func _setup_shop_sections() -> void:
 	
 	# Empty duplicates message
 	recycle_empty_lbl = Label.new()
-	recycle_empty_lbl.text = "📦 No duplicate cards in your collection!\n\nAll your Pokémon cards currently have 1 copy (Stock x1).\nOpen Booster Packs to get duplicates and convert them into Rare Candies!"
+	recycle_empty_lbl.text = GameData.tr_text(
+		"📦 No duplicate cards in your collection!\n\nAll your Pokémon cards currently have 1 copy (Stock x1).\nOpen Booster Packs to get duplicates and convert them into Rare Candies!",
+		"📦 ¡No tienes cartas repetidas en tu colección!\n\nTodas tus cartas tienen 1 copia (Stock x1).\n¡Abre sobres para obtener copias extra y convertirlas en Caramelos Raros!"
+	)
 	recycle_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	recycle_empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	recycle_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recycle_empty_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recycle_empty_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	recycle_empty_lbl.add_theme_font_size_override("font_size", 13)
+	recycle_empty_lbl.add_theme_font_size_override("font_size", 12)
 	recycle_empty_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
 	recycle_container.add_child(recycle_empty_lbl)
 	
@@ -12280,33 +12319,51 @@ func _setup_shop_sections() -> void:
 	
 	# 5. Create Hidden Shop Container
 	hidden_shop_container = VBoxContainer.new()
+	hidden_shop_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hidden_shop_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hidden_shop_container.add_theme_constant_override("separation", 8)
 	hidden_shop_container.visible = false
 	
 	# Header Card for Hidden Shop
 	var hid_header_card = PanelContainer.new()
+	hid_header_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hid_header_card.add_theme_stylebox_override("panel", _create_pokemon_panel_stylebox())
 	var hh_vbox = VBoxContainer.new()
+	hh_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hh_vbox.add_theme_constant_override("separation", 4)
 	
 	var hh_title = Label.new()
-	hh_title.text = "🔮 SECRET RARE CANDY EXCHANGE"
+	hh_title.name = "HiddenTitleLbl"
+	hh_title.text = GameData.tr_text("🔮 SECRET RARE CANDY EXCHANGE", "🔮 TIENDA OCULTA DE CARAMELOS")
 	hh_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hh_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hh_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hh_title.add_theme_font_size_override("font_size", 14)
 	hh_title.add_theme_color_override("font_color", Color("#FFD700"))
 	hh_vbox.add_child(hh_title)
 	
 	var hh_desc = Label.new()
-	hh_desc.text = "Craft & unlock any Pokémon card using 🍬 Rare Candies!"
+	hh_desc.name = "HiddenDescLbl"
+	hh_desc.text = GameData.tr_text(
+		"Craft missing Common–Epic cards with 🍬 Rare Candies! (Legendaries & Bosses come from Packs & Events)",
+		"¡Fabrica cartas Common–Epic con 🍬 Caramelos Raros! (Legendarios y Jefes se obtienen en Sobres y Eventos)"
+	)
 	hh_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hh_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hh_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hh_desc.add_theme_font_size_override("font_size", 11)
 	hh_desc.add_theme_color_override("font_color", Color("#E2E8F0"))
 	hh_vbox.add_child(hh_desc)
 	
 	var hh_rates = Label.new()
-	hh_rates.text = "Prices: Common (10 🍬) • Rare (50 🍬) • Epic (150 🍬) • Legendary (400 🍬)"
+	hh_rates.name = "HiddenRatesLbl"
+	hh_rates.text = GameData.tr_text(
+		"Prices: Common (10 🍬) • Uncommon (25 🍬) • Rare (50 🍬) • Epic (150 🍬)",
+		"Precios: Common (10 🍬) • Uncommon (25 🍬) • Rare (50 🍬) • Epic (150 🍬)"
+	)
 	hh_rates.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hh_rates.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hh_rates.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hh_rates.add_theme_font_size_override("font_size", 10)
 	hh_rates.add_theme_color_override("font_color", Color("#81D4FA"))
 	hh_vbox.add_child(hh_rates)
@@ -12316,8 +12373,9 @@ func _setup_shop_sections() -> void:
 	# Region buttons row for Hidden Shop
 	var hid_region_row = HBoxContainer.new()
 	hid_region_row.name = "HiddenRegionRow"
+	hid_region_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hid_region_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hid_region_row.add_theme_constant_override("separation", 6)
+	hid_region_row.add_theme_constant_override("separation", 5)
 	var hid_regions = [
 		{"id": "KANTO", "label": "Kanto"},
 		{"id": "JOHTO", "label": "Johto"},
@@ -12329,8 +12387,9 @@ func _setup_shop_sections() -> void:
 	for reg in hid_regions:
 		var btn_r = Button.new()
 		btn_r.text = reg["label"]
-		btn_r.custom_minimum_size = Vector2(96, 32)
+		btn_r.custom_minimum_size = Vector2(0, 32)
 		btn_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_r.clip_text = true
 		btn_r.add_theme_font_size_override("font_size", 11)
 		var rid = reg["id"]
 		btn_r.pressed.connect(func(): _on_hidden_region_pressed(rid))
@@ -12412,6 +12471,8 @@ func _setup_shop_sections() -> void:
 	
 	# Ensure ShopFeedbackLbl and BtnCloseShop remain at the very bottom
 	if shop_feedback_lbl:
+		shop_feedback_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		shop_feedback_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		shop_box.move_child(shop_feedback_lbl, -1)
 	if btn_close_shop:
 		shop_box.move_child(btn_close_shop, -1)
@@ -12484,11 +12545,15 @@ func _populate_recycle_view() -> void:
 		child.queue_free()
 		
 	var dupes = GameData.get_duplicate_cards()
+	var is_es = GameData.is_spanish()
+	if btn_shop_tab_packs: btn_shop_tab_packs.text = "📦 Sobres" if is_es else "📦 Booster Packs"
+	if btn_shop_tab_recycle: btn_shop_tab_recycle.text = "♻️ Reciclar" if is_es else "♻️ Recycle"
+	if btn_shop_tab_hidden: btn_shop_tab_hidden.text = "🔮 Tienda Oculta" if is_es else "🔮 Hidden Shop"
 	if dupes.is_empty():
 		recycle_empty_lbl.visible = true
 		if btn_bulk_recycle:
 			btn_bulk_recycle.disabled = true
-			btn_bulk_recycle.text = "♻️ RECYCLE ALL (0 Duplicates)"
+			btn_bulk_recycle.text = "♻️ RECICLAR TODO (0 copias)" if is_es else "♻️ RECYCLE ALL (0 Duplicates)"
 		return
 		
 	recycle_empty_lbl.visible = false
@@ -12500,7 +12565,11 @@ func _populate_recycle_view() -> void:
 		
 	if btn_bulk_recycle:
 		btn_bulk_recycle.disabled = false
-		btn_bulk_recycle.text = "♻️ RECYCLE ALL DUPLICATES (%d extra cards ➔ +%d 🍬)" % [total_extra, total_candies]
+		btn_bulk_recycle.text = (
+			"♻️ RECICLAR TODO (%d copias ➔ +%d 🍬)" % [total_extra, total_candies]
+			if is_es else
+			"♻️ RECYCLE ALL (%d extra ➔ +%d 🍬)" % [total_extra, total_candies]
+		)
 	
 	for d in dupes:
 		var cid = int(d.get("id", 0))
@@ -12514,6 +12583,7 @@ func _populate_recycle_view() -> void:
 		var type_str = str(d.get("type", "NORMAL")).to_upper()
 		
 		var row_panel = PanelContainer.new()
+		row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var sb = StyleBoxFlat.new()
 		sb.bg_color = Color(0.08, 0.11, 0.16, 0.95)
 		sb.border_color = r_info.get("border", Color("#81D4FA"))
@@ -12523,12 +12593,13 @@ func _populate_recycle_view() -> void:
 		row_panel.add_theme_stylebox_override("panel", sb)
 		
 		var hbox = HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 10)
+		hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hbox.add_theme_constant_override("separation", 6)
 		row_panel.add_child(hbox)
 		
 		# Thumbnail
 		var tex_rect = TextureRect.new()
-		tex_rect.custom_minimum_size = Vector2(48, 48)
+		tex_rect.custom_minimum_size = Vector2(42, 42)
 		tex_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -12543,18 +12614,24 @@ func _populate_recycle_view() -> void:
 		
 		var name_lbl = Label.new()
 		name_lbl.text = "#%s %s" % [p_num, c_name]
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_lbl.add_theme_font_size_override("font_size", 12)
 		name_lbl.add_theme_color_override("font_color", Color.WHITE)
 		info_vbox.add_child(name_lbl)
 		
 		var sub_lbl = Label.new()
 		sub_lbl.text = "%s • %s" % [type_str, r_info.get("name", "Common")]
+		sub_lbl.clip_text = true
+		sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		sub_lbl.add_theme_font_size_override("font_size", 10)
 		sub_lbl.add_theme_color_override("font_color", r_info.get("color", Color("#81D4FA")))
 		info_vbox.add_child(sub_lbl)
 		
 		var stock_lbl = Label.new()
-		stock_lbl.text = "Stock: x%d (1 preserved, %d extra)" % [stock, extras]
+		stock_lbl.text = ("Stock: x%d (%d extra)" if is_es else "Stock: x%d (%d extra)") % [stock, extras]
+		stock_lbl.clip_text = true
+		stock_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		stock_lbl.add_theme_font_size_override("font_size", 10)
 		stock_lbl.add_theme_color_override("font_color", Color("#FFD700"))
 		info_vbox.add_child(stock_lbl)
@@ -12566,7 +12643,7 @@ func _populate_recycle_view() -> void:
 		hbox.add_child(act_vbox)
 		
 		var yield_lbl = Label.new()
-		yield_lbl.text = "+%d 🍬 each" % candy_val
+		yield_lbl.text = ("+%d 🍬 c/u" if is_es else "+%d 🍬 each") % candy_val
 		yield_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		yield_lbl.add_theme_font_size_override("font_size", 10)
 		yield_lbl.add_theme_color_override("font_color", Color("#33FF77"))
@@ -12578,10 +12655,11 @@ func _populate_recycle_view() -> void:
 		act_vbox.add_child(btn_row)
 		
 		var btn_rec_one = Button.new()
-		btn_rec_one.custom_minimum_size = Vector2(75, 28)
-		btn_rec_one.text = "Recycle 1"
-		btn_rec_one.tooltip_text = "Recycle 1 duplicate copy (+%d 🍬)" % candy_val
-		btn_rec_one.add_theme_font_size_override("font_size", 11)
+		btn_rec_one.custom_minimum_size = Vector2(68, 28)
+		btn_rec_one.clip_text = true
+		btn_rec_one.text = "Reciclar 1" if is_es else "Recycle 1"
+		btn_rec_one.tooltip_text = ("Reciclar 1 copia extra (+%d 🍬)" if is_es else "Recycle 1 duplicate copy (+%d 🍬)") % candy_val
+		btn_rec_one.add_theme_font_size_override("font_size", 10)
 		btn_rec_one.pressed.connect(func():
 			if GameData.is_drag_scrolling():
 				return
@@ -12589,14 +12667,15 @@ func _populate_recycle_view() -> void:
 		btn_row.add_child(btn_rec_one)
 		
 		var btn_rec_all = Button.new()
-		btn_rec_all.custom_minimum_size = Vector2(95, 28)
+		btn_rec_all.custom_minimum_size = Vector2(76, 28)
+		btn_rec_all.clip_text = true
 		if extras > 1:
-			btn_rec_all.text = "Recycle All (%d)" % extras
-			btn_rec_all.tooltip_text = "Recycle all %d duplicate copies (+%d 🍬)" % [extras, extras * candy_val]
+			btn_rec_all.text = ("Todos (%d)" if is_es else "All (%d)") % extras
+			btn_rec_all.tooltip_text = ("Reciclar %d copias (+%d 🍬)" if is_es else "Recycle all %d duplicates (+%d 🍬)") % [extras, extras * candy_val]
 		else:
-			btn_rec_all.text = "Recycle All"
-			btn_rec_all.tooltip_text = "Recycle 1 duplicate copy (+%d 🍬)" % candy_val
-		btn_rec_all.add_theme_font_size_override("font_size", 11)
+			btn_rec_all.text = "Todos" if is_es else "All"
+			btn_rec_all.tooltip_text = ("Reciclar 1 copia extra (+%d 🍬)" if is_es else "Recycle 1 duplicate copy (+%d 🍬)") % candy_val
+		btn_rec_all.add_theme_font_size_override("font_size", 10)
 		btn_rec_all.add_theme_color_override("font_color", Color("#48e88b"))
 		btn_rec_all.pressed.connect(func():
 			if GameData.is_drag_scrolling():
@@ -16283,33 +16362,54 @@ func _on_update_http_completed(result: int, response_code: int, _headers: Packed
 		return
 		
 	var comp = _compare_versions(tag_name, GameData.GAME_VERSION)
+	var is_es = GameData.is_spanish()
 	if comp > 0:
 		_notif_update_release_data = release_data
 		if update_status_lbl:
 			update_status_lbl.visible = true
-			update_status_lbl.text = "🎉 New update available: %s!" % tag_name
+			update_status_lbl.text = ("🎉 ¡Nueva actualización disponible: %s!" if is_es else "🎉 New update available: %s!") % tag_name
 			update_status_lbl.add_theme_color_override("font_color", Color(0.35, 0.85, 1, 1))
 		_refresh_notifications_from_local_state(false)
-		_show_update_modal(release_data)
+		_show_update_modal(release_data, false)
 	else:
 		if update_status_lbl:
 			update_status_lbl.visible = true
-			update_status_lbl.text = "✅ Your game is up to date! (%s)" % GameData.GAME_VERSION
+			update_status_lbl.text = ("✅ ¡Tu juego está actualizado! (%s)" if is_es else "✅ Your game is up to date! (%s)") % GameData.GAME_VERSION
 			update_status_lbl.add_theme_color_override("font_color", Color(0.3, 1, 0.45, 1))
+		_show_update_modal(release_data, true)
 
-func _show_update_modal(release_data: Dictionary) -> void:
+func _show_update_modal(release_data: Dictionary, is_up_to_date: bool = false) -> void:
 	_latest_release_info = release_data
+	var is_es: bool = GameData.is_spanish()
 	var tag_name: String = str(release_data.get("tag_name", ""))
 	var rel_name: String = str(release_data.get("name", ""))
 	var body_txt: String = str(release_data.get("body", ""))
 	
 	if update_title:
-		update_title.text = "🚀 NEW UPDATE AVAILABLE!"
+		update_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if is_up_to_date:
+			update_title.text = ("✅ VERSIÓN ACTUALIZADA (%s)" if is_es else "✅ UP TO DATE (%s)") % tag_name
+			update_title.add_theme_color_override("font_color", Color("#4ADE80"))
+		else:
+			update_title.text = "🚀 ¡NUEVA ACTUALIZACIÓN DISPONIBLE!" if is_es else "🚀 NEW UPDATE AVAILABLE!"
+			update_title.add_theme_color_override("font_color", Color("#FFE066"))
 	if update_subtitle:
+		update_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var display_title = rel_name if not rel_name.is_empty() else tag_name
-		update_subtitle.text = "%s (Installed: %s)" % [display_title, GameData.GAME_VERSION]
+		if is_up_to_date:
+			update_subtitle.text = (
+				"%s · Instalada: %s (puedes reinstalar o descargar hotfixes aquí)" % [display_title, GameData.GAME_VERSION]
+				if is_es else
+				"%s · Installed: %s (you can still re-download / reinstall hotfixes below)" % [display_title, GameData.GAME_VERSION]
+			)
+		else:
+			update_subtitle.text = (
+				"%s (Instalada: %s)" % [display_title, GameData.GAME_VERSION]
+				if is_es else
+				"%s (Installed: %s)" % [display_title, GameData.GAME_VERSION]
+			)
 	if update_notes:
-		update_notes.text = body_txt if not body_txt.strip_edges().is_empty() else "No detailed changelog provided."
+		update_notes.text = body_txt if not body_txt.strip_edges().is_empty() else ("Sin notas detalladas." if is_es else "No detailed changelog provided.")
 		
 	# Select best asset or fallback
 	_target_download_url = ""
@@ -16346,13 +16446,17 @@ func _show_update_modal(release_data: Dictionary) -> void:
 		selected_asset_name = "GitHub Release"
 		
 	if btn_update_download:
+		btn_update_download.clip_text = true
 		if os_name == "web":
-			btn_update_download.text = "🔄 Reload Game to Update"
+			btn_update_download.text = "🔄 Recargar Juego" if is_es else "🔄 Reload Game to Update"
 		elif not selected_asset_name.is_empty():
 			var size_txt = (" (" + _format_file_size(selected_asset_size) + ")") if selected_asset_size > 0 else ""
-			btn_update_download.text = "📥 Download %s%s" % [selected_asset_name, size_txt]
+			if is_up_to_date:
+				btn_update_download.text = ("📥 Volver a Descargar %s%s" if is_es else "📥 Re-download %s%s") % [selected_asset_name, size_txt]
+			else:
+				btn_update_download.text = ("📥 Descargar %s%s" if is_es else "📥 Download %s%s") % [selected_asset_name, size_txt]
 		else:
-			btn_update_download.text = "📥 Download Update"
+			btn_update_download.text = ("📥 Volver a Descargar" if is_up_to_date else "📥 Descargar Actualización") if is_es else ("📥 Re-download Build" if is_up_to_date else "📥 Download Update")
 			
 	if update_modal:
 		update_modal.visible = true

@@ -16,6 +16,7 @@ var _flush_timer: float = 0.0
 
 # Turn softlock watchdog
 var _watchdog_active: bool = false
+var _watchdog_paused: bool = false
 var _watchdog_elapsed: float = 0.0
 var _watchdog_limit: float = 20.0
 var _watchdog_label: String = ""
@@ -27,6 +28,12 @@ func _ready() -> void:
 	_load_persisted_log()
 	record_event("INFO", "BOOT", "Session started (%s, OS=%s)" % [_get_version(), OS.get_name()])
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_watchdog_paused = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_watchdog_paused = false
+
 func _process(delta: float) -> void:
 	if _dirty_log:
 		_flush_timer += delta
@@ -35,8 +42,9 @@ func _process(delta: float) -> void:
 			_dirty_log = false
 			_save_persisted_log()
 
-	if _watchdog_active and not _watchdog_fired:
-		_watchdog_elapsed += delta
+	if _watchdog_active and not _watchdog_paused and not _watchdog_fired:
+		# Cap single-frame delta so returning from background/sleep never causes false positives
+		_watchdog_elapsed += minf(delta, 1.0)
 		if _watchdog_elapsed >= _watchdog_limit:
 			_watchdog_fired = true
 			record_event("ERROR", "WATCHDOG", "Potential softlock/hang (>%.0fs) during: %s" % [_watchdog_limit, _watchdog_label])

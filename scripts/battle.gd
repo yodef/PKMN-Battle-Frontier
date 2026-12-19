@@ -1488,6 +1488,9 @@ func _on_return_to_menu() -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	var bm_exit = get_node_or_null("/root/BugMonitor")
+	if bm_exit:
+		bm_exit.disarm_turn_watchdog()
 	if OnlineManager.opponent_action_received.is_connected(_on_online_opponent_action):
 		OnlineManager.opponent_action_received.disconnect(_on_online_opponent_action)
 	if OnlineManager.opponent_left_or_surrendered.is_connected(_on_online_opponent_surrender):
@@ -3006,6 +3009,9 @@ func _end_failed_action_turn(is_player: bool) -> void:
 	)
 
 func start_player_turn() -> void:
+	var bm_pt = get_node_or_null("/root/BugMonitor")
+	if bm_pt:
+		bm_pt.disarm_turn_watchdog()
 	if is_battle_over or check_team_defeat():
 		return
 	if is_enemy_fainting or is_player_fainting:
@@ -3223,6 +3229,9 @@ func start_enemy_turn() -> void:
 		timer.timeout.connect(execute_enemy_ai)
 
 func end_enemy_turn() -> void:
+	var bm_et = get_node_or_null("/root/BugMonitor")
+	if bm_et:
+		bm_et.disarm_turn_watchdog()
 	if is_enemy_fainting or is_player_fainting:
 		var t = get_tree().create_timer(0.4)
 		t.timeout.connect(end_enemy_turn)
@@ -9498,12 +9507,13 @@ func _setup_battle_settings_visual_polish() -> void:
 		backdrop.color = Color(0.02, 0.04, 0.08, 0.85)
 
 	var vp_w = get_viewport_rect().size.x
-	var panel_w = clampf(vp_w - 24.0, 320.0, 460.0) if vp_w > 0 else 440.0
+	var panel_w = clampf(vp_w - 28.0, 300.0, 440.0) if vp_w > 0 else 420.0
 	settings_panel.custom_minimum_size = Vector2(panel_w, 0)
 	GameData.apply_gba_frame(settings_panel, "", 14, 12, 0.98)
 
 	# Header visual polish
 	if settings_title_lbl:
+		settings_title_lbl.clip_text = true
 		settings_title_lbl.add_theme_font_size_override("font_size", 16)
 		settings_title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
 	if btn_close_settings_x:
@@ -9516,6 +9526,7 @@ func _setup_battle_settings_visual_polish() -> void:
 	if vbox_root and vbox_root.get_node_or_null("BattleSettingsSubLbl") == null:
 		_battle_settings_sub_lbl = Label.new()
 		_battle_settings_sub_lbl.name = "BattleSettingsSubLbl"
+		_battle_settings_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_battle_settings_sub_lbl.add_theme_font_size_override("font_size", 10)
 		_battle_settings_sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
 		vbox_root.add_child(_battle_settings_sub_lbl)
@@ -9707,6 +9718,9 @@ func _update_battle_settings_ui() -> void:
 	_update_dynamic_font_label()
 
 func show_game_over(title: String, subtitle: String) -> void:
+	var bm_go = get_node_or_null("/root/BugMonitor")
+	if bm_go:
+		bm_go.disarm_turn_watchdog()
 	if is_enemy_fainting or is_player_fainting:
 		var t = get_tree().create_timer(0.65)
 		t.timeout.connect(func():
