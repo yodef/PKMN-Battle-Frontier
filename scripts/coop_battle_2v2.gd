@@ -2205,18 +2205,25 @@ func _sync_my_team_to_gamedata(won: bool) -> void:
 	for i in range(my_arr.size()):
 		var p = my_arr[i]
 		if not p: continue
-		var req = p.get_required_exp()
+		var prev_dict: Dictionary = GameData.coop_my_team_state[i] if i < GameData.coop_my_team_state.size() else {}
+		var keep_target = int(prev_dict.get("target_evo_id", -1))
+		var keep_path = prev_dict.get("evo_path", []).duplicate() if (prev_dict.get("evo_path") is Array) else []
+		var entry := {
+			"id": p.id, "target_evo_id": keep_target, "evo_path": keep_path,
+			"name": p.name, "stage": p.stage, "type": p.type,
+			"speed": p.speed, "texture_path": p.texture_path,
+			"max_hp": p.max_hp, "current_hp": max(0, p.current_hp),
+			"current_exp": p.current_exp,
+			"burn_turns": 0, "is_poisoned": false,
+			"is_flinched": false, "held_item": p.held_item
+		}
+		var req = GameData.get_required_exp_for_team_member(entry)
 		var new_exp = p.current_exp
 		if won and req > 0 and p.current_hp > 0:
 			new_exp = min(req, new_exp + 1)
-		out.append(GameData.normalize_campaign_pokemon_state({
-			"id": p.id, "name": p.name, "stage": p.stage, "type": p.type,
-			"speed": p.speed, "texture_path": p.texture_path,
-			"max_hp": p.max_hp, "current_hp": max(0, p.current_hp),
-			"current_exp": new_exp, "max_exp": req,
-			"burn_turns": 0, "is_poisoned": false,
-			"is_flinched": false, "held_item": p.held_item
-		}))
+		entry["current_exp"] = new_exp
+		entry["max_exp"] = req
+		out.append(GameData.normalize_campaign_pokemon_state(entry))
 	if not out.is_empty():
 		GameData.coop_my_team_state = out
 

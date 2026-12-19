@@ -331,7 +331,9 @@ func refresh_ui() -> void:
 			l_ref.call()
 		var team_names: Array[String] = []
 		for p in GameData.coop_my_team_state:
-			team_names.append(str(p.get("name", "PKMN")))
+			var p_nm = str(p.get("name", "PKMN"))
+			var t_nm = GameData.get_target_evo_display_name(p)
+			team_names.append(("%s➜%s" % [p_nm, t_nm]) if t_nm != "" else p_nm)
 		var team_str = ", ".join(team_names) if not team_names.is_empty() else ("(Sin equipo)" if is_es else "(No team)")
 		_status_lbl.text = ("Tu equipo actual: %s  |  Sin Legendarios  |  Mochila compartida (topes por objeto)" if is_es else "Your team: %s  |  No Legendaries  |  Shared team bag (per-item caps)") % team_str
 
@@ -424,17 +426,18 @@ func _refresh_camp_ui() -> void:
 		var hp = int(p.get("current_hp", 0))
 		var mhp = max(1, int(p.get("max_hp", 20)))
 		var c_exp = int(p.get("current_exp", 0))
-		var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
+		var evo_opts = GameData.get_evolution_options_for_team_member(p)
+		var req_exp = GameData.get_required_exp_for_team_member(p)
 		var exp_s = ""
-		if req_exp > 0:
+		if req_exp > 0 and not evo_opts.is_empty():
 			exp_s = " • ⭐EXP %d/%d" % [min(c_exp, req_exp), req_exp]
-			if c_exp >= req_exp:
-				var ev_t = GameData.get_evolution_target_id(int(p.get("id", -1)))
-				if ev_t != -1 and not GameData.is_pokemon_unlocked(ev_t):
-					exp_s += " 🔒"
+			if c_exp >= req_exp and not bool(evo_opts[0].get("is_unlocked", false)):
+				exp_s += " 🔒"
 		else:
 			exp_s = " • ⭐MAX"
-		lbl.text = "%s%s  ❤️ %d/%d%s" % ["⭐ " if i == 0 else "• ", str(p.get("name", "PKMN")), hp, mhp, exp_s]
+		var t_disp = GameData.get_target_evo_display_name(p)
+		var name_disp = ("%s➜%s" % [str(p.get("name", "PKMN")), t_disp]) if t_disp != "" else str(p.get("name", "PKMN"))
+		lbl.text = "%s%s  ❤️ %d/%d%s" % ["⭐ " if i == 0 else "• ", name_disp, hp, mhp, exp_s]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.add_theme_color_override("font_color", Color("#F87171") if hp <= 0 else Color.WHITE)
@@ -485,27 +488,31 @@ func _refresh_camp_ui() -> void:
 			)
 			row.add_child(b_heal)
 
-		# Evolution button if ready & unlocked!
-		if req_exp > 0 and c_exp >= req_exp and hp > 0 and not _my_ready:
-			var evo_opts = GameData.get_available_evolution_targets(int(p.get("id", -1)))
-			if not evo_opts.is_empty():
-				var target_id = int(evo_opts[0])
+		# Evolution button if ready & unlocked along locked path!
+		if req_exp > 0 and c_exp >= req_exp and hp > 0 and not _my_ready and not evo_opts.is_empty() and bool(evo_opts[0].get("is_unlocked", false)):
+			var next_id = int(evo_opts[0].get("to_id", -1))
+			var next_nm = str(evo_opts[0].get("to_name", ""))
+			if next_id != -1:
 				var b_evo := Button.new()
-				b_evo.text = "✨ Evolve"
-				b_evo.custom_minimum_size = Vector2(68, 24)
+				b_evo.text = ("✨ ➜ %s" % next_nm) if next_nm != "" else "✨ Evolve"
+				b_evo.custom_minimum_size = Vector2(78, 24)
 				b_evo.add_theme_font_size_override("font_size", 10)
 				_UIStyle.apply_button(b_evo, Color("#7E22CE"), Color("#E879F9"), 5, 1)
 				var idx_e = i
+				var keep_target = int(p.get("target_evo_id", -1))
+				var keep_path = p.get("evo_path", []).duplicate() if (p.get("evo_path") is Array) else []
 				b_evo.pressed.connect(func():
-					var new_inst = GameData.create_pokemon_instance(target_id, true)
+					var new_inst = GameData.create_pokemon_instance(next_id, true)
 					if new_inst:
-						GameData.coop_my_team_state[idx_e] = GameData.normalize_campaign_pokemon_state({
-							"id": target_id, "name": new_inst.name, "stage": new_inst.stage, "type": new_inst.type,
+						var next_entry := {
+							"id": next_id, "target_evo_id": keep_target, "evo_path": keep_path,
+							"name": new_inst.name, "stage": new_inst.stage, "type": new_inst.type,
 							"speed": new_inst.speed, "texture_path": new_inst.texture_path,
 							"current_hp": new_inst.max_hp, "max_hp": new_inst.max_hp,
-							"current_exp": 0, "max_exp": new_inst.get_required_exp(),
-							"burn_turns": 0, "is_poisoned": false, "is_flinched": false, "held_item": ""
-						})
+							"current_exp": 0, "burn_turns": 0, "is_poisoned": false, "is_flinched": false, "held_item": ""
+						}
+						next_entry["max_exp"] = GameData.get_required_exp_for_team_member(next_entry)
+						GameData.coop_my_team_state[idx_e] = GameData.normalize_campaign_pokemon_state(next_entry)
 						OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, _my_ready)
 						_refresh_camp_ui()
 				)

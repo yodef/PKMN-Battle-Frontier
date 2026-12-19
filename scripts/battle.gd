@@ -5476,6 +5476,11 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 	var exp_log_str = ""
 	if (attacker in player_team) and effective_damage > 0:
 		var req = attacker.get_required_exp()
+		if GameData.is_campaign_mode:
+			var p_idx_req = player_team.find(attacker)
+			var active_team_req = GameData.get_active_campaign_team_state()
+			if p_idx_req != -1 and p_idx_req < active_team_req.size():
+				req = GameData.get_required_exp_for_team_member(active_team_req[p_idx_req])
 		var exp_gained: int = 0
 		if req > 0:
 			if attacker.current_exp >= req:
@@ -6005,10 +6010,10 @@ func _resolve_battle_victory() -> void:
 		if not pending_evos.is_empty():
 			evo_msg = "\n\n⛺ ¡EVOLUCIÓN LISTA EN CAMPAMENTO!\n" if is_es_global else "\n\n⛺ CAMP EVOLUTION READY!\n"
 			for pe in pending_evos:
-				evo_msg += ("• ¡%s está listo para evolucionar en el Campamento! 🎉\n" if is_es_global else "• %s is ready to evolve in Camp! 🎉\n") % pe["from_name"]
+				evo_msg += ("• ¡%s está listo para evolucionar a %s en el Campamento! 🎉\n" if is_es_global else "• %s is ready to evolve into %s in Camp! 🎉\n") % [pe["from_name"], pe["to_name"]]
 		else:
 			for p in active_team:
-				var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
+				var req_exp = GameData.get_required_exp_for_team_member(p)
 				var cur_exp = int(p.get("current_exp", 0))
 				var cur_hp = int(p.get("current_hp", 0))
 				if req_exp > 0 and cur_exp >= req_exp and cur_hp <= 0:
@@ -6920,13 +6925,16 @@ func _get_pending_player_evolutions() -> Array[Dictionary]:
 			continue
 		var req_exp = p.get_required_exp()
 		var cur_exp = p.current_exp
+		var target_id = GameData.get_evolution_target_id(p.id)
 		if GameData.is_campaign_mode:
 			var active_team = GameData.get_active_campaign_team_state()
 			if i < active_team.size():
 				cur_exp = max(cur_exp, int(active_team[i].get("current_exp", 0)))
+				req_exp = GameData.get_required_exp_for_team_member(active_team[i])
+				var locked_opts = GameData.get_evolution_options_for_team_member(active_team[i])
+				target_id = int(locked_opts[0].get("to_id", -1)) if not locked_opts.is_empty() else -1
 				
 		if req_exp > 0 and cur_exp >= req_exp:
-			var target_id = GameData.get_evolution_target_id(p.id)
 			if target_id != -1 and GameData.is_pokemon_unlocked(target_id):
 				var target_inst = GameData.create_pokemon_instance(target_id)
 				if target_inst:

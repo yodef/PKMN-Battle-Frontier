@@ -159,6 +159,7 @@ var achievement_notif_reward_name_lbl: Label = null
 var achievement_notif_reward_desc_lbl: Label = null
 var achievement_notif_icon_rect: TextureRect = null
 var btn_claim_achievement_notif: Button = null
+var _pending_tutorial_after_achievements: bool = false
 var _current_notif_ach_id: String = ""
 
 var tutorial_confirm_modal: Control = null
@@ -382,6 +383,8 @@ var recycle_empty_lbl: Label = null
 var hidden_shop_grid: GridContainer = null
 var hidden_filter_buttons: Dictionary = {}
 var hidden_region_buttons: Dictionary = {}
+var btn_hidden_candy_mint: Button = null
+var btn_hidden_candy_special_pack: Button = null
 var stat_candies_lbl: Label = null
 
 # --- ONBOARDING TUTORIAL & STARTER SELECTION ---
@@ -5611,13 +5614,22 @@ func _start_tutorial_flow_or_settings() -> void:
 	if not GameData.initial_settings_shown and not GameData.tutorial_completed and GameData.tutorial_step == 1:
 		_show_initial_settings_popup()
 	else:
+		_begin_onboarding_achievements_or_tutorial()
+
+func _begin_onboarding_achievements_or_tutorial() -> void:
+	GameData.ensure_start_adventure_achievement()
+	_update_lobby_header_badge()
+	if GameData.has_pending_achievement_notifications():
+		_pending_tutorial_after_achievements = true
+		_check_pending_achievement_notifications()
+	else:
 		_show_tutorial_step1_intro_guidance()
 
 func _show_initial_settings_popup() -> void:
 	_pending_tutorial_after_settings = true
 	_on_settings_pressed()
 	if btn_close_settings:
-		btn_close_settings.text = "🌟 Continuar al Tutorial ➡️" if GameData.is_spanish() else "🌟 Continue to Tutorial ➡️"
+		btn_close_settings.text = "🌟 Continuar ➡️" if GameData.is_spanish() else "🌟 Continue ➡️"
 
 func _on_close_settings_pressed() -> void:
 	settings_modal.visible = false
@@ -5627,9 +5639,12 @@ func _on_close_settings_pressed() -> void:
 		_pending_tutorial_after_settings = false
 		GameData.initial_settings_shown = true
 		GameData.save_profile()
-		_show_tutorial_step1_intro_guidance()
+		_begin_onboarding_achievements_or_tutorial()
+	else:
+		_check_pending_achievement_notifications()
 
 func _show_tutorial_step1_intro_guidance() -> void:
+	GameData.ensure_start_adventure_achievement()
 	var changed_gift := false
 	if GameData.player_diamonds < 25:
 		GameData.player_diamonds = 25
@@ -5641,33 +5656,39 @@ func _show_tutorial_step1_intro_guidance() -> void:
 	if changed_gift:
 		GameData.save_profile()
 	_show_tutorial_prompt_modal(
-		GameData.tr_text("🎓 Welcome to Pokémon Battle Frontier!", "🎓 ¡Bienvenido a Pokémon Battle Frontier!"),
+		GameData.tr_text("📦 Step 1: Open Your First Booster Pack!", "📦 Paso 1: ¡Abre tu Primer Sobre!"),
 		GameData.tr_text(
-			"Hello, Trainer! Build your collection by opening [b]Booster Packs[/b] in the Shop with [b]Diamonds 💎[/b] (every card has a 1% chance to be Legendary!).\n\n🎁 Welcome Gift:\n• [color=gold][b]💎 25 Diamonds[/b][/color] to buy your first Booster Pack.\n• [color=#FDE047][b]💰 20 Gold (G)[/b][/color] to try the [b]Bonus Capture Minigame[/b] when you pull a new Pokémon!\n\nTap below to visit the Shop and open your first pack.",
-			"¡Hola, Entrenador! Arma tu colección abriendo [b]Sobres de Expansión[/b] en la Tienda con [b]Diamantes 💎[/b] (¡cada carta tiene 1% de probabilidad de ser Legendaria!).\n\n🎁 Regalo de Bienvenida:\n• [color=gold][b]💎 25 Diamantes[/b][/color] para abrir tu primer Sobre.\n• [color=#FDE047][b]💰 20 Oro (G)[/b][/color] para probar el [b]Minijuego de Captura[/b] al descubrir un Pokémon nuevo!\n\nToca el botón de abajo para ir a la Tienda y abrir tu primer sobre."
+			"Great! With your [color=gold][b]🏆 Start Adventure[/b][/color] reward ([b]💎 25 + 💰 20 G[/b]), you're ready to start collecting cards:\n\n" +
+			"• [b]📦 Regional Booster Packs (10 💎):[/b] Choose Kanto, Johto, Hoenn, Sinnoh, or Overall. Every card has a [b]1% Legendary[/b] rate plus [b]✨ Legendary Protection[/b] (guaranteed on pack #36 & 65% anti-duplicate once you own ≥2 copies).\n" +
+			"• [b]🔴 Bonus Capture (3 / 7 / 15 G):[/b] Whenever you pull a NEW Pokémon, you can toss Poké Balls for [b]+1 extra copy[/b] (useful for Card Upgrades!) while always keeping your pulled card.\n\n" +
+			"Tap below to visit the Shop and open your first Booster Pack!",
+			"¡Genial! Con tu recompensa del logro [color=gold][b]🏆 Iniciar Aventura[/b][/color] ([b]💎 25 + 💰 20 G[/b]), ya puedes comenzar tu colección:\n\n" +
+			"• [b]📦 Sobres Regionales (10 💎):[/b] Elige Kanto, Johto, Hoenn, Sinnoh o General. Cada carta tiene [b]1% Legendario[/b] más [b]✨ Protección Legendaria[/b] (garantizado al sobre #36 y 65% anti-duplicado si ya tienes ≥2 copias).\n" +
+			"• [b]🔴 Captura Extra (3 / 7 / 15 G):[/b] Al descubrir un Pokémon NUEVO en un sobre, puedes lanzar Pokébolas para ganar [b]+1 copia extra[/b] (ideal para mejoras) sin arriesgar tu carta.\n\n" +
+			"¡Toca abajo para ir a la Tienda y abrir tu primer sobre!"
 		),
-		GameData.tr_text("🛒 Go to Shop ➡️", "🛒 Ir a la Tienda ➡️"),
+		GameData.tr_text("🛒 Open First Pack ➡️", "🛒 Abrir mi Primer Sobre ➡️"),
 		func():
 			_on_shop_pressed()
 	)
 
 func _show_card_anatomy_and_starter_modal() -> void:
 	_show_tutorial_prompt_modal(
-		GameData.tr_text("🃏 Pokémon Card Anatomy & Rules", "🃏 Anatomía de Carta y Reglas"),
+		GameData.tr_text("🃏 Combat Essentials & Card Anatomy", "🃏 Reglas de Combate y Anatomía de Carta"),
 		GameData.tr_text(
-			"Awesome! Every Pokémon card has key tactical rules in battle:\n\n" +
-			"• [b]❤️ HP, ⚔️ ATK & 🛡️ DEF:[/b] Health, attack power, and defense. At 0 HP the Pokémon faints (KO).\n" +
-			"• [b]⏩ SPD (Speed):[/b] Sets turn order each round; Speed buffs/debuffs scale proportionally (%).\n" +
-			"• [b]⚖️ 18-Type Chart:[/b] Super Effective hits deal [b]x2 DMG[/b] and Resisted hits deal [b]x0.5 DMG[/b] (no x0 immunities, no stacking). Tap [b]⚖️ Types[/b] in battle anytime!\n" +
-			"• [b]⚡ Energy & MISS!:[/b] Many moves let you pick how much Energy to spend. Missing a move ([b]MISS![/b]) refunds half your spent Energy (min. 1⚡).\n" +
-			"• [b]🔍 Card Inspector:[/b] Tap the magnifying glass on any card to check its [b]Passive Ability[/b] and moves.\n\n" +
+			"Awesome pull! Here are the core rules you'll see in every battle:\n\n" +
+			"• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Faster SPD strikes first; Speed buffs/debuffs scale proportionally (%).\n" +
+			"• [b]⚖️ 18-Type Chart:[/b] Weaknesses deal [b]x2 DMG[/b] and Resistances [b]x0.5 DMG[/b] (no stacking, no x0 immunities). Tap [b]⚖️ Types[/b] anytime in battle!\n" +
+			"• [b]⚡ Variable Energy & MISS!:[/b] Choose how much Energy to spend on flexible moves. A [b]MISS![/b] refunds half your spent Energy (min. 1⚡).\n" +
+			"• [b]⏫ Level (Lv.X), 🍃 Nature & 🔍 Inspector:[/b] Both teams show their upgrade level and Nature live in battle; tap [b]🔍[/b] on any card to read its Passive Ability.\n" +
+			"• [b]🧪 Status Conditions:[/b] Max 1 Major Status at a time (Burn, Poison, Paralyze, Sleep, Freeze) with classic type immunities & 1-round expiry immunity.\n\n" +
 			"Now choose your [color=gold][b]Starter Pokémon[/b][/color] from across the 4 regions!",
-			"¡Excelente! Cada carta Pokémon sigue reglas tácticas clave en combate:\n\n" +
-			"• [b]❤️ HP, ⚔️ ATK y 🛡️ DEF:[/b] Salud, ataque y defensa. Al llegar a 0 HP queda KO.\n" +
-			"• [b]⏩ SPD (Velocidad):[/b] Define quién ataca primero cada ronda; los modificadores de velocidad escalan por porcentaje (%).\n" +
-			"• [b]⚖️ Tabla de 18 Tipos:[/b] Súper eficaz hace [b]x2 DMG[/b] y resistido [b]x0.5 DMG[/b] (sin inmunidades x0 ni acumulación). ¡Toca [b]⚖️ Tipos[/b] en combate!\n" +
-			"• [b]⚡ Energía y MISS!:[/b] Varios ataques permiten elegir cuánta energía gastar. Si fallas ([b]MISS![/b]), recuperas la mitad (mín. 1⚡).\n" +
-			"• [b]🔍 Lupa de Carta:[/b] Toca la lupa en cualquier carta para ver su [b]Habilidad Pasiva[/b] y movimientos.\n\n" +
+			"¡Buen sobre! Estas son las reglas clave que verás en cada combate:\n\n" +
+			"• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Quien tenga mayor SPD ataca primero; los cambios de velocidad escalan por porcentaje (%).\n" +
+			"• [b]⚖️ Tabla de 18 Tipos:[/b] Debilidad hace [b]x2 DMG[/b] y resistencia [b]x0.5 DMG[/b] (sin acumulación ni inmunidades x0). ¡Consulta [b]⚖️ Tipos[/b] en combate!\n" +
+			"• [b]⚡ Energía Variable y MISS!:[/b] Elige cuánta energía gastar en ataques flexibles. Al fallar ([b]MISS![/b]), recuperas la mitad (mín. 1⚡).\n" +
+			"• [b]⏫ Nivel (Lv.X), 🍃 Naturaleza y 🔍 Lupa:[/b] Ambos equipos muestran su nivel y naturaleza en combate; toca [b]🔍[/b] en cualquier carta para ver su Habilidad Pasiva.\n" +
+			"• [b]🧪 Estados Negativos:[/b] Máx. 1 estado principal a la vez (Quemadura, Veneno, Parálisis, Sueño, Congelación) con inmunidades elementales y 1 ronda inmune al vencer.\n\n" +
 			"¡Ahora elige a tu [color=gold][b]Pokémon Inicial[/b][/color] de entre las 4 regiones!"
 		),
 		GameData.tr_text("🌟 Choose Starter Pokémon ➡️", "🌟 Elegir Pokémon Inicial ➡️"),
@@ -5677,30 +5698,28 @@ func _show_card_anatomy_and_starter_modal() -> void:
 
 func _show_tutorial_completed_lobby_map() -> void:
 	_show_tutorial_prompt_modal(
-		GameData.tr_text("🗺️ Welcome to the Battle Frontier!", "🗺️ ¡Bienvenido al Battle Frontier!"),
+		GameData.tr_text("🗺️ Welcome to Pokémon Battle Frontier!", "🗺️ ¡Bienvenido a Pokémon Battle Frontier!"),
 		GameData.tr_text(
-			"Training complete! Here is your quick guide to the full game:\n\n" +
-			"[color=gold][b]💰 Currencies:[/b][/color]\n" +
-			"• [b]💎 Diamonds:[/b] Booster Packs (1% Legendary) & Gold Exchange in Shop.\n" +
-			"• [b]💰 Gold (G):[/b] Camp items, Evolution Stones, Card Upgrades, Mints & Capture Poké Balls.\n" +
-			"• [b]🍬 Rare Candies:[/b] Earned by recycling duplicates → craft Common–Epic cards in the Hidden Shop.\n\n" +
-			"[color=#38BDF8][b]⚔️ Modes & Features:[/b][/color]\n" +
-			"• [b]🗺️ Adventure (4 Regions):[/b] Story routes, Badges, Key Items & unique Boss Events.\n" +
-			"• [b]🏟️ Pokémon Stadium:[/b] 10-battle gauntlet ending in a Lv.10 Foil League Champion!\n" +
-			"• [b]🌐 Online Mode:[/b] PvP 1v1, 8-Player Tourneys & [b]Co-op 2v2 Doubles[/b] with a Shared Team Bag!\n" +
-			"• [b]👑 Ranking, 🎁 Daily Missions & 💬 Discord:[/b] Climb the Global/Friends leaderboard and join the community!\n\n" +
-			"💡 [i]You can open the full Trainer's Guide anytime in ⚙️ Settings.[/i]",
-			"¡Entrenamiento completado! Aquí tienes tu mapa rápido del juego:\n\n" +
-			"[color=gold][b]💰 Las 3 Monedas:[/b][/color]\n" +
-			"• [b]💎 Diamantes:[/b] Sobres de cartas (1% Legendario) y Cambio de Oro en la Tienda.\n" +
-			"• [b]💰 Oro (G):[/b] Objetos de campaña, Piedras Evolutivas, Mejoras de carta, Mentas y Pokébolas.\n" +
-			"• [b]🍬 Rare Candies:[/b] Se ganan reciclando repetidas → fabrican cartas Common–Epic en la Tienda Oculta.\n\n" +
-			"[color=#38BDF8][b]⚔️ Modos y Funciones:[/b][/color]\n" +
-			"• [b]🗺️ Aventura (4 Regiones):[/b] Historia, Medallas, Objetos Clave y Jefes de Evento.\n" +
-			"• [b]🏟️ Pokémon Stadium:[/b] Reto de 10 combates con Campeón de Liga Foil Lv.10.\n" +
-			"• [b]🌐 Modo Online:[/b] PvP 1v1, Torneos de 8 y [b]Campañas Co-op 2v2[/b] con Mochila Compartida.\n" +
-			"• [b]👑 Ranking, 🎁 Misiones Diarias y 💬 Discord:[/b] ¡Sube en la tabla Global/Amigos y únete a la comunidad!\n\n" +
-			"💡 [i]Puedes consultar la Guía completa en cualquier momento desde ⚙️ Ajustes.[/i]"
+			"Training complete! Here is your quick guide to every system in the game:\n\n" +
+			"[color=gold][b]💰 3 Currencies & Card Progression:[/b][/color]\n" +
+			"• [b]💎 Diamonds:[/b] Regional Booster Packs (✨ Pity at #36 + 65% anti-dupe) & Gold Packs in Shop.\n" +
+			"• [b]💰 Gold (G):[/b] Camp items, Evolution Stones, Poké Balls, Mints & [b]Card Upgrades[/b] (Lv.4/7/10 use duplicates from each stage: Basic → Stage 1 → Stage 2).\n" +
+			"• [b]🍬 Rare Candies:[/b] Recycle duplicates → craft Common–Epic in the Hidden Shop, or trade [b]400 🍬 → 🍃 Mint[/b] / [b]500 🍬 → ✨ Special Pack[/b].\n\n" +
+			"[color=#38BDF8][b]⚔️ Modes, Difficulty & Team Building:[/b][/color]\n" +
+			"• [b]🎚️ 3 AI Difficulties:[/b] [b]🟢 Easy (50%)[/b] to learn, [b]🟡 Normal (100%)[/b] ranked standard, and [b]🔴 Hard (150% +25% EXP)[/b] for [b]👑 MASTER[/b] badges!\n" +
+			"• [b]🥚 Highest-Form Team Select:[/b] In Adventure, Stadium, Co-op 2v2 & Tourneys, pick your highest unlocked evolution (even multiple branches like Vaporeon + Jolteon) — they start Basic & evolve straight to that form!\n" +
+			"• [b]🌐 Online, 👑 8-Category Ranking & 💬 Discord:[/b] Play PvP 1v1, 8-Player Tourneys & [b]Co-op 2v2[/b], climb All-Time or Active (30d) rankings, and join our Discord!\n\n" +
+			"💡 [i]Revisit the full Trainer's Guide anytime in ⚙️ Settings.[/i]",
+			"¡Entrenamiento completado! Aquí tienes el resumen de todos los sistemas del juego:\n\n" +
+			"[color=gold][b]💰 Las 3 Monedas y Mejoras:[/b][/color]\n" +
+			"• [b]💎 Diamantes:[/b] Sobres regionales (✨ Pity al #36 + 65% anti-duplicado) y Paquetes de Oro en la Tienda.\n" +
+			"• [b]💰 Oro (G):[/b] Objetos de campaña, Piedras Evolutivas, Pokébolas, Mentas y [b]Mejoras de Carta[/b] (Lv.4/7/10 piden copias de cada fase: Básico → Fase 1 → Fase 2).\n" +
+			"• [b]🍬 Rare Candies:[/b] Recicla repetidas → fabrica Common–Epic en Tienda Oculta, o canjea [b]400 🍬 → 🍃 Menta[/b] / [b]500 🍬 → ✨ Sobre Especial[/b].\n\n" +
+			"[color=#38BDF8][b]⚔️ Modos, Dificultades y Equipos:[/b][/color]\n" +
+			"• [b]🎚️ 3 Dificultades IA:[/b] [b]🟢 Fácil (50%)[/b] para aprender, [b]🟡 Normal (100%)[/b] competitivo, y [b]🔴 Difícil (150% +25% EXP)[/b] para sellos [b]👑 MASTER[/b].\n" +
+			"• [b]🥚 Selección por Fase Máxima:[/b] En Aventura, Stadium, Co-op 2v2 y Torneos eliges la fase más alta desbloqueada (incluso varias ramas como Vaporeon + Jolteon); inician en Básico hacia esa evolución fija.\n" +
+			"• [b]🌐 Online, 👑 Ranking (8 Categorías) y 💬 Discord:[/b] Juega PvP 1v1, Torneos de 8 y [b]Co-op 2v2[/b], compite en Histórico o Activos (30d) y únete a Discord.\n\n" +
+			"💡 [i]Consulta la Guía completa cuando quieras en ⚙️ Ajustes.[/i]"
 		),
 		GameData.tr_text("🚀 Let's Play! ➡️", "🚀 ¡A Jugar! ➡️"),
 		func(): pass
@@ -6032,7 +6051,7 @@ func open_team_select_for_campaign() -> void:
 			301: "Sinnoh I", 302: "Sinnoh II", 303: "Sinnoh III", 304: "Sinnoh IV",
 			305: "Sinnoh V", 306: "Sinnoh VI", 307: "Sinnoh VII", 308: "Sinnoh VIII"
 		}.get(GameData.adventure_current_episode, str(GameData.adventure_current_episode))
-		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 Basic Pokémon for Ep. %s (⏫ = Evolution ready).", "Elige 1 a 3 Básicos para el Ep. %s (⏫ = Evolución lista).") % ep_roman
+		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 Pokémon (highest unlocked form) — starts Basic & evolves only to that form.", "Elige 1 a 3 Pokémon (fase máxima desbloqueada) — inician en Básico y solo evolucionan a esa forma.")
 	elif GameData.campaign_submode == "LAKE_OF_RAGE":
 		team_select_title.text = "🌊 EL LAGO DE LA FURIA"
 		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 Pokémon for the Boss Event (All allowed).", "Elige 1 a 3 Pokémon para el Jefe (Todos permitidos).")
@@ -6053,7 +6072,7 @@ func open_team_select_for_campaign() -> void:
 		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 fully evolved Pokémon (Legendaries banned).", "Elige 1 a 3 Pokémon en su fase final (sin Legendarios).")
 	else:
 		team_select_title.text = "🏟️ POKÉMON STADIUM TEAM"
-		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 Basic Pokémon (⏫ = Evolution ready).", "Elige 1 a 3 Pokémon Básicos (⏫ = Evolución lista).")
+		team_select_subtitle.text = GameData.tr_text("Choose 1 to 3 Pokémon (highest unlocked form) — starts Basic & evolves only to that form.", "Elige 1 a 3 Pokémon (fase máxima desbloqueada) — inician en Básico y solo evolucionan a esa forma.")
 	team_select_tabs.visible = false
 	
 	# Cargar selección del equipo de la campaña activa
@@ -6092,8 +6111,10 @@ func open_team_select_for_campaign() -> void:
 						if selected_player_ids.size() - 1 < 3:
 							selected_player_held_items[selected_player_ids.size() - 1] = str(p.get("held_item", ""))
 				else:
-					if not is_legendary:
-						selected_player_ids.append(pid)
+					var sel_tid = int(p.get("target_evo_id", -1))
+					var use_tid = sel_tid if (sel_tid != -1 and GameData.is_valid_evolution_mode_target(sel_tid, true, false)) else pid
+					if GameData.is_valid_evolution_mode_target(use_tid, true, false):
+						selected_player_ids.append(use_tid)
 						if selected_player_ids.size() - 1 < 3:
 							selected_player_held_items[selected_player_ids.size() - 1] = str(p.get("held_item", ""))
 	# If starting a fresh run, selected_player_ids is cleanly empty so the player can choose freely
@@ -6663,9 +6684,14 @@ func update_campaign_ui() -> void:
 		top_row.add_child(top_lbl)
 		
 		var stage_lbl = Label.new()
-		stage_lbl.text = "• %s" % p_stage
+		var target_evo_disp = GameData.get_target_evo_display_name(p)
+		if target_evo_disp != "":
+			stage_lbl.text = "➜ %s" % target_evo_disp
+			stage_lbl.add_theme_color_override("font_color", Color("#69F0AE"))
+		else:
+			stage_lbl.text = "• %s" % p_stage
+			stage_lbl.add_theme_color_override("font_color", Color("#90A4AE"))
 		stage_lbl.add_theme_font_size_override("font_size", 10)
-		stage_lbl.add_theme_color_override("font_color", Color("#90A4AE"))
 		top_row.add_child(stage_lbl)
 		
 		var h_item_id = str(p.get("held_item", ""))
@@ -6730,7 +6756,7 @@ func update_campaign_ui() -> void:
 		exp_bar.show_percentage = false
 		
 		var cur_exp = int(p.get("current_exp", 0))
-		var req_exp = GameData.get_pokemon_required_exp(int(p.get("id", -1)))
+		var req_exp = GameData.get_required_exp_for_team_member(p)
 		
 		var exp_lbl = Label.new()
 		exp_lbl.add_theme_font_size_override("font_size", 10)
@@ -6749,12 +6775,10 @@ func update_campaign_ui() -> void:
 		exp_fill.set_corner_radius_all(3)
 		exp_bar.add_theme_stylebox_override("fill", exp_fill)
 		
-		var evo_opts = GameData.get_evolution_options(int(p["id"]), true)
+		var evo_opts = GameData.get_evolution_options_for_team_member(p)
 		var stone_req_tag = ""
-		if evo_opts.size() == 1:
-			stone_req_tag = "%dx %s" % [int(evo_opts[0].get("stone_count", 1)), str(evo_opts[0].get("stone_name", "Stone"))]
-		elif evo_opts.size() > 1:
-			stone_req_tag = "%dx Stone (%d Branches)" % [int(evo_opts[0].get("stone_count", 1)), evo_opts.size()]
+		if not evo_opts.is_empty():
+			stone_req_tag = "%dx %s ➜ %s" % [int(evo_opts[0].get("stone_count", 1)), str(evo_opts[0].get("stone_name", "Stone")), str(evo_opts[0].get("to_name", ""))]
 
 		if req_exp <= 0 or evo_opts.is_empty():
 			exp_bar.max_value = 1
@@ -8156,7 +8180,7 @@ func _refresh_camp_bag_items_ui() -> void:
 			var team = GameData.get_active_campaign_team_state()
 			for tidx in range(team.size()):
 				var tp = team[tidx]
-				var topts = GameData.get_evolution_options(int(tp.get("id", -1)), true)
+				var topts = GameData.get_evolution_options_for_team_member(tp)
 				for topt in topts:
 					if str(topt.get("stone_type", "")) == st_type:
 						match_team_idx = tidx
@@ -9149,7 +9173,7 @@ func _open_camp_evolution_selector(team_idx: int) -> void:
 		return
 	var p = team[team_idx]
 	var cid = int(p.get("id", -1))
-	var opts = GameData.get_evolution_options(cid, true)
+	var opts = GameData.get_evolution_options_for_team_member(p)
 	if opts.is_empty():
 		return
 		
@@ -9163,7 +9187,8 @@ func _open_camp_evolution_selector(team_idx: int) -> void:
 	var head_row = HBoxContainer.new()
 	head_row.add_theme_constant_override("separation", 8)
 	var title_lbl = Label.new()
-	title_lbl.text = "✨ EVOLVE %s (%s)" % [str(p.get("name", "Pokémon")).to_upper(), str(p.get("stage", "Basic"))]
+	var single_to_name = str(opts[0].get("to_name", "Evolution")).to_upper()
+	title_lbl.text = "✨ %s ➜ %s" % [str(p.get("name", "Pokémon")).to_upper(), single_to_name]
 	title_lbl.add_theme_font_size_override("font_size", 16)
 	title_lbl.add_theme_color_override("font_color", Color("#FFD700"))
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9178,9 +9203,12 @@ func _open_camp_evolution_selector(team_idx: int) -> void:
 	
 	var cur_gold = GameData.get_active_campaign_gold()
 	var cur_exp = int(p.get("current_exp", 0))
-	var req_exp = GameData.get_pokemon_required_exp(cid)
+	var req_exp = GameData.get_required_exp_for_team_member(p)
 	var sub_lbl = Label.new()
-	sub_lbl.text = "💰 Gold: %d G  |  🌟 EXP: %d / %d  |  Choose evolution branch & use required Stone(s):" % [cur_gold, cur_exp, req_exp]
+	sub_lbl.text = GameData.tr_text(
+		"💰 Gold: %d G  |  🌟 EXP: %d / %d  |  Use the required Evolution Stone to evolve:",
+		"💰 Oro: %d G  |  🌟 EXP: %d / %d  |  Usa la Piedra Evolutiva requerida para evolucionar:"
+	) % [cur_gold, cur_exp, req_exp]
 	sub_lbl.add_theme_font_size_override("font_size", 11)
 	sub_lbl.add_theme_color_override("font_color", Color("#80DEEA"))
 	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -9841,27 +9869,29 @@ func build_team_select_cards_grid() -> void:
 	# Tanto jugador como rival/jugador 2 solo usan cartas desbloqueadas en el perfil
 	var pool = cards_data
 	if team_select_mode == "ONLINE_TOURNEY":
+		var allowed_ids = GameData.get_evolution_mode_selectable_ids(false, false)
+		var allowed_set := {}
+		for aid in allowed_ids:
+			var t_path = GameData.get_evolution_path_from_root(aid)
+			var root_id = t_path[0] if not t_path.is_empty() else aid
+			var cat_role = GameData.get_pokemon_tourney_slot_category(root_id)
+			if cat_role in ["HIGH_BASIC", "MID_EVO", "HIGH_ACE"]:
+				allowed_set[aid] = true
 		var allowed_pool = []
 		for c in cards_data:
 			var cid = int(c.get("id", -1))
-			if not GameData.is_pokemon_unlocked(cid):
-				continue
-			var cat_role = GameData.get_pokemon_tourney_slot_category(cid)
-			if cat_role in ["HIGH_BASIC", "MID_EVO", "HIGH_ACE"]:
+			if allowed_set.has(cid):
 				allowed_pool.append(c)
 		pool = allowed_pool
 	elif team_select_mode == "ONLINE_COOP":
+		var coop_ids = GameData.get_evolution_mode_selectable_ids(true, true)
+		var coop_set := {}
+		for aid in coop_ids:
+			coop_set[aid] = true
 		var allowed_pool = []
 		for c in cards_data:
 			var cid = int(c.get("id", -1))
-			if not GameData.is_pokemon_unlocked(cid):
-				continue
-			if cid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_CARD_ID, GameData.RED_GYARADOS_BOSS_ID]:
-				continue
-			if not GameData.is_valid_tournament_rival_id(cid, true):
-				continue
-			var st = str(c.get("stage", "Basic")).strip_edges().to_lower()
-			if st == "basic":
+			if coop_set.has(cid):
 				allowed_pool.append(c)
 		pool = allowed_pool
 	elif team_select_mode == "CAMPAIGN":
@@ -9893,14 +9923,13 @@ func build_team_select_cards_grid() -> void:
 					continue
 				allowed_pool.append(c)
 		else:
+			var evo_ids = GameData.get_evolution_mode_selectable_ids(true, false)
+			var evo_set := {}
+			for aid in evo_ids:
+				evo_set[aid] = true
 			for c in pool:
 				var cid = int(c.get("id", -1))
-				if cid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_CARD_ID, GameData.RED_GYARADOS_BOSS_ID]:
-					continue
-				var st = str(c.get("stage", "Basic")).strip_edges().to_lower()
-				var r = str(c.get("rarity", "Common")).strip_edges().to_lower()
-				var is_legendary = (r in ["legendary", "legendaria", "legendario", "ur", "ultra rare", "boss", "special"]) or (st in ["legendary", "boss", "special"])
-				if st == "basic" and not is_legendary:
+				if evo_set.has(cid):
 					allowed_pool.append(c)
 		pool = allowed_pool
 	# Pestañas por región + buscador por nombre / Nº Pokédex
@@ -10105,8 +10134,9 @@ func build_team_select_cards_grid() -> void:
 		stats_lbl.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95))
 		cell_vbox.add_child(stats_lbl)
 		
-		# 4. Indicador de Evolución para Torneo según cartas disponibles en tu colección
-		if team_select_mode == "CAMPAIGN":
+		# 4. Indicador de Evolución para modos con evolución (Aventura, Stadium, Co-op 2v2, Torneo Online)
+		var show_evo_badge = (team_select_mode in ["ONLINE_COOP", "ONLINE_TOURNEY"]) or (team_select_mode == "CAMPAIGN" and not (GameData.campaign_submode in ["CHAOS", "CHAMPIONSHIP", "LAKE_OF_RAGE", "PSYCHIC_DUEL", "CELESTIAL_FLIGHT", "PRIMAL_CALL"]))
+		if show_evo_badge:
 			cell_vbox.custom_minimum_size = Vector2(106, 208)
 			var evo_info = GameData.get_pokemon_evolution_chain_status(cid)
 			var evo_color = Color(evo_info.get("color_hex", "#78909C"))
@@ -10360,17 +10390,10 @@ func toggle_pokemon_selection(pkmn_id: int) -> void:
 				# All Pokémon unlocked in collection are allowed, boss cards excluded
 				pass
 			else:
-				if st != "basic" or is_legendary:
+				if not GameData.is_valid_evolution_mode_target(pkmn_id, true, false):
 					return
 	elif team_select_mode == "ONLINE_COOP":
-		if not GameData.is_pokemon_unlocked(pkmn_id):
-			return
-		if pkmn_id in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_CARD_ID, GameData.RED_GYARADOS_BOSS_ID]:
-			return
-		if not GameData.is_valid_tournament_rival_id(pkmn_id, true):
-			return
-		var cat_c = GameData.pokemon_catalog.get(pkmn_id, {})
-		if str(cat_c.get("stage", "Basic")).strip_edges().to_lower() != "basic":
+		if not GameData.is_valid_evolution_mode_target(pkmn_id, true, true):
 			return
 	var is_player = (team_select_mode in ["CAMPAIGN", "ONLINE_TOURNEY", "ONLINE_COOP"] or current_team_tab == "PLAYER")
 	var team = selected_player_ids if is_player else selected_enemy_ids
@@ -10411,8 +10434,12 @@ func update_team_select_ui() -> void:
 					clean_ids.append(cid)
 			elif GameData.campaign_submode in ["LAKE_OF_RAGE", "PSYCHIC_DUEL", "CELESTIAL_FLIGHT", "PRIMAL_CALL"]:
 				clean_ids.append(cid)
+			elif GameData.campaign_submode == "CHAMPIONSHIP":
+				var ev_to_c = str(cat.get("evolves_to", "")).strip_edges()
+				if not is_leg and ev_to_c == "":
+					clean_ids.append(cid)
 			else:
-				if st == "basic" and not is_leg:
+				if GameData.is_valid_evolution_mode_target(cid, true, false):
 					clean_ids.append(cid)
 		if clean_ids.size() != selected_player_ids.size():
 			selected_player_ids = clean_ids
@@ -10425,8 +10452,8 @@ func update_team_select_ui() -> void:
 			qb_mode_row.visible = false
 		team_select_title.text = GameData.tr_text("🤝 CO-OP 2v2 TEAM (3 PKMN)", "🤝 EQUIPO CO-OP 2v2 (3 PKMN)")
 		team_select_subtitle.text = GameData.tr_text(
-			"Choose 3 BASIC Pokémon (Legendaries banned). You & your partner each command 1 active Pokémon on field (4 active total)! Max 3 bag items.",
-			"Elige 3 Pokémon BÁSICOS (sin Legendarios). Tú y tu compañero usan 1 Pokémon activo cada uno en campo (¡4 activos a la vez!). Mochila máx. 3."
+			"Choose 3 Pokémon (highest unlocked form, no Legendaries) — they start Basic & evolve only to your chosen form!",
+			"Elige 3 Pokémon (fase máxima desbloqueada, sin Legendarios) — ¡inician en Básico y solo evolucionan a la forma elegida!"
 		)
 		btn_tab_player.text = GameData.tr_text("🤝 Your Team (%d/3)", "🤝 Tu Equipo (%d/3)") % selected_player_ids.size()
 		btn_tab_enemy.visible = false
@@ -10440,8 +10467,8 @@ func update_team_select_ui() -> void:
 		var c3 = "✅" if bool(val_res["has_high_ace"]) else "❌"
 		team_select_title.text = GameData.tr_text("🏆 ONLINE TOURNEY TEAM", "🏆 EQUIPO TORNEO ONLINE")
 		team_select_subtitle.text = GameData.tr_text(
-			"%s 1. High-Stat Basic (Tier A)  |  %s 2. Mid-Tier 2–3 Phase Basic\n%s 3. Legendary or High-Tier (S/S+) 3-Phase Basic (Unevolved!)",
-			"%s 1. Básico Stats Altos (Tier A)  |  %s 2. Básico 2–3 Fases Tier Medio\n%s 3. Legendario o Básico 3 Fases Tier Alto (S/S+, ¡sin evolucionar!)"
+			"%s 1. High-Stat Basic (Tier A)  |  %s 2. Mid-Tier 2–3 Phase Line\n%s 3. Legendary or High-Tier (S/S+) 3-Phase Line (starts Basic ➜ chosen form!)",
+			"%s 1. Básico Stats Altos (Tier A)  |  %s 2. Línea 2–3 Fases Tier Medio\n%s 3. Legendario o Línea 3 Fases Tier Alto (¡inician Básico ➜ forma elegida!)"
 		) % [c1, c2, c3]
 		btn_tab_player.text = GameData.tr_text("🏆 Tourney Team (%d/3)", "🏆 Equipo Torneo (%d/3)") % selected_player_ids.size()
 		btn_tab_enemy.visible = false
@@ -10855,21 +10882,7 @@ func _on_start_battle_pressed() -> void:
 		elif GameData.campaign_submode == "ADVENTURE":
 			for pid in selected_player_ids:
 				var cid = int(pid)
-				if not GameData.is_pokemon_unlocked(cid) or cid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_BOSS_ID]:
-					return
-				var cat = GameData.pokemon_catalog.get(cid)
-				if not cat:
-					return
-				var r = str(cat.get("rarity", "Common")).strip_edges().to_lower()
-				var st = str(cat.get("stage", "Basic")).strip_edges().to_lower()
-				var ev_from = str(cat.get("evolves_from", "")).strip_edges()
-				var is_leg = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-				var in_current_team = false
-				for cur_p in GameData.adventure_player_team_state:
-					if int(cur_p.get("id", -1)) == cid:
-						in_current_team = true
-						break
-				if (st != "basic" and not in_current_team) or is_leg:
+				if not GameData.is_valid_evolution_mode_target(cid, true, false):
 					return
 			GameData.player_team_held_items = selected_player_held_items.duplicate()
 			GameData.change_adventure_team(selected_player_ids, selected_player_held_items)
@@ -10899,21 +10912,7 @@ func _on_start_battle_pressed() -> void:
 		else:
 			for pid in selected_player_ids:
 				var cid = int(pid)
-				if not GameData.is_pokemon_unlocked(cid) or cid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_BOSS_ID]:
-					return
-				var cat = GameData.pokemon_catalog.get(cid)
-				if not cat:
-					return
-				var r = str(cat.get("rarity", "Common")).strip_edges().to_lower()
-				var st = str(cat.get("stage", "Basic")).strip_edges().to_lower()
-				var ev_from = str(cat.get("evolves_from", "")).strip_edges()
-				var is_leg = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-				var in_current_team = false
-				for cur_p in GameData.campaign_player_team_state:
-					if int(cur_p.get("id", -1)) == cid:
-						in_current_team = true
-						break
-				if (st != "basic" and not in_current_team) or is_leg:
+				if not GameData.is_valid_evolution_mode_target(cid, true, false):
 					return
 			GameData.player_team_held_items = selected_player_held_items.duplicate()
 			GameData.change_campaign_team(selected_player_ids, selected_player_held_items)
@@ -12515,6 +12514,65 @@ func _setup_shop_sections() -> void:
 	hh_vbox.add_child(hh_rates)
 	hid_header_card.add_child(hh_vbox)
 	hidden_shop_container.add_child(hid_header_card)
+
+	# Late-Game Rare Candy Exchanges (400 Candies -> 1 Mint | 500 Candies -> 1 Special Booster Pack)
+	var candy_ex_row = HBoxContainer.new()
+	candy_ex_row.name = "HiddenCandyExchangeRow"
+	candy_ex_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	candy_ex_row.add_theme_constant_override("separation", 6)
+
+	btn_hidden_candy_mint = Button.new()
+	btn_hidden_candy_mint.name = "BtnCandyMint"
+	btn_hidden_candy_mint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_hidden_candy_mint.custom_minimum_size = Vector2(0, 34)
+	btn_hidden_candy_mint.clip_text = true
+	btn_hidden_candy_mint.add_theme_font_size_override("font_size", 10)
+	btn_hidden_candy_mint.pressed.connect(func():
+		var m_res = GameData.buy_mint_with_candies()
+		var is_es_m = GameData.is_spanish()
+		if bool(m_res.get("success", false)):
+			GameData.play_combat_sfx("purchase")
+			if shop_feedback_lbl:
+				shop_feedback_lbl.text = ("🍃 ¡Menta adquirida por %d 🍬! (Mentas totales: %d)" if is_es_m else "🍃 Purchased 1 Mint for %d 🍬! (Total Mints: %d)") % [GameData.CANDY_MINT_COST, int(m_res.get("mints", 0))]
+				shop_feedback_lbl.modulate = Color(0.35, 1.0, 0.55)
+				shop_feedback_lbl.visible = true
+			_update_shop_currencies()
+			_update_lobby_header_badge()
+			_populate_hidden_shop_view()
+		else:
+			if shop_feedback_lbl:
+				shop_feedback_lbl.text = ("❌ Necesitas %d 🍬 Rare Candies para comprar 1 Menta." if is_es_m else "❌ Requires %d 🍬 Rare Candies to buy 1 Mint.") % GameData.CANDY_MINT_COST
+				shop_feedback_lbl.modulate = Color(1.0, 0.45, 0.45)
+				shop_feedback_lbl.visible = true
+	)
+	candy_ex_row.add_child(btn_hidden_candy_mint)
+
+	btn_hidden_candy_special_pack = Button.new()
+	btn_hidden_candy_special_pack.name = "BtnCandySpecialPack"
+	btn_hidden_candy_special_pack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_hidden_candy_special_pack.custom_minimum_size = Vector2(0, 34)
+	btn_hidden_candy_special_pack.clip_text = true
+	btn_hidden_candy_special_pack.add_theme_font_size_override("font_size", 10)
+	btn_hidden_candy_special_pack.pressed.connect(func():
+		var sp_res = GameData.buy_special_pack_with_candies()
+		var is_es_sp = GameData.is_spanish()
+		if bool(sp_res.get("success", false)):
+			var opened_sp: Array = sp_res.get("cards", [])
+			refresh_cards_data_from_catalog()
+			_update_lobby_header_badge()
+			_update_shop_currencies()
+			_populate_hidden_shop_view()
+			if not opened_sp.is_empty():
+				selected_booster_pack_id = "special"
+				_show_pack_reveal_ui(opened_sp)
+		else:
+			if shop_feedback_lbl:
+				shop_feedback_lbl.text = ("❌ Necesitas %d 🍬 Rare Candies para abrir un Sobre Especial." if is_es_sp else "❌ Requires %d 🍬 Rare Candies to open a Special Pack.") % GameData.CANDY_SPECIAL_PACK_COST
+				shop_feedback_lbl.modulate = Color(1.0, 0.45, 0.45)
+				shop_feedback_lbl.visible = true
+	)
+	candy_ex_row.add_child(btn_hidden_candy_special_pack)
+	hidden_shop_container.add_child(candy_ex_row)
 	
 	# Region buttons row for Hidden Shop
 	var hid_region_row = HBoxContainer.new()
@@ -12926,6 +12984,20 @@ func _populate_hidden_shop_view() -> void:
 	for k in hidden_filter_buttons:
 		var btn = hidden_filter_buttons[k]
 		btn.modulate = Color(1.3, 1.2, 0.4) if k == hidden_shop_filter else Color(0.85, 0.85, 0.85)
+
+	var is_es_hid = GameData.is_spanish()
+	if btn_hidden_candy_mint:
+		var can_mint_c = GameData.player_rare_candies >= GameData.CANDY_MINT_COST
+		btn_hidden_candy_mint.text = ("🍃 Menta (%d 🍬)" if is_es_hid else "🍃 Mint (%d 🍬)") % GameData.CANDY_MINT_COST
+		btn_hidden_candy_mint.tooltip_text = ("Canjea %d Rare Candies por 1 Menta de Naturaleza (tienes %d)" if is_es_hid else "Exchange %d Rare Candies for 1 Nature Mint (owned: %d)") % [GameData.CANDY_MINT_COST, GameData.player_mints]
+		btn_hidden_candy_mint.disabled = not can_mint_c
+		GameData.apply_gba_button_style(btn_hidden_candy_mint, Color("#166534") if can_mint_c else Color("#1E293B"), Color("#4ADE80") if can_mint_c else Color("#475569"))
+	if btn_hidden_candy_special_pack:
+		var can_sp_c = GameData.player_rare_candies >= GameData.CANDY_SPECIAL_PACK_COST
+		btn_hidden_candy_special_pack.text = ("✨ Sobre Especial (%d 🍬)" if is_es_hid else "✨ Special Pack (%d 🍬)") % GameData.CANDY_SPECIAL_PACK_COST
+		btn_hidden_candy_special_pack.tooltip_text = ("Canjea %d Rare Candies por 1 Sobre Especial (5 cartas · última garantizada 85%% Epic / 15%% Legendary)" if is_es_hid else "Exchange %d Rare Candies for 1 Special Pack (5 cards · final card guaranteed 85%% Epic / 15%% Legendary)") % GameData.CANDY_SPECIAL_PACK_COST
+		btn_hidden_candy_special_pack.disabled = not can_sp_c
+		GameData.apply_gba_button_style(btn_hidden_candy_special_pack, Color("#7E22CE") if can_sp_c else Color("#1E293B"), Color("#FACC15") if can_sp_c else Color("#475569"))
 
 	var sorted_list = get_sorted_cards(shop_catalog_cards, "DEX")
 	var matching_cards: Array = []
@@ -13774,6 +13846,7 @@ func _on_open_selected_pack_pressed() -> void:
 	refresh_cards_data_from_catalog()
 	_update_lobby_header_badge()
 	_update_shop_currencies()
+	_update_shop_showcase_and_rates()
 	_show_pack_reveal_ui(opened)
 
 func _on_shop_pressed() -> void:
@@ -13831,6 +13904,26 @@ func _update_shop_showcase_and_rates() -> void:
 			item_box.add_child(rate_lbl)
 			
 			rates_grid.add_child(item_box)
+		# Subtle Legendary Pity + Duplicate Protection indicator
+		var rates_parent = rates_grid.get_parent()
+		if rates_parent:
+			var pity_lbl = rates_parent.get_node_or_null("LegendaryPityLbl") as Label
+			if pity_lbl == null:
+				pity_lbl = Label.new()
+				pity_lbl.name = "LegendaryPityLbl"
+				pity_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				pity_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				pity_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				pity_lbl.add_theme_font_size_override("font_size", 9)
+				pity_lbl.add_theme_color_override("font_color", Color("#FDE047"))
+				rates_parent.add_child(pity_lbl)
+				rates_parent.move_child(pity_lbl, rates_grid.get_index() + 1)
+			var cur_pity = mini(GameData.packs_since_last_legendary, GameData.LEGENDARY_PITY_THRESHOLD)
+			var max_pity = GameData.LEGENDARY_PITY_THRESHOLD + 1
+			pity_lbl.text = GameData.tr_text(
+				"✨ Legendary Protection: %d/%d packs (Guaranteed on #%d · 65%% anti-dupe if stock ≥2)",
+				"✨ Protección Legendaria: %d/%d sobres (Garantizado en el #%d · 65%% anti-duplicado con stock ≥2)"
+			) % [cur_pity, max_pity, max_pity]
 
 	# 3. Featured Showcase Cards (Rotating Epic & Legendary Foils for this region)
 	if showcase_header:
@@ -16707,6 +16800,8 @@ func _show_login_screen() -> void:
 								_update_lobby_header_badge()
 								refresh_cards_data_from_catalog()
 								print("[Main] Auto-restored cloud profile on Web for %s (%s)!" % [GameData.profile_name, rem_email])
+								if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+									_start_tutorial_flow_or_settings()
 							else:
 								if is_instance_valid(profile_detected_lbl):
 									profile_detected_lbl.text = "👤 Welcome to Pokémon Battle Frontier!"
@@ -16847,8 +16942,10 @@ func _on_google_oauth_completed(success: bool, email: String, display_name: Stri
 			_update_lobby_header_badge()
 			refresh_cards_data_from_catalog()
 			print("[Main] Google OAuth: Profile loaded from Cloud for %s (%s)!" % [GameData.profile_name, email])
-			if GameData.can_claim_welcome_gift():
-				_show_welcome_notification()
+			if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+				_start_tutorial_flow_or_settings()
+			else:
+				_check_pending_achievement_notifications()
 		else:
 			# New account in Google Cloud
 			var chosen_alias = display_name if not display_name.is_empty() else email.split("@")[0].capitalize()
@@ -16875,8 +16972,10 @@ func _on_google_oauth_completed(success: bool, email: String, display_name: Stri
 					login_modal.visible = false
 					_update_lobby_header_badge()
 					refresh_cards_data_from_catalog()
-					if GameData.can_claim_welcome_gift():
-						_show_welcome_notification()
+					if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+						_start_tutorial_flow_or_settings()
+					else:
+						_check_pending_achievement_notifications()
 					print("[Main] Google OAuth: Profile created and synced for %s (%s)!" % [chosen_alias, email])
 				else:
 					if cloud_feedback_lbl:
@@ -17273,8 +17372,10 @@ func _load_cloud_profile_and_enter(email: String, is_authenticated: bool = false
 			_update_lobby_header_badge()
 			refresh_cards_data_from_catalog()
 			print("[Main] Profile loaded from Google Cloud for %s (%s)!" % [GameData.profile_name, email])
-			if GameData.can_claim_welcome_gift():
-				_show_welcome_notification()
+			if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+				_start_tutorial_flow_or_settings()
+			else:
+				_check_pending_achievement_notifications()
 		else:
 			# Si el usuario ya fue autenticado (por contraseña o Firebase Auth) pero aún no tenía documento en Firestore
 			# (por ejemplo, verificó su correo externamente en el navegador o móvil y acaba de iniciar sesión por primera vez):
@@ -19264,10 +19365,22 @@ func _refresh_achievements_ui() -> void:
 
 # --- MODAL NOTIFICACIÓN AUTOMÁTICA DE LOGRO DESBLOQUEADO (EN LOBBY) ---
 func _check_pending_achievement_notifications() -> void:
+	if login_modal != null and login_modal.visible:
+		return
+	if settings_modal != null and settings_modal.visible:
+		return
+	if not GameData.tutorial_completed and GameData.tutorial_step == 1 and not GameData.initial_settings_shown:
+		return
 	if not GameData.has_pending_achievement_notifications():
+		if _pending_tutorial_after_achievements:
+			_pending_tutorial_after_achievements = false
+			if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+				_show_tutorial_step1_intro_guidance()
 		return
 	if achievement_notif_modal != null and achievement_notif_modal.visible:
 		return
+	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+		_pending_tutorial_after_achievements = true
 	var ach = GameData.peek_pending_achievement_notification()
 	if not ach.is_empty():
 		_show_achievement_notification_modal(ach)
@@ -19319,7 +19432,8 @@ func _setup_achievement_notif_modal() -> void:
 	
 	# Banner superior
 	var header_lbl = Label.new()
-	header_lbl.text = "🏆 ¡" + GameData.tr_text("ACHIEVEMENT UNLOCKED!", "LOGRO DESBLOQUEADO!") + " 🏆"
+	header_lbl.name = "AchNotifHeaderLbl"
+	header_lbl.text = "🏆 " + GameData.tr_text("ACHIEVEMENT UNLOCKED!", "¡LOGRO DESBLOQUEADO!") + " 🏆"
 	header_lbl.add_theme_font_size_override("font_size", 16)
 	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
 	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -19377,6 +19491,7 @@ func _setup_achievement_notif_modal() -> void:
 	rew_hbox.add_child(rew_vbox)
 	
 	var rew_tag = Label.new()
+	rew_tag.name = "AchNotifRewTagLbl"
 	rew_tag.text = "👑 " + GameData.tr_text("EXCLUSIVE REWARD OBTAINED!", "¡RECOMPENSA EXCLUSIVA OBTENIDA!")
 	rew_tag.add_theme_font_size_override("font_size", 10)
 	rew_tag.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
@@ -19415,6 +19530,18 @@ func _show_achievement_notification_modal(ach: Dictionary) -> void:
 	var rew_name = GameData.tr_text(str(ach.get("reward_name_en", ach.get("reward_name", ""))), str(ach.get("reward_name", "")))
 	var rew_desc = GameData.tr_text(str(ach.get("reward_desc_en", ach.get("reward_desc", ""))), str(ach.get("reward_desc", "")))
 	var rew_id = str(ach.get("reward_id", ""))
+
+	var hdr_l = achievement_notif_modal.find_child("AchNotifHeaderLbl", true, false) as Label
+	if hdr_l:
+		hdr_l.text = "🏆 " + GameData.tr_text("ACHIEVEMENT UNLOCKED!", "¡LOGRO DESBLOQUEADO!") + " 🏆"
+	var tag_l = achievement_notif_modal.find_child("AchNotifRewTagLbl", true, false) as Label
+	if tag_l:
+		tag_l.text = "👑 " + GameData.tr_text("EXCLUSIVE REWARD OBTAINED!", "¡RECOMPENSA EXCLUSIVA OBTENIDA!")
+	if btn_claim_achievement_notif:
+		if _pending_tutorial_after_achievements and GameData.pending_achievement_notifications.size() <= 1:
+			btn_claim_achievement_notif.text = GameData.tr_text("🚀 Start Tutorial! ➡️", "🚀 ¡Iniciar Tutorial! ➡️")
+		else:
+			btn_claim_achievement_notif.text = "✨ " + GameData.tr_text("AWESOME!", "¡GENIAL!")
 	
 	achievement_notif_title_lbl.text = "✨ %s ✨" % title_text
 	achievement_notif_desc_lbl.text = desc_text
@@ -20691,7 +20818,8 @@ func _open_team_select_for_online_coop() -> void:
 	if not GameData.coop_my_team_state.is_empty():
 		var cur_ids: Array[int] = []
 		for p in GameData.coop_my_team_state:
-			cur_ids.append(int(p.get("id", 0)))
+			var t_id = int(p.get("target_evo_id", -1))
+			cur_ids.append(t_id if t_id != -1 else int(p.get("id", 0)))
 		if bool(GameData.validate_coop_team(cur_ids)["ok"]):
 			selected_player_ids.assign(cur_ids)
 	btn_tab_player.button_pressed = true
@@ -20735,7 +20863,10 @@ func _open_team_select_for_online_tourney() -> void:
 	current_team_tab = "PLAYER"
 	selected_player_ids.clear()
 	if not GameData.online_tourney_team_state.is_empty():
-		var cur_ids = GameData.get_online_tourney_team_ids()
+		var cur_ids: Array[int] = []
+		for p in GameData.online_tourney_team_state:
+			var t_id = int(p.get("target_evo_id", -1))
+			cur_ids.append(t_id if t_id != -1 else int(p.get("id", 0)))
 		if bool(GameData.validate_online_tourney_team(cur_ids)["valid"]):
 			selected_player_ids.assign(cur_ids)
 	btn_tab_player.button_pressed = true
@@ -21354,8 +21485,8 @@ func _render_tourney_camp_view() -> void:
 		var p = team_state[i]
 		var cid = int(p.get("id", 0))
 		var cur_exp = int(p.get("current_exp", 0))
-		var max_exp = int(p.get("max_exp", 0))
-		var next_evos = GameData.get_tourney_next_evo_options(cid)
+		var max_exp = GameData.get_required_exp_for_team_member(p)
+		var next_evos = GameData.get_evolution_options_for_team_member(p)
 		var can_evolve = (max_exp > 0 and cur_exp >= max_exp and not next_evos.is_empty())
 
 		var pc = PanelContainer.new()
@@ -21389,8 +21520,10 @@ func _render_tourney_camp_view() -> void:
 		hb.add_child(ivb)
 
 		var role_txt = GameData.tr_text("👑 LEADER", "👑 LÍDER") if i == 0 else (GameData.tr_text("🔄 BENCH %d", "🔄 BANCA %d") % i)
+		var t_evo_s = GameData.get_target_evo_display_name(p)
+		var target_sfx = (" ➜ %s" % t_evo_s) if t_evo_s != "" else ""
 		var nl = Label.new()
-		nl.text = "%s  •  %s (%s)" % [str(p.get("name", "PKMN")), role_txt, str(p.get("stage", "Basic"))]
+		nl.text = "%s%s  •  %s (%s)" % [str(p.get("name", "PKMN")), target_sfx, role_txt, str(p.get("stage", "Basic"))]
 		nl.add_theme_font_size_override("font_size", 13)
 		nl.add_theme_color_override("font_color", Color("#FBBF24") if i == 0 else Color.WHITE)
 		ivb.add_child(nl)
@@ -21436,16 +21569,17 @@ func _render_tourney_camp_view() -> void:
 		btn_col.add_child(btn_insp)
 
 		if can_evolve:
+			var next_evo_id: int = int(next_evos[0].get("to_id", -1))
+			var next_evo_nm: String = str(next_evos[0].get("to_name", ""))
 			var btn_evo = Button.new()
-			btn_evo.text = GameData.tr_text("✨ EVOLVE!", "✨ ¡EVOLUCIONAR!")
-			btn_evo.custom_minimum_size = Vector2(115, 34)
+			btn_evo.text = ("✨ ➜ %s!" % next_evo_nm) if next_evo_nm != "" else GameData.tr_text("✨ EVOLVE!", "✨ ¡EVOLUCIONAR!")
+			btn_evo.custom_minimum_size = Vector2(128, 34)
 			btn_evo.add_theme_font_size_override("font_size", 11)
 			_apply_retro_button_style(btn_evo, Color(0.55, 0.22, 0.72), Color("#E879F9"), false)
 			var evo_idx = i
-			var ev_opts = next_evos
 			btn_evo.pressed.connect(func():
-				if ev_opts.size() == 1:
-					GameData.evolve_online_tourney_member(evo_idx, int(ev_opts[0]["id"]))
+				if next_evo_id != -1:
+					GameData.evolve_online_tourney_member(evo_idx, next_evo_id)
 					GameData.play_combat_sfx("power up.wav")
 					if not my_match.is_empty():
 						var m_i_sync = int(my_match.get("idx", -1))
@@ -21454,8 +21588,6 @@ func _render_tourney_camp_view() -> void:
 						if already_r and m_i_sync >= 0:
 							OnlineManager.set_tourney_match_ready(m_i_sync, true, GameData.get_online_tourney_team_ids())
 					_refresh_online_tourney_ui()
-				else:
-					_open_tourney_evo_picker(evo_idx, ev_opts)
 			)
 			btn_col.add_child(btn_evo)
 

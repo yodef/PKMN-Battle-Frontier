@@ -622,6 +622,18 @@ var profile_is_logged_in: bool = false
 var profile_created_at: String = ""
 var profile_cloud_key: String = ""
 var profile_welcome_claimed: bool = false
+var profile_is_pioneer: bool = false
+var profile_played_pre_v1: bool = false
+var profile_v1_launch_reset_done: bool = false
+
+func is_v1_launch_active(version_override: String = "") -> bool:
+	var ver_s = (version_override if not version_override.is_empty() else GAME_VERSION).strip_edges().to_lower()
+	if ver_s.begins_with("v"):
+		ver_s = ver_s.substr(1)
+	var parts = ver_s.split(".")
+	if parts.size() > 0 and parts[0].is_valid_int():
+		return int(parts[0]) >= 1
+	return false
 var profile_avatar: String = "leaf"
 var profile_last_activity_at: String = ""
 var profile_last_active_unix: int = 0
@@ -1019,6 +1031,7 @@ var adventure_episode_best_difficulty: Dictionary = {} # { str(ep_id): "EASY" | 
 var stats_hard_wins: int = 0
 var stats_pvp_wins: int = 0
 var stats_pvp_total: int = 0
+var packs_since_last_legendary: int = 0
 
 func normalize_difficulty(diff: String) -> String:
 	var u = diff.strip_edges().to_upper()
@@ -2447,6 +2460,10 @@ func get_achievement_progress(ach_id: String) -> Dictionary:
 		current = stats_battles_won
 	elif a_type == "super_effective_hits":
 		current = stats_super_effective_hits
+	elif a_type == "start_adventure":
+		current = 1 if (is_achievement_unlocked(ach_id) or profile_is_logged_in or not profile_created_at.is_empty()) else 0
+	elif a_type == "pioneer":
+		current = 1 if (is_achievement_unlocked(ach_id) or (profile_is_pioneer and is_v1_launch_active())) else 0
 	var completed = is_achievement_unlocked(ach_id) or (current >= target)
 	var pct = clampf(float(current) / float(max(1, target)), 0.0, 1.0)
 	return {
@@ -2479,6 +2496,12 @@ func unlock_achievement(ach_id: String) -> bool:
 		add_active_campaign_gold(rew_amount)
 	elif rew_type == "diamonds":
 		player_diamonds += rew_amount
+		diamonds_changed.emit(player_diamonds)
+	elif rew_type == "starter_pack":
+		player_diamonds += rew_amount
+		var rew_gold = int(ach.get("reward_gold", 20))
+		if rew_gold > 0:
+			add_active_campaign_gold(rew_gold)
 		diamonds_changed.emit(player_diamonds)
 	elif rew_type == "rare_candies":
 		player_rare_candies += rew_amount
@@ -2516,11 +2539,25 @@ func check_all_achievements() -> Array[String]:
 			is_met = (stats_battles_won >= target)
 		elif a_type == "super_effective_hits":
 			is_met = (stats_super_effective_hits >= target)
+		elif a_type == "start_adventure":
+			is_met = (profile_is_logged_in or not profile_created_at.is_empty())
+		elif a_type == "pioneer":
+			is_met = (profile_is_pioneer and is_v1_launch_active())
 			
 		if is_met:
 			if unlock_achievement(ach_id):
 				newly_unlocked.append(ach_id)
 	return newly_unlocked
+
+func ensure_start_adventure_achievement() -> bool:
+	var unlocked_any := false
+	if not is_achievement_unlocked("start_adventure"):
+		if unlock_achievement("start_adventure"):
+			unlocked_any = true
+	if profile_is_pioneer and is_v1_launch_active() and not is_achievement_unlocked("pioneer_v1"):
+		if unlock_achievement("pioneer_v1"):
+			unlocked_any = true
+	return unlocked_any
 
 func record_campaign_battle_participation() -> void:
 	if is_tutorial_mode:
@@ -2764,6 +2801,149 @@ func get_evolution_target_id(current_id: int) -> int:
 		return first_valid
 	return get_pokemon_id_by_name(evo_name)
 
+# --- EVOLUTION-PATH TARGET SELECTION (CHOOSE HIGHEST UNLOCKED FORM -> STARTS BASIC LOCKED TO PATH) ---
+func get_evolution_path_from_root(target_id: int) -> Array[int]:
+	var path: Array[int] = []
+	if not pokemon_catalog.has(target_id):
+		return path
+	var visited := {}
+	var cur := target_id
+	while cur != -1 and pokemon_catalog.has(cur) and not visited.has(cur):
+		visited[cur] = true
+		path.push_front(cur)
+		var ev_from = str(pokemon_catalog[cur].get("evolves_from", "")).strip_edges()
+		if ev_from == "":
+			break
+		var prev_id = get_pokemon_id_by_name(ev_from)
+		if prev_id == -1:
+			break
+		cur = prev_id
+	return path
+
+func is_valid_evolution_mode_target(target_id: int, exclude_legendary: bool = true, require_coop_valid: bool = false) -> bool:
+	if not pokemon_catalog.has(target_id) or not is_pokemon_unlocked(target_id):
+		return false
+	if target_id in ALL_BOSS_IDS or target_id in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID]:
+		return false
+	var path = get_evolution_path_from_root(target_id)
+	if path.is_empty():
+		return false
+	var root_id = path[0]
+	if root_id in ALL_BOSS_IDS or root_id in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID]:
+		return false
+	var root_d = pokemon_catalog.get(root_id, {})
+	var r_st = str(root_d.get("stage", "Basic")).strip_edges().to_lower()
+	if r_st != "basic":
+		return false
+	var r_rar = str(root_d.get("rarity", "Common")).strip_edges().to_lower()
+	var is_root_leg = (r_rar in ["legendary", "legendaria", "legendario", "ur", "ultra rare", "boss", "special"]) or (r_st in ["legendary", "boss", "special"])
+	if exclude_legendary and is_root_leg:
+		return false
+	if require_coop_valid and not is_valid_tournament_rival_id(root_id, true):
+		return false
+	# Every step from Basic root up to target_id must be unlocked so evolution along the path is always valid
+	for step_id in path:
+		if not is_pokemon_unlocked(step_id):
+			return false
+	return true
+
+func get_evolution_mode_selectable_ids(exclude_legendary: bool = true, require_coop_valid: bool = false) -> Array[int]:
+	var out: Array[int] = []
+	var seen_out := {}
+	for raw_id in pokemon_catalog.keys():
+		var rid: int = int(raw_id)
+		if not is_pokemon_unlocked(rid):
+			continue
+		if rid in ALL_BOSS_IDS or rid in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID]:
+			continue
+		var d = pokemon_catalog[rid]
+		var st = str(d.get("stage", "Basic")).strip_edges().to_lower()
+		var ev_from = str(d.get("evolves_from", "")).strip_edges()
+		if st != "basic" or ev_from != "":
+			continue
+		var rar = str(d.get("rarity", "Common")).strip_edges().to_lower()
+		var is_leg = (rar in ["legendary", "legendaria", "legendario", "ur", "ultra rare", "boss", "special"]) or (st in ["legendary", "boss", "special"])
+		if exclude_legendary and is_leg:
+			continue
+		if require_coop_valid and not is_valid_tournament_rival_id(rid, true):
+			continue
+		# DFS from this Basic root through unlocked evolutions to find highest unlocked form of each branch
+		var stack: Array[int] = [rid]
+		var visited := {}
+		while not stack.is_empty():
+			var cur = stack.pop_back()
+			if visited.has(cur):
+				continue
+			visited[cur] = true
+			var opts = get_evolution_options(cur, true)
+			var unlocked_children: Array[int] = []
+			for opt in opts:
+				var tid = int(opt.get("to_id", -1))
+				if tid != -1 and tid != cur and is_pokemon_unlocked(tid):
+					if tid in ALL_BOSS_IDS or tid in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID]:
+						continue
+					unlocked_children.append(tid)
+			if unlocked_children.is_empty():
+				if not seen_out.has(cur):
+					seen_out[cur] = true
+					out.append(cur)
+			else:
+				for cid_child in unlocked_children:
+					stack.append(cid_child)
+	return out
+
+func get_evolution_options_for_team_member(p: Dictionary) -> Array[Dictionary]:
+	var cid = int(p.get("id", -1))
+	if cid == -1 or not pokemon_catalog.has(cid):
+		return []
+	var all_opts = get_evolution_options(cid, true)
+	if all_opts.is_empty():
+		return []
+	var target_id = int(p.get("target_evo_id", -1))
+	if target_id != -1:
+		if cid == target_id:
+			return []
+		var next_id = -1
+		var raw_path = p.get("evo_path", [])
+		var path: Array[int] = []
+		if raw_path is Array:
+			for step in raw_path:
+				path.append(int(step))
+		if path.is_empty() or not (cid in path) or path[path.size() - 1] != target_id:
+			path = get_evolution_path_from_root(target_id)
+		var pos = path.find(cid)
+		if pos >= 0 and pos + 1 < path.size():
+			next_id = path[pos + 1]
+		if next_id == -1:
+			return []
+		for opt in all_opts:
+			if int(opt.get("to_id", -1)) == next_id:
+				return [opt]
+		return []
+	# Legacy save fallback (no target_evo_id saved): pick single deterministic unlocked option (no branching UI in camp)
+	for opt in all_opts:
+		if bool(opt.get("is_unlocked", false)):
+			return [opt]
+	return [all_opts[0]]
+
+func get_required_exp_for_team_member(p: Dictionary) -> int:
+	var cid = int(p.get("id", -1))
+	if cid == -1:
+		return 0
+	var target_id = int(p.get("target_evo_id", -1))
+	if target_id != -1 and cid == target_id:
+		return 0
+	var opts = get_evolution_options_for_team_member(p)
+	if opts.is_empty():
+		return 0
+	return get_pokemon_required_exp(cid)
+
+func get_target_evo_display_name(p: Dictionary) -> String:
+	var target_id = int(p.get("target_evo_id", -1))
+	if target_id == -1 or target_id == int(p.get("id", -1)):
+		return ""
+	return str(pokemon_catalog.get(target_id, {}).get("name", ""))
+
 func get_pokemon_required_exp(pkmn_id: int) -> int:
 	if not pokemon_catalog.has(pkmn_id):
 		return 0
@@ -2794,6 +2974,36 @@ func get_pokemon_evolution_chain_status(pkmn_id: int) -> Dictionary:
 			"color_hex": "#78909C",
 			"tooltip": "No evolution data available.",
 			"sort_rank": 4
+		}
+
+	# If an evolved target form is displayed in evolution-mode Team Select, show which Basic it starts as!
+	var evo_path = get_evolution_path_from_root(pkmn_id)
+	if evo_path.size() >= 2 and evo_path[0] != pkmn_id:
+		var root_id = evo_path[0]
+		var root_name = str(pokemon_catalog.get(root_id, {}).get("name", "Basic"))
+		var target_name = str(pokemon_catalog.get(pkmn_id, {}).get("name", "PKMN"))
+		var is_s2 = (evo_path.size() >= 3)
+		var path_names: Array[String] = []
+		for sid in evo_path:
+			path_names.append(str(pokemon_catalog.get(sid, {}).get("name", "PKMN")))
+		return {
+			"has_evolution": true,
+			"status": "FULL" if is_s2 else "STAGE1_ONLY",
+			"target1_id": evo_path[1],
+			"target1_name": str(pokemon_catalog.get(evo_path[1], {}).get("name", "Stage 1")),
+			"target1_unlocked": true,
+			"has_stage2": is_s2,
+			"target2_id": evo_path[2] if is_s2 else -1,
+			"target2_name": target_name if is_s2 else "",
+			"target2_unlocked": is_s2,
+			"text_badge": "🥚 %s ➜" % root_name,
+			"icon": "⏫" if is_s2 else "⬆️",
+			"color_hex": "#69F0AE" if is_s2 else "#4DD0E1",
+			"tooltip": tr_text(
+				"Starts as %s and evolves along: %s",
+				"Inicia como %s y evoluciona en ruta: %s"
+			) % [root_name, " ➜ ".join(path_names)],
+			"sort_rank": 1 if is_s2 else 2
 		}
 		
 	var target1_id = get_evolution_target_id(pkmn_id)
@@ -3949,6 +4159,29 @@ func buy_mint_at_camp() -> Dictionary:
 	save_profile()
 	return {"success": true, "mints": player_mints, "cost": MINT_COST_GOLD}
 
+const CANDY_MINT_COST: int = 400
+const CANDY_SPECIAL_PACK_COST: int = 500
+const LEGENDARY_PITY_THRESHOLD: int = 35 # After 35 packs without a Legendary, pack #36 guarantees 1 Legendary
+const LEGENDARY_DUPE_PROTECT_CHANCE: float = 0.65 # 65% re-roll into an unowned Legendary if pulled Legendary already has stock >= 2
+
+func buy_mint_with_candies() -> Dictionary:
+	if player_rare_candies < CANDY_MINT_COST:
+		return {"success": false, "error": "NOT_ENOUGH_CANDIES", "cost": CANDY_MINT_COST, "candies": player_rare_candies}
+	player_rare_candies -= CANDY_MINT_COST
+	player_mints += 1
+	save_profile()
+	return {"success": true, "cost": CANDY_MINT_COST, "mints": player_mints, "candies_left": player_rare_candies}
+
+func buy_special_pack_with_candies() -> Dictionary:
+	if player_rare_candies < CANDY_SPECIAL_PACK_COST:
+		return {"success": false, "error": "NOT_ENOUGH_CANDIES", "cost": CANDY_SPECIAL_PACK_COST, "candies": player_rare_candies}
+	player_rare_candies -= CANDY_SPECIAL_PACK_COST
+	var opened = open_special_booster_pack()
+	if opened.is_empty():
+		player_rare_candies += CANDY_SPECIAL_PACK_COST
+		return {"success": false, "error": "EMPTY_PACK"}
+	return {"success": true, "cost": CANDY_SPECIAL_PACK_COST, "cards": opened, "candies_left": player_rare_candies}
+
 func buy_gold_with_diamonds(pack_id: String) -> Dictionary:
 	for pk in DIAMOND_GOLD_PACKS:
 		if str(pk["id"]) == pack_id:
@@ -4160,11 +4393,14 @@ func validate_coop_team(ids: Array) -> Dictionary:
 		var pid = int(raw_id)
 		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
 			return {"ok": false, "reason": tr_text("Invalid or locked Pokémon selected.", "Pokémon inválido o bloqueado.")}
-		if pid in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID] or not is_valid_tournament_rival_id(pid, true):
-			return {"ok": false, "reason": tr_text("Legendaries & Bosses are banned in Co-op 2v2!", "¡Legendarios y Jefes están prohibidos en Co-op 2v2!")}
-		var st = str(pokemon_catalog[pid].get("stage", "Basic")).strip_edges().to_lower()
-		if st != "basic":
-			return {"ok": false, "reason": tr_text("Only Basic (unevolved) Pokémon allowed like Campaign!", "¡Solo Pokémon Básicos (sin evolucionar) como en Campaña!")}
+		if not is_valid_evolution_mode_target(pid, true, true):
+			var d_chk = pokemon_catalog[pid]
+			var r_chk = str(d_chk.get("rarity", "Common")).strip_edges().to_lower()
+			var st_chk = str(d_chk.get("stage", "Basic")).strip_edges().to_lower()
+			var is_b_leg = (pid in [CRYSTAL_ONIX_ID, RED_GYARADOS_CARD_ID, RED_GYARADOS_BOSS_ID]) or (r_chk in ["legendary", "legendaria", "legendario", "boss", "special"]) or (st_chk in ["legendary", "boss"])
+			if is_b_leg:
+				return {"ok": false, "reason": tr_text("Legendaries & Bosses are banned in Co-op 2v2!", "¡Legendarios y Jefes están prohibidos en Co-op 2v2!")}
+			return {"ok": false, "reason": tr_text("Unlock the Basic & pre-evolutions of this Pokémon first!", "¡Desbloquea primero la forma Básica y pre-evoluciones de este Pokémon!")}
 	return {"ok": true, "reason": ""}
 
 func reset_coop_run_state(adv_id: String = "team_rocket", seed_val: int = 0) -> void:
@@ -4184,11 +4420,15 @@ func reset_coop_run_state(adv_id: String = "team_rocket", seed_val: int = 0) -> 
 func init_coop_my_team(chosen_ids: Array) -> void:
 	coop_my_team_state.clear()
 	for raw_id in chosen_ids:
-		var pid = int(raw_id)
-		var inst = create_pokemon_instance(pid, true)
+		var target_id = int(raw_id)
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var inst = create_pokemon_instance(basic_id, true)
 		if inst:
-			coop_my_team_state.append(normalize_campaign_pokemon_state({
-				"id": pid,
+			var entry := {
+				"id": basic_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
 				"name": inst.name,
 				"stage": inst.stage,
 				"type": inst.type,
@@ -4197,12 +4437,13 @@ func init_coop_my_team(chosen_ids: Array) -> void:
 				"current_hp": inst.max_hp,
 				"max_hp": inst.max_hp,
 				"current_exp": 0,
-				"max_exp": inst.get_required_exp(),
 				"burn_turns": 0,
 				"is_poisoned": false,
 				"is_flinched": false,
 				"held_item": ""
-			}))
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			coop_my_team_state.append(normalize_campaign_pokemon_state(entry))
 var online_return_to_rematch_lobby: bool = false
 var online_tourney_code: String = ""
 var online_tourney_match_index: int = -1
@@ -4362,7 +4603,12 @@ func validate_online_tourney_team(team_ids: Array, require_unlocked: bool = true
 		if require_unlocked and not is_pokemon_unlocked(cid):
 			errors.append(tr_text("%s is not unlocked.", "%s no está desbloqueado.") % cname)
 			continue
-		var role = get_pokemon_tourney_slot_category(cid)
+		var t_path = get_evolution_path_from_root(cid)
+		var base_id = t_path[0] if not t_path.is_empty() else cid
+		if require_unlocked and not is_valid_evolution_mode_target(cid, false, false):
+			errors.append(tr_text("%s requires its Basic & pre-evolutions unlocked.", "%s requiere tener desbloqueadas su forma Básica y pre-evoluciones.") % cname)
+			continue
+		var role = get_pokemon_tourney_slot_category(base_id)
 		slot_tags[cid] = role
 		if role == "BOSS_INVALID":
 			errors.append(tr_text("%s (Boss) is banned in Online Tourney.", "%s (Jefe) está prohibido en Torneo Online.") % cname)
@@ -4408,11 +4654,15 @@ func validate_online_tourney_team(team_ids: Array, require_unlocked: bool = true
 func init_online_tourney_team_state(team_ids: Array) -> void:
 	online_tourney_team_state.clear()
 	for raw_id in team_ids:
-		var cid = int(raw_id)
-		var inst = create_pokemon_instance(cid)
+		var target_id = int(raw_id)
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var inst = create_pokemon_instance(basic_id)
 		if inst:
-			online_tourney_team_state.append({
-				"id": cid,
+			var entry := {
+				"id": basic_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
 				"name": inst.name,
 				"stage": inst.stage,
 				"type": inst.type,
@@ -4421,12 +4671,13 @@ func init_online_tourney_team_state(team_ids: Array) -> void:
 				"max_hp": inst.max_hp,
 				"current_hp": inst.max_hp,
 				"current_exp": 0,
-				"max_exp": inst.get_required_exp(),
 				"burn_turns": 0,
 				"is_poisoned": false,
 				"is_flinched": false,
 				"held_item": ""
-			})
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			online_tourney_team_state.append(entry)
 	online_tourney_earned_diamonds = 0
 	online_tourney_earned_gold = 0
 	online_tourney_prize_claimed = false
@@ -4453,22 +4704,28 @@ func heal_online_tourney_team_full() -> void:
 func award_online_tourney_post_match_exp(won: bool) -> void:
 	# Award generous tourney EXP so Basic -> Stage 1 after QF and Stage 1 -> Stage 2 after SF
 	for p in online_tourney_team_state:
-		var cid = int(p.get("id", -1))
-		var req = get_pokemon_required_exp(cid)
+		var req = get_required_exp_for_team_member(p)
 		if req > 0:
 			var cur = int(p.get("current_exp", 0))
 			var gain = req if won else int(ceil(float(req) * 0.75))
 			p["current_exp"] = min(req, cur + gain)
 			p["max_exp"] = req
+		else:
+			p["max_exp"] = 0
 
-func evolve_online_tourney_member(team_idx: int, target_evo_id: int) -> bool:
+func evolve_online_tourney_member(team_idx: int, next_evo_id: int) -> bool:
 	if team_idx < 0 or team_idx >= online_tourney_team_state.size():
 		return false
-	var target_inst = create_pokemon_instance(target_evo_id)
+	var target_inst = create_pokemon_instance(next_evo_id)
 	if not target_inst:
 		return false
-	online_tourney_team_state[team_idx] = {
-		"id": target_evo_id,
+	var prev = online_tourney_team_state[team_idx]
+	var locked_target = int(prev.get("target_evo_id", -1))
+	var locked_path = prev.get("evo_path", [])
+	var updated := {
+		"id": next_evo_id,
+		"target_evo_id": locked_target,
+		"evo_path": locked_path.duplicate() if locked_path is Array else [],
 		"name": target_inst.name,
 		"stage": target_inst.stage,
 		"type": target_inst.type,
@@ -4477,12 +4734,13 @@ func evolve_online_tourney_member(team_idx: int, target_evo_id: int) -> bool:
 		"max_hp": target_inst.max_hp,
 		"current_hp": target_inst.max_hp,
 		"current_exp": 0,
-		"max_exp": target_inst.get_required_exp(),
 		"burn_turns": 0,
 		"is_poisoned": false,
 		"is_flinched": false,
-		"held_item": ""
+		"held_item": str(prev.get("held_item", ""))
 	}
+	updated["max_exp"] = get_required_exp_for_team_member(updated)
+	online_tourney_team_state[team_idx] = updated
 	return true
 
 func get_online_tourney_team_ids() -> Array[int]:
@@ -5641,6 +5899,37 @@ func _pick_card_from_pool_by_tier(pool_ids: Array[int], tier_rates: Dictionary =
 	var arr: Array = buckets[chosen_tier]
 	return int(arr[randi() % arr.size()])
 
+func _is_id_legendary_tier(pkmn_id: int) -> bool:
+	if not pokemon_catalog.has(pkmn_id):
+		return false
+	return _normalize_booster_tier(str(pokemon_catalog[pkmn_id].get("rarity", "Common"))) == "Legendary"
+
+func _apply_legendary_dupe_protection(chosen_id: int, pool_ids: Array[int], exclude_ids: Array[int] = []) -> int:
+	if chosen_id < 0 or not _is_id_legendary_tier(chosen_id):
+		return chosen_id
+	# Only trigger duplicate protection once the player already has >= 2 copies (card + Lv.3->4 upgrade copy)
+	if get_card_stock(chosen_id) < 2:
+		return chosen_id
+	var unowned_legs: Array[int] = []
+	for id in pool_ids:
+		if id == chosen_id or (id in exclude_ids):
+			continue
+		if _is_id_legendary_tier(id) and not is_pokemon_unlocked(id):
+			unowned_legs.append(id)
+	if not unowned_legs.is_empty() and randf() < LEGENDARY_DUPE_PROTECT_CHANCE:
+		return int(unowned_legs[randi() % unowned_legs.size()])
+	return chosen_id
+
+func _pick_guaranteed_legendary(pool_ids: Array[int], exclude_ids: Array[int] = []) -> int:
+	var all_legs: Array[int] = []
+	for id in pool_ids:
+		if not (id in exclude_ids) and _is_id_legendary_tier(id):
+			all_legs.append(id)
+	if all_legs.is_empty():
+		return -1
+	var raw_pick = int(all_legs[randi() % all_legs.size()])
+	return _apply_legendary_dupe_protection(raw_pick, pool_ids, exclude_ids)
+
 func open_booster_pack(pack_type: String = "kanto", cost_diamonds: int = 0) -> Array[Dictionary]:
 	if player_diamonds < cost_diamonds:
 		return []
@@ -5693,14 +5982,31 @@ func open_booster_pack(pack_type: String = "kanto", cost_diamonds: int = 0) -> A
 					candidate_ids.append(id)
 		
 	candidate_ids.shuffle()
+	var full_region_pool: Array[int] = candidate_ids.duplicate()
 	
 	var picked_ids: Array[int] = []
+	var pulled_legendary: bool = false
 	for step in range(min(BOOSTER_PACK_CARD_COUNT, candidate_ids.size())):
 		var chosen_id = _pick_card_from_pool_by_tier(candidate_ids)
 		if chosen_id < 0:
 			break
+		chosen_id = _apply_legendary_dupe_protection(chosen_id, full_region_pool, picked_ids)
+		if _is_id_legendary_tier(chosen_id):
+			pulled_legendary = true
 		picked_ids.append(chosen_id)
 		candidate_ids.erase(chosen_id)
+
+	# Soft Legendary Pity: after 35 packs without a Legendary, pack #36 guarantees 1 Legendary!
+	if not pulled_legendary and packs_since_last_legendary >= LEGENDARY_PITY_THRESHOLD and not picked_ids.is_empty():
+		var pity_leg = _pick_guaranteed_legendary(full_region_pool, picked_ids)
+		if pity_leg >= 0:
+			picked_ids[picked_ids.size() - 1] = pity_leg
+			pulled_legendary = true
+
+	if pulled_legendary:
+		packs_since_last_legendary = 0
+	else:
+		packs_since_last_legendary += 1
 		
 	for id in picked_ids:
 		var d = pokemon_catalog.get(id, {}).duplicate()
@@ -5739,8 +6045,9 @@ func open_special_booster_pack() -> Array[Dictionary]:
 		return result
 		
 	var picked_ids: Array[int] = []
+	var pulled_legendary_sp: bool = false
 	
-	# Cartas 1 a 4: selección aleatoria por tier exacto (1.0% Legendary)
+	# Cartas 1 a 4: selección aleatoria por tier exacto (1.0% Legendary + protección anti-duplicado)
 	var available_pool = pool_all.duplicate()
 	for step in range(SPECIAL_BOOSTER_PACK_CARD_COUNT - 1): # 4 cartas
 		if available_pool.is_empty():
@@ -5748,6 +6055,9 @@ func open_special_booster_pack() -> Array[Dictionary]:
 		var chosen_id = _pick_card_from_pool_by_tier(available_pool)
 		if chosen_id < 0:
 			break
+		chosen_id = _apply_legendary_dupe_protection(chosen_id, pool_all, picked_ids)
+		if _is_id_legendary_tier(chosen_id):
+			pulled_legendary_sp = true
 		picked_ids.append(chosen_id)
 		available_pool.erase(chosen_id)
 		
@@ -5763,9 +6073,17 @@ func open_special_booster_pack() -> Array[Dictionary]:
 	if not available_high_tier.is_empty():
 		var chosen_high_id = _pick_card_from_pool_by_tier(available_high_tier, {"Epic": 85.0, "Legendary": 15.0})
 		if chosen_high_id >= 0:
+			chosen_high_id = _apply_legendary_dupe_protection(chosen_high_id, pool_all, picked_ids)
+			if _is_id_legendary_tier(chosen_high_id):
+				pulled_legendary_sp = true
 			picked_ids.append(chosen_high_id)
 	elif not available_pool.is_empty():
 		picked_ids.append(available_pool[0])
+
+	if pulled_legendary_sp:
+		packs_since_last_legendary = 0
+	else:
+		packs_since_last_legendary += 1
 		
 	for id in picked_ids:
 		var d = pokemon_catalog.get(id, {}).duplicate()
@@ -5978,10 +6296,16 @@ func normalize_campaign_pokemon_state(p: Dictionary) -> Dictionary:
 		p["current_hp"] = max_hp
 	else:
 		p["current_hp"] = clamp(int(p["current_hp"]), 0, int(p["max_hp"]))
+	if not p.has("target_evo_id"):
+		p["target_evo_id"] = -1
+	else:
+		p["target_evo_id"] = int(p["target_evo_id"])
+	if not p.has("evo_path") or not (p["evo_path"] is Array):
+		var tid_norm = int(p["target_evo_id"])
+		p["evo_path"] = get_evolution_path_from_root(tid_norm) if tid_norm != -1 else []
 	if not p.has("current_exp"):
 		p["current_exp"] = 0
-	if not p.has("max_exp"):
-		p["max_exp"] = get_pokemon_required_exp(cid)
+	p["max_exp"] = get_required_exp_for_team_member(p)
 	if not p.has("burn_turns"):
 		p["burn_turns"] = 0
 	if not p.has("is_poisoned"):
@@ -6095,46 +6419,43 @@ func reset_campaign(auto_save: bool = true) -> void:
 func init_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
 	campaign_player_team_state.clear()
 	for cid in chosen_ids:
-		var pid = int(cid)
-		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
+		var target_id = int(cid)
+		if not is_valid_evolution_mode_target(target_id, true, false):
 			continue
-		if pid in ALL_BOSS_IDS:
-			continue
-		var d = pokemon_catalog[pid]
-		var r = str(d.get("rarity", "Common")).strip_edges().to_lower()
-		var st = str(d.get("stage", "Basic")).strip_edges().to_lower()
-		var ev_from = str(d.get("evolves_from", "")).strip_edges()
-		var is_legendary = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-		if st == "basic" and not is_legendary:
-			var inst = create_pokemon_instance(pid)
-			if inst:
-				var h_item = ""
-				var s_idx = campaign_player_team_state.size()
-				if s_idx < held_items.size():
-					var cand = str(held_items[s_idx])
-					var dup = false
-					for ex in campaign_player_team_state:
-						if ex.get("held_item", "") == cand and cand != "":
-							dup = true
-							break
-					if not dup:
-						h_item = cand
-				campaign_player_team_state.append({
-					"id": pid,
-					"name": inst.name,
-					"stage": inst.stage,
-					"type": inst.type,
-					"current_hp": inst.max_hp,
-					"max_hp": inst.max_hp,
-					"speed": inst.speed,
-					"texture_path": inst.texture_path,
-					"current_exp": 0,
-					"max_exp": inst.get_required_exp(),
-					"burn_turns": 0,
-					"is_poisoned": false,
-					"is_flinched": false,
-					"held_item": h_item
-				})
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var inst = create_pokemon_instance(basic_id)
+		if inst:
+			var h_item = ""
+			var s_idx = campaign_player_team_state.size()
+			if s_idx < held_items.size():
+				var cand = str(held_items[s_idx])
+				var dup = false
+				for ex in campaign_player_team_state:
+					if ex.get("held_item", "") == cand and cand != "":
+						dup = true
+						break
+				if not dup:
+					h_item = cand
+			var entry := {
+				"id": basic_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"current_hp": inst.max_hp,
+				"max_hp": inst.max_hp,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"current_exp": 0,
+				"burn_turns": 0,
+				"is_poisoned": false,
+				"is_flinched": false,
+				"held_item": h_item
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			campaign_player_team_state.append(entry)
 	if campaign_player_team_state.is_empty():
 		var fb_id = tutorial_starter_id if (tutorial_starter_id >= 0 and is_pokemon_unlocked(tutorial_starter_id)) else 0
 		var fb_inst = create_pokemon_instance(fb_id)
@@ -6175,67 +6496,62 @@ func init_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
 	save_profile()
 
 func change_campaign_team(chosen_ids: Array, held_items: Array = []) -> void:
-	var old_hp = {}
-	var old_exp = {}
-	var old_burn = {}
-	var old_poison = {}
-	var old_flinch = {}
-	var old_held = {}
+	# Preserve existing team member state keyed by target_evo_id (so 2 Eevees with different branches never collide!)
+	var old_by_target: Dictionary = {}
 	for p in campaign_player_team_state:
-		var old_id = int(p["id"])
-		old_hp[old_id] = p["current_hp"]
-		old_exp[old_id] = p.get("current_exp", 0)
-		old_burn[old_id] = p.get("burn_turns", 0)
-		old_poison[old_id] = p.get("is_poisoned", false)
-		old_flinch[old_id] = p.get("is_flinched", false)
-		old_held[old_id] = str(p.get("held_item", ""))
+		var t_k = int(p.get("target_evo_id", -1))
+		if t_k == -1:
+			t_k = int(p.get("id", -1))
+		if t_k != -1 and not old_by_target.has(t_k):
+			old_by_target[t_k] = p.duplicate(true)
 	campaign_player_team_state.clear()
 	for cid in chosen_ids:
-		var pid = int(cid)
-		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
+		var target_id = int(cid)
+		if not is_valid_evolution_mode_target(target_id, true, false):
 			continue
-		if pid in ALL_BOSS_IDS:
-			continue
-		var d = pokemon_catalog[pid]
-		var r = str(d.get("rarity", "Common")).strip_edges().to_lower()
-		var st = str(d.get("stage", "Basic")).strip_edges().to_lower()
-		var ev_from = str(d.get("evolves_from", "")).strip_edges()
-		var is_legendary = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-		if st == "basic" and not is_legendary:
-			var inst = create_pokemon_instance(pid)
-			if inst:
-				var hp = old_hp.get(pid, inst.max_hp)
-				var exp_val = old_exp.get(pid, 0)
-				var burn_val = old_burn.get(pid, 0)
-				var poison_val = old_poison.get(pid, false)
-				var flinch_val = old_flinch.get(pid, false)
-				var h_item = ""
-				var s_idx = campaign_player_team_state.size()
-				if not held_items.is_empty():
-					if s_idx < held_items.size():
-						h_item = str(held_items[s_idx])
-				else:
-					h_item = old_held.get(pid, "")
-				for ex in campaign_player_team_state:
-					if ex.get("held_item", "") == h_item and h_item != "":
-						h_item = ""
-						break
-				campaign_player_team_state.append({
-					"id": pid,
-					"name": inst.name,
-					"stage": inst.stage,
-					"type": inst.type,
-					"current_hp": hp,
-					"max_hp": inst.max_hp,
-					"speed": inst.speed,
-					"texture_path": inst.texture_path,
-					"current_exp": exp_val,
-					"max_exp": inst.get_required_exp(),
-					"burn_turns": burn_val,
-					"is_poisoned": poison_val,
-					"is_flinched": flinch_val,
-					"held_item": h_item
-				})
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var prev_p: Dictionary = old_by_target.get(target_id, {})
+		var spawn_id = int(prev_p.get("id", basic_id)) if not prev_p.is_empty() else basic_id
+		if not pokemon_catalog.has(spawn_id):
+			spawn_id = basic_id
+		var inst = create_pokemon_instance(spawn_id)
+		if inst:
+			var hp = int(prev_p.get("current_hp", inst.max_hp)) if not prev_p.is_empty() else inst.max_hp
+			var exp_val = int(prev_p.get("current_exp", 0)) if not prev_p.is_empty() else 0
+			var burn_val = int(prev_p.get("burn_turns", 0)) if not prev_p.is_empty() else 0
+			var poison_val = bool(prev_p.get("is_poisoned", false)) if not prev_p.is_empty() else false
+			var flinch_val = bool(prev_p.get("is_flinched", false)) if not prev_p.is_empty() else false
+			var h_item = ""
+			var s_idx = campaign_player_team_state.size()
+			if not held_items.is_empty():
+				if s_idx < held_items.size():
+					h_item = str(held_items[s_idx])
+			elif not prev_p.is_empty():
+				h_item = str(prev_p.get("held_item", ""))
+			for ex in campaign_player_team_state:
+				if ex.get("held_item", "") == h_item and h_item != "":
+					h_item = ""
+					break
+			var entry := {
+				"id": spawn_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"current_hp": clampi(hp, 0, inst.max_hp),
+				"max_hp": inst.max_hp,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"current_exp": exp_val,
+				"burn_turns": burn_val,
+				"is_poisoned": poison_val,
+				"is_flinched": flinch_val,
+				"held_item": h_item
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			campaign_player_team_state.append(entry)
 	if campaign_player_team_state.is_empty():
 		var fb_id = tutorial_starter_id if (tutorial_starter_id >= 0 and is_pokemon_unlocked(tutorial_starter_id)) else 0
 		var fb_inst = create_pokemon_instance(fb_id)
@@ -6298,46 +6614,43 @@ func init_adventure_team(episode_id: int, chosen_ids: Array, held_items: Array =
 		adventure_inventory["twisted_spoon"] = 1
 	adventure_player_team_state.clear()
 	for cid in chosen_ids:
-		var pid = int(cid)
-		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
+		var target_id = int(cid)
+		if not is_valid_evolution_mode_target(target_id, true, false):
 			continue
-		if pid in ALL_BOSS_IDS:
-			continue
-		var d = pokemon_catalog[pid]
-		var r = str(d.get("rarity", "Common")).strip_edges().to_lower()
-		var st = str(d.get("stage", "Basic")).strip_edges().to_lower()
-		var ev_from = str(d.get("evolves_from", "")).strip_edges()
-		var is_legendary = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-		if st == "basic" and not is_legendary:
-			var inst = create_pokemon_instance(pid)
-			if inst:
-				var h_item = ""
-				var s_idx = adventure_player_team_state.size()
-				if s_idx < held_items.size():
-					var cand = str(held_items[s_idx])
-					var dup = false
-					for ex in adventure_player_team_state:
-						if ex.get("held_item", "") == cand and cand != "":
-							dup = true
-							break
-					if not dup:
-						h_item = cand
-				adventure_player_team_state.append({
-					"id": pid,
-					"name": inst.name,
-					"stage": inst.stage,
-					"type": inst.type,
-					"current_hp": inst.max_hp,
-					"max_hp": inst.max_hp,
-					"speed": inst.speed,
-					"texture_path": inst.texture_path,
-					"current_exp": 0,
-					"max_exp": inst.get_required_exp(),
-					"burn_turns": 0,
-					"is_poisoned": false,
-					"is_flinched": false,
-					"held_item": h_item
-				})
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var inst = create_pokemon_instance(basic_id)
+		if inst:
+			var h_item = ""
+			var s_idx = adventure_player_team_state.size()
+			if s_idx < held_items.size():
+				var cand = str(held_items[s_idx])
+				var dup = false
+				for ex in adventure_player_team_state:
+					if ex.get("held_item", "") == cand and cand != "":
+						dup = true
+						break
+				if not dup:
+					h_item = cand
+			var entry := {
+				"id": basic_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"current_hp": inst.max_hp,
+				"max_hp": inst.max_hp,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"current_exp": 0,
+				"burn_turns": 0,
+				"is_poisoned": false,
+				"is_flinched": false,
+				"held_item": h_item
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			adventure_player_team_state.append(entry)
 	if adventure_player_team_state.is_empty():
 		var fb_id = tutorial_starter_id if (tutorial_starter_id >= 0 and is_pokemon_unlocked(tutorial_starter_id)) else 0
 		var fb_inst = create_pokemon_instance(fb_id)
@@ -6361,67 +6674,61 @@ func init_adventure_team(episode_id: int, chosen_ids: Array, held_items: Array =
 	save_profile()
 
 func change_adventure_team(chosen_ids: Array, held_items: Array = []) -> void:
-	var old_hp = {}
-	var old_exp = {}
-	var old_burn = {}
-	var old_poison = {}
-	var old_flinch = {}
-	var old_held = {}
+	var old_by_target: Dictionary = {}
 	for p in adventure_player_team_state:
-		var old_id = int(p["id"])
-		old_hp[old_id] = p["current_hp"]
-		old_exp[old_id] = p.get("current_exp", 0)
-		old_burn[old_id] = p.get("burn_turns", 0)
-		old_poison[old_id] = p.get("is_poisoned", false)
-		old_flinch[old_id] = p.get("is_flinched", false)
-		old_held[old_id] = str(p.get("held_item", ""))
+		var t_k = int(p.get("target_evo_id", -1))
+		if t_k == -1:
+			t_k = int(p.get("id", -1))
+		if t_k != -1 and not old_by_target.has(t_k):
+			old_by_target[t_k] = p.duplicate(true)
 	adventure_player_team_state.clear()
 	for cid in chosen_ids:
-		var pid = int(cid)
-		if not pokemon_catalog.has(pid) or not is_pokemon_unlocked(pid):
+		var target_id = int(cid)
+		if not is_valid_evolution_mode_target(target_id, true, false):
 			continue
-		if pid in ALL_BOSS_IDS:
-			continue
-		var d = pokemon_catalog[pid]
-		var r = str(d.get("rarity", "Common")).strip_edges().to_lower()
-		var st = str(d.get("stage", "Basic")).strip_edges().to_lower()
-		var ev_from = str(d.get("evolves_from", "")).strip_edges()
-		var is_legendary = ((r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]) or (st == "legendary")) and ev_from == ""
-		if st == "basic" and not is_legendary:
-			var inst = create_pokemon_instance(pid)
-			if inst:
-				var hp = old_hp.get(pid, inst.max_hp)
-				var exp_val = old_exp.get(pid, 0)
-				var burn_val = old_burn.get(pid, 0)
-				var poison_val = old_poison.get(pid, false)
-				var flinch_val = old_flinch.get(pid, false)
-				var h_item = ""
-				var s_idx = adventure_player_team_state.size()
-				if not held_items.is_empty():
-					if s_idx < held_items.size():
-						h_item = str(held_items[s_idx])
-				else:
-					h_item = old_held.get(pid, "")
-				for ex in adventure_player_team_state:
-					if ex.get("held_item", "") == h_item and h_item != "":
-						h_item = ""
-						break
-				adventure_player_team_state.append({
-					"id": pid,
-					"name": inst.name,
-					"stage": inst.stage,
-					"type": inst.type,
-					"current_hp": hp,
-					"max_hp": inst.max_hp,
-					"speed": inst.speed,
-					"texture_path": inst.texture_path,
-					"current_exp": exp_val,
-					"max_exp": inst.get_required_exp(),
-					"burn_turns": burn_val,
-					"is_poisoned": poison_val,
-					"is_flinched": flinch_val,
-					"held_item": h_item
-				})
+		var path = get_evolution_path_from_root(target_id)
+		var basic_id = path[0] if not path.is_empty() else target_id
+		var prev_p: Dictionary = old_by_target.get(target_id, {})
+		var spawn_id = int(prev_p.get("id", basic_id)) if not prev_p.is_empty() else basic_id
+		if not pokemon_catalog.has(spawn_id):
+			spawn_id = basic_id
+		var inst = create_pokemon_instance(spawn_id)
+		if inst:
+			var hp = int(prev_p.get("current_hp", inst.max_hp)) if not prev_p.is_empty() else inst.max_hp
+			var exp_val = int(prev_p.get("current_exp", 0)) if not prev_p.is_empty() else 0
+			var burn_val = int(prev_p.get("burn_turns", 0)) if not prev_p.is_empty() else 0
+			var poison_val = bool(prev_p.get("is_poisoned", false)) if not prev_p.is_empty() else false
+			var flinch_val = bool(prev_p.get("is_flinched", false)) if not prev_p.is_empty() else false
+			var h_item = ""
+			var s_idx = adventure_player_team_state.size()
+			if not held_items.is_empty():
+				if s_idx < held_items.size():
+					h_item = str(held_items[s_idx])
+			elif not prev_p.is_empty():
+				h_item = str(prev_p.get("held_item", ""))
+			for ex in adventure_player_team_state:
+				if ex.get("held_item", "") == h_item and h_item != "":
+					h_item = ""
+					break
+			var entry := {
+				"id": spawn_id,
+				"target_evo_id": target_id,
+				"evo_path": path.duplicate(),
+				"name": inst.name,
+				"stage": inst.stage,
+				"type": inst.type,
+				"current_hp": clampi(hp, 0, inst.max_hp),
+				"max_hp": inst.max_hp,
+				"speed": inst.speed,
+				"texture_path": inst.texture_path,
+				"current_exp": exp_val,
+				"burn_turns": burn_val,
+				"is_poisoned": poison_val,
+				"is_flinched": flinch_val,
+				"held_item": h_item
+			}
+			entry["max_exp"] = get_required_exp_for_team_member(entry)
+			adventure_player_team_state.append(entry)
 	if adventure_player_team_state.is_empty():
 		var fb_id = tutorial_starter_id if (tutorial_starter_id >= 0 and is_pokemon_unlocked(tutorial_starter_id)) else 0
 		var fb_inst = create_pokemon_instance(fb_id)
@@ -7221,10 +7528,11 @@ func get_pending_campaign_evolutions() -> Array[Dictionary]:
 		if cur_hp <= 0:
 			continue
 		var current_id = int(p["id"])
-		var req_exp = get_pokemon_required_exp(current_id)
+		var req_exp = get_required_exp_for_team_member(p)
 		var cur_exp = int(p.get("current_exp", 0))
 		if req_exp > 0 and cur_exp >= req_exp:
-			var target_id = get_evolution_target_id(current_id)
+			var evo_opts = get_evolution_options_for_team_member(p)
+			var target_id = int(evo_opts[0].get("to_id", -1)) if not evo_opts.is_empty() else -1
 			if target_id != -1 and is_pokemon_unlocked(target_id):
 				var target_inst = create_pokemon_instance(target_id)
 				if target_inst:
@@ -7264,7 +7572,7 @@ func apply_single_campaign_evolution(evo: Dictionary) -> void:
 	p["max_hp"] = target_inst.max_hp
 	p["current_hp"] = target_inst.max_hp
 	p["current_exp"] = 0
-	p["max_exp"] = target_inst.get_required_exp()
+	p["max_exp"] = get_required_exp_for_team_member(p)
 	p["burn_turns"] = 0
 	p["is_poisoned"] = false
 	p["is_flinched"] = false
@@ -7522,13 +7830,13 @@ func can_evolve_campaign_pokemon_with_option(team_idx: int, to_id: int = -1) -> 
 	if cur_hp <= 0:
 		return {"can_evolve": false, "reason": "Pokémon is KO! Use a Revive first."}
 	var cid = int(p.get("id", -1))
-	var req_exp = get_pokemon_required_exp(cid)
+	var req_exp = get_required_exp_for_team_member(p)
 	var cur_exp = int(p.get("current_exp", 0))
 	if req_exp <= 0:
 		return {"can_evolve": false, "reason": "This Pokémon is at its final stage."}
 	if cur_exp < req_exp:
 		return {"can_evolve": false, "reason": "Needs %d/%d EXP to evolve." % [cur_exp, req_exp]}
-	var opts = get_evolution_options(cid, true)
+	var opts = get_evolution_options_for_team_member(p)
 	if opts.is_empty():
 		return {"can_evolve": false, "reason": "No evolution available."}
 	for opt in opts:
@@ -8953,15 +9261,8 @@ const WELCOME_GIFT_DIAMONDS: int = 25
 const WELCOME_GIFT_RARE_CANDIES: int = 50
 
 func can_claim_welcome_gift() -> bool:
-	if profile_welcome_claimed:
-		return false
-	if stats_packs_opened > 0 or stats_battles_total > 0 or stats_tournaments_won > 0:
-		return false
-	if player_unlocked_ids.size() > 4:
-		return false
-	if campaign_gold > 0 or adventure_current_episode > 1 or adventure_current_stage > 1:
-		return false
-	return true
+	# Starter gift is now granted through the "start_adventure" ("Iniciar Aventura") achievement!
+	return false
 
 func claim_welcome_gift() -> bool:
 	if not can_claim_welcome_gift():
@@ -9002,13 +9303,27 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_hard_wins = 0
 	stats_pvp_wins = 0
 	stats_pvp_total = 0
+	packs_since_last_legendary = 0
 	selected_difficulty = DIFFICULTY_NORMAL
 	active_run_difficulty = DIFFICULTY_NORMAL
 	adventure_episode_best_difficulty.clear()
-	player_diamonds = 25
+	player_diamonds = 0
 	player_rare_candies = 0
-	set_active_campaign_gold(20)
+	player_mints = 0
+	player_shiny_tokens = 0
+	player_unlocked_ids.clear()
+	player_card_stocks.clear()
+	player_line_upgrades.clear()
+	player_favorites.clear()
+	profile_showcase_ids.clear()
+	unlocked_achievements.clear()
+	pending_achievement_notifications.clear()
+	set_active_campaign_gold(0)
 	profile_welcome_claimed = true
+	var is_v1_now = is_v1_launch_active()
+	profile_v1_launch_reset_done = is_v1_now
+	profile_played_pre_v1 = not is_v1_now
+	profile_is_pioneer = not is_v1_now
 	reset_campaign(false)
 	is_tutorial_mode = false
 	tutorial_completed = false
@@ -9024,7 +9339,6 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	seen_onboarding_tips.clear()
 	adventure_current_episode = 1
 	adventure_current_stage = 1
-	set_active_campaign_gold(20)
 	adventure_inventory = DEFAULT_INVENTORY.duplicate()
 	adventure_player_team_state.clear()
 	adventure_completed_episodes.clear()
@@ -9083,10 +9397,157 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 		if profile_showcase_ids.size() < 3:
 			profile_showcase_ids.append(id)
 				
+	# Otorgar el regalo de inicio mediante el primer logro "Iniciar Aventura" (+25 💎 + 20 G)
+	unlock_achievement("start_adventure")
 	save_profile(auto_sync_cloud)
 	diamonds_changed.emit(player_diamonds)
 	rare_candies_changed.emit(player_rare_candies)
-	print("Profile created for Trainer '%s' (Email: '%s'). Welcome gift pending claim!" % [profile_name, profile_email])
+	print("Profile created for Trainer '%s' (Email: '%s'). Start Adventure achievement unlocked!" % [profile_name, profile_email])
+
+## Reinicio único de lanzamiento v1.0: limpia todo el progreso a 0 conservando identidad, amigos y ajustes,
+## y otorga los logros "Iniciar Aventura" (+25 💎 + 20 G) y "Pionero" (+250 💎) a cuentas creadas antes de v1.0.
+func apply_v1_launch_reset(grant_pioneer: bool = true, trigger_cloud_sync: bool = true, save_after: bool = true) -> void:
+	stats_tournaments_won = 0
+	stats_championships_won = 0
+	stats_battles_won = 0
+	stats_battles_total = 0
+	stats_packs_opened = 0
+	stats_campaign_battles = 0
+	stats_campaign_faints = 0
+	stats_campaign_items_used = 0
+	stats_stadium_tournaments_completed = 0
+	stats_campaign_no_item_wins = 0
+	stats_online_tourney_battles = 0
+	stats_super_effective_hits = 0
+	stats_coop_battles_won = 0
+	stats_coop_clears = 0
+	stats_hard_wins = 0
+	stats_pvp_wins = 0
+	stats_pvp_total = 0
+	packs_since_last_legendary = 0
+	selected_difficulty = DIFFICULTY_NORMAL
+	active_run_difficulty = DIFFICULTY_NORMAL
+	adventure_episode_best_difficulty.clear()
+
+	player_diamonds = 0
+	player_rare_candies = 0
+	player_mints = 0
+	player_shiny_tokens = 0
+	set_active_campaign_gold(0)
+
+	player_unlocked_ids.clear()
+	player_card_stocks.clear()
+	for id in all_pokemon_ids:
+		if pokemon_catalog[id].get("unlocked_start", false):
+			player_unlocked_ids.append(id)
+			player_card_stocks[id] = 1
+	player_unlocked_ids.sort()
+	player_line_upgrades.clear()
+	player_favorites.clear()
+	profile_showcase_ids.clear()
+
+	has_unlocked_exp_share = false
+	has_unlocked_leftovers = false
+	has_unlocked_dragon_fang = false
+	has_unlocked_twisted_spoon = false
+	has_unlocked_quick_claw = false
+	has_unlocked_wise_glasses = false
+
+	reset_campaign(false)
+	is_tutorial_mode = false
+	tutorial_completed = false
+	tutorial_reward_claimed = false
+	just_completed_tutorial = false
+	just_completed_tutorial_combat1 = false
+	tutorial_step = 1
+	tutorial_starter_id = -1
+	tutorial_stage1_id = -1
+	tutorial_rival_id = -1
+	tutorial_rival_stage1_id = -1
+	tutorial_combat_phase = 1
+	seen_onboarding_tips.clear()
+
+	adventure_current_episode = 1
+	adventure_current_stage = 1
+	adventure_inventory = DEFAULT_INVENTORY.duplicate()
+	adventure_player_team_state.clear()
+	adventure_completed_episodes.clear()
+	adventure_unlocked_episodes = [1]
+	adventure_ep5_selected_route = "rocket_hideout"
+	adventure_ep5_cleared_routes.clear()
+	adventure_ep6_selected_route = "silph_co"
+	adventure_ep6_cleared_routes.clear()
+	adventure_ep7_selected_route = "pokemon_mansion"
+	adventure_ep7_cleared_routes.clear()
+	adventure_ep106_cleared_routes.clear()
+	adventure_ep107_cleared_routes.clear()
+	adventure_ep108_cleared_routes.clear()
+	adventure_ep204_cleared_routes.clear()
+	adventure_ep206_cleared_routes.clear()
+	adventure_ep208_cleared_routes.clear()
+	adventure_ep304_cleared_routes.clear()
+	adventure_ep306_cleared_routes.clear()
+	adventure_ep308_cleared_routes.clear()
+
+	chaos_match_number = 1
+	chaos_player_team_state.clear()
+	chaos_inventory = DEFAULT_INVENTORY.duplicate()
+	championship_match_number = 1
+	championship_player_team_state.clear()
+	championship_inventory = DEFAULT_INVENTORY.duplicate()
+	championship_hall_of_fame.clear()
+	championship_last_cleared_date = ""
+	lake_of_rage_completed = false
+	psychic_duel_completed = false
+	psychic_duel_first_clear_claimed = false
+	psychic_duel_current_round = 1
+	psychic_duel_player_team_state.clear()
+	psychic_duel_inventory = DEFAULT_INVENTORY.duplicate()
+	celestial_flight_completed = false
+	celestial_flight_first_clear_claimed = false
+	celestial_flight_current_round = 1
+	celestial_flight_player_team_state.clear()
+	celestial_flight_inventory = DEFAULT_INVENTORY.duplicate()
+	primal_call_completed = false
+	primal_call_first_clear_claimed = false
+	primal_call_current_round = 1
+	primal_call_player_team_state.clear()
+	primal_call_inventory = DEFAULT_INVENTORY.duplicate()
+	coop_my_team_state.clear()
+	coop_partner_team_state.clear()
+	online_tourney_team_state.clear()
+	tournament_rewards_last_date = ""
+	tournament_claimed_matches_today.clear()
+	daily_login_last_date = ""
+	daily_login_streak = 0
+	daily_login_claimed_today = false
+	daily_missions_date = ""
+	daily_missions.clear()
+	daily_bonus_chest_claimed = false
+
+	unlocked_achievements.clear()
+	pending_achievement_notifications.clear()
+
+	profile_welcome_claimed = true
+	profile_v1_launch_reset_done = true
+	profile_is_pioneer = grant_pioneer
+	profile_played_pre_v1 = grant_pioneer
+	initial_settings_shown = false
+
+	# Otorgar los logros iniciales de lanzamiento v1.0
+	unlock_achievement("start_adventure")
+	if grant_pioneer:
+		unlock_achievement("pioneer_v1")
+
+	diamonds_changed.emit(player_diamonds)
+	rare_candies_changed.emit(player_rare_candies)
+	mints_changed.emit(player_mints)
+	card_stocks_changed.emit()
+	line_upgrades_changed.emit()
+
+	if save_after:
+		save_profile(trigger_cloud_sync)
+	print("[GameData] 🚀 v1.0 Launch Reset applied for '%s' (Pioneer=%s, Diamonds=%d, Gold=%d)" % [profile_name, str(profile_is_pioneer), player_diamonds, get_active_campaign_gold()])
 
 func create_or_update_profile(p_name: String, provider: String = "Local", p_email: String = "", auto_sync_cloud: bool = false) -> void:
 	var clean = p_name.strip_edges()
@@ -9118,6 +9579,9 @@ func get_save_dict() -> Dictionary:
 			"created_at": profile_created_at,
 			"cloud_key": profile_cloud_key,
 			"welcome_gift_claimed": profile_welcome_claimed,
+			"is_pioneer": profile_is_pioneer,
+			"played_pre_v1": profile_played_pre_v1,
+			"v1_launch_reset_done": profile_v1_launch_reset_done,
 			"last_activity_at": profile_last_activity_at,
 			"last_active_unix": profile_last_active_unix,
 			"favorite_showcase": profile_showcase_ids.duplicate()
@@ -9141,7 +9605,8 @@ func get_save_dict() -> Dictionary:
 			"coop_clears": stats_coop_clears,
 			"hard_wins": stats_hard_wins,
 			"pvp_wins": stats_pvp_wins,
-			"pvp_total": stats_pvp_total
+			"pvp_total": stats_pvp_total,
+			"packs_since_last_legendary": packs_since_last_legendary
 		},
 		"economy": {
 			"diamonds": player_diamonds,
@@ -9283,7 +9748,7 @@ func get_save_dict() -> Dictionary:
 		}
 	}
 
-func apply_save_dict(data: Dictionary) -> bool:
+func apply_save_dict(data: Dictionary, force_v1_check: bool = false) -> bool:
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
 		
@@ -9306,6 +9771,9 @@ func apply_save_dict(data: Dictionary) -> bool:
 	profile_created_at = prof.get("created_at", "")
 	profile_cloud_key = prof.get("cloud_key", "")
 	profile_welcome_claimed = bool(prof.get("welcome_gift_claimed", false))
+	var incoming_v1_done: bool = bool(prof.get("v1_launch_reset_done", false))
+	var incoming_pioneer: bool = bool(prof.get("is_pioneer", false))
+	var incoming_pre_v1: bool = bool(prof.get("played_pre_v1", false))
 	var loaded_act_at = str(prof.get("last_activity_at", ""))
 	var loaded_act_u = int(prof.get("last_active_unix", 0))
 	profile_last_activity_at = loaded_act_at
@@ -9320,6 +9788,34 @@ func apply_save_dict(data: Dictionary) -> bool:
 		for item in raw_friends:
 			if typeof(item) == TYPE_DICTIONARY:
 				player_friends.append(item.duplicate(true))
+
+	# Detectar migración única de lanzamiento v1.0 para cuentas pre-lanzamiento (conserva identidad, amigos y ajustes)
+	if (is_v1_launch_active() or force_v1_check) and not incoming_v1_done:
+		var raw_col_chk = data.get("collection", {})
+		var raw_st_chk = data.get("stats", {})
+		var had_pre_v1_activity: bool = (
+			incoming_pre_v1
+			or incoming_pioneer
+			or not profile_created_at.is_empty()
+			or (raw_col_chk is Dictionary and raw_col_chk.get("unlocked_ids", []).size() > 0)
+			or (raw_st_chk is Dictionary and (int(raw_st_chk.get("battles_total", 0)) > 0 or int(raw_st_chk.get("packs_opened", 0)) > 0))
+		)
+		if had_pre_v1_activity:
+			var sett_pre = data.get("settings", {})
+			if sett_pre is Dictionary and not sett_pre.is_empty():
+				settings_language = normalize_language_code(str(sett_pre.get("language", settings_language)))
+				settings_ui_frame = str(get_gba_frame_info(str(sett_pre.get("ui_frame", settings_ui_frame)))["key"])
+				settings_music_volume = float(sett_pre.get("music_volume", 0.8))
+				settings_music_muted = bool(sett_pre.get("music_muted", false))
+				settings_sfx_volume = float(sett_pre.get("sfx_volume", 0.9))
+				settings_sfx_muted = bool(sett_pre.get("sfx_muted", false))
+				apply_language_to_scene_tree()
+			apply_v1_launch_reset(true, not force_v1_check, not force_v1_check)
+			return true
+
+	profile_v1_launch_reset_done = incoming_v1_done
+	profile_is_pioneer = incoming_pioneer or incoming_pre_v1 or (not is_v1_launch_active())
+	profile_played_pre_v1 = incoming_pre_v1 or (not is_v1_launch_active())
 				
 	# Cargar favoritos
 	player_favorites.clear()
@@ -9358,6 +9854,7 @@ func apply_save_dict(data: Dictionary) -> bool:
 	stats_hard_wins = maxi(stats_hard_wins, int(st.get("hard_wins", 0)))
 	stats_pvp_wins = maxi(stats_pvp_wins, int(st.get("pvp_wins", 0)))
 	stats_pvp_total = maxi(stats_pvp_total, maxi(stats_pvp_wins, int(st.get("pvp_total", 0))))
+	packs_since_last_legendary = clampi(int(st.get("packs_since_last_legendary", 0)), 0, LEGENDARY_PITY_THRESHOLD)
 	
 	# Cargar economía directa de la partida (sin sobreescribir ni resetear si el jugador tiene 0)
 	var econ = data.get("economy", {})
@@ -9825,6 +10322,9 @@ func erase_profile() -> void:
 	profile_is_logged_in = false
 	profile_created_at = ""
 	profile_cloud_key = ""
+	profile_is_pioneer = false
+	profile_played_pre_v1 = false
+	profile_v1_launch_reset_done = false
 	stats_tournaments_won = 0
 	stats_championships_won = 0
 	stats_battles_won = 0
@@ -9842,6 +10342,7 @@ func erase_profile() -> void:
 	stats_hard_wins = 0
 	stats_pvp_wins = 0
 	stats_pvp_total = 0
+	packs_since_last_legendary = 0
 	selected_difficulty = DIFFICULTY_NORMAL
 	active_run_difficulty = DIFFICULTY_NORMAL
 	adventure_episode_best_difficulty.clear()

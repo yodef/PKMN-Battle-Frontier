@@ -161,9 +161,10 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"[color=gold][b]💰 Las 3 Monedas del Juego[/b][/color]\n" +
 					"• [b]💎 Diamantes:[/b] Abren Sobres de Cartas regionales/generales y permiten comprar paquetes de Oro en la Tienda (230 G / 1,200 G / 2,500 G).\n" +
 					"• [b]💰 Oro (G):[/b] Moneda unificada para objetos de campaña, Piedras Evolutivas, Mejoras de Carta, Mentas y Pokébolas de captura.\n" +
-					"• [b]🍬 Rare Candies:[/b] Se obtienen reciclando copias repetidas y fabrican cartas Common–Epic en la [b]🔮 Tienda Oculta[/b].\n\n" +
+					"• [b]🍬 Rare Candies:[/b] Se obtienen reciclando copias repetidas y fabrican cartas Common–Epic en la [b]🔮 Tienda Oculta[/b]. También puedes canjear [b]400 🍬 → 1 🍃 Menta[/b] o [b]500 🍬 → 1 ✨ Sobre Especial[/b] (última carta garantizada 85% Epic / 15% Legendary).\n\n" +
 					"[color=#38BDF8][b]📦 Sobres, Legendarios (1%) y Captura Extra[/b][/color]\n" +
 					"• Todos los sobres usan tasas exactas por rareza: [b]Common 43% · Uncommon 30% · Rare 18% · Epic 8% · Legendary 1.0%[/b].\n" +
+					"• [b]✨ Protección Legendaria:[/b] Si abres 35 sobres sin Legendario, el [b]sobre #36 garantiza 1 Legendario[/b]. Además, si sale un Legendario del que ya tienes [b]≥2 copias[/b], hay [b]65% de probabilidad[/b] de cambiarlo por uno aún no desbloqueado de esa región.\n" +
 					"• Los [b]Legendarios[/b] y cartas de [b]Jefe/Evento[/b] no se fabrican en la Tienda Oculta: se consiguen en Sobres o Eventos.\n" +
 					"• [b]🔴 Captura de Copia Extra:[/b] Cada vez que te sale un Pokémon NUEVO en un sobre, puedes lanzar Pokébolas ([b]3 / 7 / 15 G[/b]) con aro de precisión (+5%/+15%/+25%) para ganar [b]+1 copia extra[/b] sin arriesgar tu carta original."
 				)
@@ -171,9 +172,10 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"[color=gold][b]💰 The 3 Game Currencies[/b][/color]\n" +
 				"• [b]💎 Diamonds:[/b] Open regional/overall Booster Packs or exchange for Gold packs in the Shop (230 G / 1,200 G / 2,500 G).\n" +
 				"• [b]💰 Gold (G):[/b] Unified currency for campaign items, Evolution Stones, Card Upgrades, Mints, and Capture Poké Balls.\n" +
-				"• [b]🍬 Rare Candies:[/b] Earned by recycling duplicate copies → craft Common–Epic cards in the [b]🔮 Hidden Shop[/b].\n\n" +
+				"• [b]🍬 Rare Candies:[/b] Earned by recycling duplicate copies → craft Common–Epic cards in the [b]🔮 Hidden Shop[/b], or exchange [b]400 🍬 → 1 🍃 Mint[/b] and [b]500 🍬 → 1 ✨ Special Pack[/b] (final card guaranteed 85% Epic / 15% Legendary).\n\n" +
 				"[color=#38BDF8][b]📦 Booster Packs, Legendaries (1%) & Bonus Capture[/b][/color]\n" +
 				"• Every Booster Pack uses exact tier odds: [b]Common 43% · Uncommon 30% · Rare 18% · Epic 8% · Legendary 1.0%[/b].\n" +
+				"• [b]✨ Legendary Protection:[/b] After 35 packs without a Legendary, [b]pack #36 guarantees 1 Legendary[/b]. Also, pulling a Legendary you already own [b]≥2 copies[/b] of has a [b]65% chance[/b] to reroll into an unowned Legendary from that region.\n" +
 				"• [b]Legendaries[/b] and [b]Boss/Event cards[/b] cannot be crafted in the Hidden Shop — earn them from Booster Packs or Events.\n" +
 				"• [b]🔴 Bonus Extra Copy Capture:[/b] Pulling any NEW Pokémon from a pack triggers an optional capture minigame ([b]3 / 7 / 15 G[/b] Poké Balls + timing ring bonus up to +25%) to earn [b]+1 extra copy[/b] while always keeping your original pull."
 			)
@@ -207,7 +209,8 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"  1. [b]Inicio de la run[/b] (Combate 1) para preparar tu mochila.\n" +
 					"  2. [b]Mitad de Ruta[/b] (en campañas de 4+ combates) para reabastecerte.\n" +
 					"  3. [b]Pre-Final[/b] (antes del Jefe o Campeón final).\n" +
-					"• En campamentos intermedios puedes [b]curar, revivir, reorganizar equipo y evolucionar[/b] — las [b]🪨 Piedras Evolutivas[/b] siempre están disponibles al evolucionar.\n\n" +
+					"• En campamentos intermedios puedes [b]curar, revivir, reorganizar equipo y evolucionar[/b] — las [b]🪨 Piedras Evolutivas[/b] siempre están disponibles al evolucionar.\n" +
+					"• [b]🥚 Selección por Fase Máxima:[/b] Al armar tu equipo en modos con evolución (Aventura, Stadium, Co-op 2v2 y Torneo Online), eliges la [b]fase más alta desbloqueada[/b] (ej. Charizard, Vaporeon o Jolteon). Tu Pokémon inicia en forma Básica y evoluciona únicamente hacia esa forma elegida — ¡así puedes llevar varias evoluciones ramificadas de la misma línea (como Vaporeon + Jolteon) en el mismo equipo!\n\n" +
 					"[color=#38BDF8][b]🎒 Topes Individuales de Mochila[/b][/color]\n" +
 					"• Cada consumible tiene su propio máximo por run:\n" +
 					"  🧪 [b]10 Pociones[/b] · 🧴 [b]5 Súper Pociones[/b] · 💖 [b]3 Híper Pociones[/b]\n" +
@@ -225,7 +228,8 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"  1. [b]Start of Run[/b] (Battle 1) to pack your expedition kit.\n" +
 				"  2. [b]Mid-Run Stop[/b] (on 4+ battle runs) to restock.\n" +
 				"  3. [b]Pre-Final Stop[/b] right before the final Boss or Champion.\n" +
-				"• Intermediate camps let you [b]heal, revive, reorder your team, and evolve[/b] — [b]🪨 Evolution Stones[/b] are always available when evolving.\n\n" +
+				"• Intermediate camps let you [b]heal, revive, reorder your team, and evolve[/b] — [b]🪨 Evolution Stones[/b] are always available when evolving.\n" +
+				"• [b]🥚 Highest-Form Selection:[/b] When picking your team in evolution modes (Adventure, Stadium, Co-op 2v2 & Online Tourney), choose the [b]highest unlocked form[/b] (e.g. Charizard, Vaporeon, or Jolteon). Each Pokémon starts Basic and evolves exclusively along that locked path — letting you run multiple branched evolutions (like Vaporeon + Jolteon) on the same team!\n\n" +
 				"[color=#38BDF8][b]🎒 Per-Item Bag Limits[/b][/color]\n" +
 				"• Each consumable has its own cap per run:\n" +
 				"  🧪 [b]10 Potions[/b] · 🧴 [b]5 Super Potions[/b] · 💖 [b]3 Hyper Potions[/b]\n" +

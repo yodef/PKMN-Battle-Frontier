@@ -852,6 +852,141 @@ func _test_6_scenes_and_cards(gd) -> void:
 		if int(lb_ex.get("master_episodes", -1)) != 2 or int(lb_ex.get("pvp_wins", -1)) != 5 or int(lb_ex.get("hard_wins", -1)) != 7:
 			_fail("SCENES", "extract_leaderboard_entry_from_save_dict() unexpected Mastery/PvP values: %s" % str(lb_ex))
 
+		# Verify Highest-Form Selection -> Spawns Basic Locked to Evolution Path (including multi-branch Eevee & Wurmple)
+		var snap_unl_ep = gd.player_unlocked_ids.duplicate()
+		var snap_camp_team = gd.campaign_player_team_state.duplicate(true)
+		var snap_coop_team = gd.coop_my_team_state.duplicate(true)
+		var eevee_id = gd.get_pokemon_id_by_name("Eevee")
+		var vap_id = gd.get_pokemon_id_by_name("Vaporeon")
+		var jolt_id = gd.get_pokemon_id_by_name("Jolteon")
+		var charm_id = gd.get_pokemon_id_by_name("Charmander")
+		var charmeleon_id = gd.get_pokemon_id_by_name("Charmeleon")
+		var charizard_id = gd.get_pokemon_id_by_name("Charizard")
+		for uid_t in [eevee_id, vap_id, jolt_id, charm_id, charmeleon_id, charizard_id]:
+			if uid_t != -1 and not (uid_t in gd.player_unlocked_ids):
+				gd.player_unlocked_ids.append(uid_t)
+		var sel_ids = gd.get_evolution_mode_selectable_ids(true, false)
+		if not (vap_id in sel_ids) or not (jolt_id in sel_ids) or (eevee_id in sel_ids):
+			_fail("SCENES", "Expected Vaporeon & Jolteon (not Eevee) in selectable evolution targets")
+		if not (charizard_id in sel_ids) or (charm_id in sel_ids) or (charmeleon_id in sel_ids):
+			_fail("SCENES", "Expected only highest unlocked form Charizard (not Charmander/Charmeleon) in selectable targets")
+		# Selecting [Vaporeon, Jolteon, Charizard] spawns [Eevee->Vaporeon, Eevee->Jolteon, Charmander->Charizard]
+		gd.campaign_submode = "TOURNAMENT"
+		gd.init_campaign_team([vap_id, jolt_id, charizard_id])
+		if gd.campaign_player_team_state.size() != 3:
+			_fail("SCENES", "Expected 3 spawned team members for [Vaporeon, Jolteon, Charizard], got %d" % gd.campaign_player_team_state.size())
+		else:
+			var slot0 = gd.campaign_player_team_state[0]
+			var slot1 = gd.campaign_player_team_state[1]
+			var slot2 = gd.campaign_player_team_state[2]
+			if int(slot0["id"]) != eevee_id or int(slot1["id"]) != eevee_id or int(slot2["id"]) != charm_id:
+				_fail("SCENES", "Expected spawned Basics [Eevee, Eevee, Charmander], got [%s, %s, %s]" % [slot0["name"], slot1["name"], slot2["name"]])
+			var opts0 = gd.get_evolution_options_for_team_member(slot0)
+			var opts1 = gd.get_evolution_options_for_team_member(slot1)
+			var opts2 = gd.get_evolution_options_for_team_member(slot2)
+			if opts0.size() != 1 or int(opts0[0]["to_id"]) != vap_id:
+				_fail("SCENES", "Slot 0 Eevee must ONLY evolve to Vaporeon, got: %s" % str(opts0))
+			if opts1.size() != 1 or int(opts1[0]["to_id"]) != jolt_id:
+				_fail("SCENES", "Slot 1 Eevee must ONLY evolve to Jolteon, got: %s" % str(opts1))
+			if opts2.size() != 1 or int(opts2[0]["to_id"]) != charmeleon_id:
+				_fail("SCENES", "Slot 2 Charmander must evolve to Charmeleon first, got: %s" % str(opts2))
+			# Evolve Slot 0 into Vaporeon -> must now have 0 options and 0 required EXP
+			gd.apply_single_campaign_evolution({"index": 0, "to_id": vap_id})
+			if int(gd.campaign_player_team_state[0]["id"]) != vap_id or gd.get_required_exp_for_team_member(gd.campaign_player_team_state[0]) != 0 or not gd.get_evolution_options_for_team_member(gd.campaign_player_team_state[0]).is_empty():
+				_fail("SCENES", "Evolved Vaporeon should be locked at MAX with 0 further evolution options")
+		# Verify Co-op 2v2 accepts [Vaporeon, Jolteon, Charizard] and spawns Basics with locked targets
+		var v_coop_br = gd.validate_coop_team([vap_id, jolt_id, charizard_id])
+		if not bool(v_coop_br.get("ok", false)):
+			_fail("SCENES", "validate_coop_team rejected [Vaporeon, Jolteon, Charizard]: %s" % str(v_coop_br))
+		gd.init_coop_my_team([vap_id, jolt_id, charizard_id])
+		if gd.coop_my_team_state.size() != 3 or int(gd.coop_my_team_state[0]["id"]) != eevee_id or int(gd.coop_my_team_state[0]["target_evo_id"]) != vap_id:
+			_fail("SCENES", "init_coop_my_team did not spawn Basic Eevee locked to Vaporeon")
+		gd.player_unlocked_ids = snap_unl_ep
+		gd.campaign_player_team_state = snap_camp_team
+		gd.coop_my_team_state = snap_coop_team
+
+		# Verify Legendary Pity (pack #36), Dupe Protection & Late-Game Rare Candy Exchanges
+		var snap_pity = gd.packs_since_last_legendary
+		var snap_candies_ex = gd.player_rare_candies
+		var snap_mints_ex = gd.player_mints
+		var snap_unl_pity = gd.player_unlocked_ids.duplicate()
+		var snap_stocks_pity = gd.player_card_stocks.duplicate(true)
+		var snap_packs_cnt = gd.stats_packs_opened
+		gd.packs_since_last_legendary = gd.LEGENDARY_PITY_THRESHOLD
+		var pity_cards = gd.open_booster_pack("kanto", 0)
+		var has_pity_leg := false
+		for pc in pity_cards:
+			if gd._is_id_legendary_tier(int(pc.get("id", -1))):
+				has_pity_leg = true
+				break
+		if not has_pity_leg or gd.packs_since_last_legendary != 0:
+			_fail("SCENES", "Legendary Pity at threshold %d failed (has_leg=%s, pity_after=%d)" % [gd.LEGENDARY_PITY_THRESHOLD, str(has_pity_leg), gd.packs_since_last_legendary])
+		var pity_save = gd.get_save_dict()
+		if not pity_save.get("stats", {}).has("packs_since_last_legendary"):
+			_fail("SCENES", "packs_since_last_legendary missing from get_save_dict().stats")
+		gd.player_rare_candies = 399
+		if bool(gd.buy_mint_with_candies().get("success", true)):
+			_fail("SCENES", "buy_mint_with_candies should reject with 399 candies")
+		gd.player_rare_candies = 400
+		var mint_buy = gd.buy_mint_with_candies()
+		if not bool(mint_buy.get("success", false)) or gd.player_rare_candies != 0 or gd.player_mints != snap_mints_ex + 1:
+			_fail("SCENES", "buy_mint_with_candies failed with 400 candies: %s" % str(mint_buy))
+		gd.player_rare_candies = 499
+		if bool(gd.buy_special_pack_with_candies().get("success", true)):
+			_fail("SCENES", "buy_special_pack_with_candies should reject with 499 candies")
+		gd.player_rare_candies = 500
+		var sp_buy = gd.buy_special_pack_with_candies()
+		var sp_cards: Array = sp_buy.get("cards", [])
+		if not bool(sp_buy.get("success", false)) or gd.player_rare_candies != 0 or sp_cards.size() != gd.SPECIAL_BOOSTER_PACK_CARD_COUNT:
+			_fail("SCENES", "buy_special_pack_with_candies failed with 500 candies: %s" % str(sp_buy))
+		gd.packs_since_last_legendary = snap_pity
+		gd.player_rare_candies = snap_candies_ex
+		gd.player_mints = snap_mints_ex
+		gd.player_unlocked_ids = snap_unl_pity
+		gd.player_card_stocks = snap_stocks_pity
+		gd.stats_packs_opened = snap_packs_cnt
+
+		# Verify v1.0 Launch Reset, Pioneer (+250 Diamonds) & Start Adventure (+25 Diamonds + 20 Gold)
+		if gd.is_v1_launch_active("v0.9.8") or not gd.is_v1_launch_active("v1.0.0"):
+			_fail("SCENES", "is_v1_launch_active() version detection failed")
+		var start_def = gd.get_achievement_def("start_adventure")
+		var pio_def = gd.get_achievement_def("pioneer_v1")
+		if start_def.is_empty() or pio_def.is_empty() or int(pio_def.get("reward_amount", 0)) != 250:
+			_fail("SCENES", "start_adventure or pioneer_v1 achievement definition missing or invalid")
+		var snap_full_save = gd.get_save_dict()
+		var pre_v1_mock = snap_full_save.duplicate(true)
+		pre_v1_mock["profile"]["name"] = "BetaHero"
+		pre_v1_mock["profile"]["trainer_alias"] = "BetaHero"
+		pre_v1_mock["profile"]["created_at"] = "2026-12-01T10:00:00"
+		pre_v1_mock["profile"]["v1_launch_reset_done"] = false
+		pre_v1_mock["profile"]["played_pre_v1"] = true
+		pre_v1_mock["economy"]["diamonds"] = 999
+		pre_v1_mock["economy"]["gold"] = 8888
+		pre_v1_mock["stats"]["battles_won"] = 77
+		pre_v1_mock["collection"]["unlocked_ids"] = [0, 1, 2, 165]
+		gd.apply_save_dict(pre_v1_mock, true) # force_v1_check simulates launching v1.0.0 on a pre-1.0 profile
+		if gd.profile_name != "BetaHero":
+			_fail("SCENES", "v1.0 reset failed to preserve trainer identity")
+		if not gd.profile_is_pioneer or not gd.profile_v1_launch_reset_done:
+			_fail("SCENES", "v1.0 reset failed to set pioneer/reset flags")
+		if gd.player_diamonds != 275 or gd.get_active_campaign_gold() != 20:
+			_fail("SCENES", "v1.0 Pioneer reset expected 275 Diamonds (25+250) & 20 Gold, got %dD / %dG" % [gd.player_diamonds, gd.get_active_campaign_gold()])
+		if gd.stats_battles_won != 0 or not gd.player_unlocked_ids.is_empty():
+			_fail("SCENES", "v1.0 reset failed to clear stats/collection to 0")
+		if not gd.is_achievement_unlocked("start_adventure") or not gd.is_achievement_unlocked("pioneer_v1"):
+			_fail("SCENES", "v1.0 Pioneer reset failed to unlock start_adventure & pioneer_v1")
+		if gd.pending_achievement_notifications.size() < 2 or gd.pending_achievement_notifications[0] != "start_adventure" or gd.pending_achievement_notifications[1] != "pioneer_v1":
+			_fail("SCENES", "v1.0 Pioneer pending notifications order mismatch: %s" % str(gd.pending_achievement_notifications))
+		# Second load with v1_launch_reset_done=true must NOT wipe again!
+		var post_v1_mock = gd.get_save_dict()
+		post_v1_mock["economy"]["diamonds"] = 400
+		gd.apply_save_dict(post_v1_mock, true)
+		if gd.player_diamonds != 400:
+			_fail("SCENES", "v1.0 reset unexpectedly re-wiped an already migrated profile!")
+		# Restore original profile snapshot cleanly (without triggering v1 reset)
+		snap_full_save["profile"]["v1_launch_reset_done"] = false
+		gd.apply_save_dict(snap_full_save, false)
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")
