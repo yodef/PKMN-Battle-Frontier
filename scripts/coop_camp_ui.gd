@@ -9,6 +9,7 @@ extends Control
 const _CoopData = preload("res://scripts/coop_campaign_data.gd")
 const _UIStyle = preload("res://scripts/ui_style.gd")
 const _TrackScript = preload("res://scripts/campaign_track_diagram.gd")
+const _RoomChatUIScript = preload("res://scripts/room_chat_ui.gd")
 
 signal request_team_edit
 signal request_close
@@ -16,6 +17,9 @@ signal request_close
 var selected_adv_id: String = "team_rocket"
 var _my_ready: bool = false
 var _launching_battle: bool = false
+var _create_is_private: bool = false
+var _privacy_sel: Dictionary = {}
+var _room_chat: PanelContainer = null
 
 # UI nodes
 var _panel: PanelContainer
@@ -57,6 +61,8 @@ func _connect_online_signals() -> void:
 		OnlineManager.coop_partner_left.connect(_on_coop_partner_left)
 	if not OnlineManager.coop_error.is_connected(_on_coop_error):
 		OnlineManager.coop_error.connect(_on_coop_error)
+	if not OnlineManager.kicked_from_room.is_connected(_on_kicked_from_room):
+		OnlineManager.kicked_from_room.connect(_on_kicked_from_room)
 
 func _disconnect_online_signals() -> void:
 	if OnlineManager.coop_state_updated.is_connected(_on_coop_state_updated):
@@ -67,6 +73,8 @@ func _disconnect_online_signals() -> void:
 		OnlineManager.coop_partner_left.disconnect(_on_coop_partner_left)
 	if OnlineManager.coop_error.is_connected(_on_coop_error):
 		OnlineManager.coop_error.disconnect(_on_coop_error)
+	if OnlineManager.kicked_from_room.is_connected(_on_kicked_from_room):
+		OnlineManager.kicked_from_room.disconnect(_on_kicked_from_room)
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
@@ -190,6 +198,11 @@ func _build_ui() -> void:
 	)
 	_lobby_box.add_child(btn_edit_team)
 
+	_privacy_sel = _RoomChatUIScript.build_privacy_selector(false, func(priv: bool):
+		_create_is_private = priv
+	)
+	_lobby_box.add_child(_privacy_sel["root"])
+
 	var btn_create := Button.new()
 	btn_create.name = "BtnCreateCoop"
 	btn_create.custom_minimum_size = Vector2(0, 44)
@@ -303,6 +316,12 @@ func _build_ui() -> void:
 	_shop_row.add_theme_constant_override("separation", 5)
 	shop_vb.add_child(_shop_row)
 
+	# In-Room Chat + Host Moderation (Kick/Mute/Invite)
+	_room_chat = _RoomChatUIScript.new()
+	_room_chat.name = "CoopRoomChatUI"
+	_camp_box.add_child(_room_chat)
+	_room_chat.configure("COOP")
+
 	# Bottom Ready Button
 	_btn_ready = Button.new()
 	_btn_ready.custom_minimum_size = Vector2(0, 44)
@@ -329,6 +348,8 @@ func refresh_ui() -> void:
 		var l_ref = get_meta("lobby_diff_refresh", Callable())
 		if l_ref is Callable and l_ref.is_valid():
 			l_ref.call()
+		if _privacy_sel.has("refresh") and _privacy_sel["refresh"] is Callable:
+			_privacy_sel["refresh"].call()
 		var team_names: Array[String] = []
 		for p in GameData.coop_my_team_state:
 			var p_nm = str(p.get("name", "PKMN"))
@@ -663,9 +684,16 @@ func _on_create_room_pressed() -> void:
 		if ok:
 			_status_lbl.text = GameData.tr_text("Room %s created! Share the code." % info, "¡Sala %s creada! Comparte el código." % info)
 			refresh_ui()
+			if _room_chat:
+				_room_chat.refresh_from_online_manager()
 		else:
 			_status_lbl.text = info
-	)
+	, _create_is_private)
+
+func join_room_direct(target_code: String) -> void:
+	if _code_input:
+		_code_input.text = target_code.strip_edges().to_upper()
+	_on_join_room_pressed()
 
 func _on_join_room_pressed() -> void:
 	if GameData.coop_my_team_state.size() != _CoopData.COOP_TEAM_SIZE_PER_PLAYER:
@@ -684,6 +712,8 @@ func _on_join_room_pressed() -> void:
 		if ok:
 			_status_lbl.text = GameData.tr_text("Joined Co-op room %s!" % info, "¡Unido a la sala Co-op %s!" % info)
 			refresh_ui()
+			if _room_chat:
+				_room_chat.refresh_from_online_manager()
 		else:
 			_status_lbl.text = info
 	)
@@ -701,6 +731,16 @@ func _on_toggle_ready_pressed() -> void:
 func _on_coop_state_updated(_st: Dictionary) -> void:
 	if visible:
 		refresh_ui()
+		if _room_chat:
+			_room_chat.refresh_from_online_manager()
+
+func _on_kicked_from_room(kind: String, reason: String) -> void:
+	if kind.to_upper() != "COOP":
+		return
+	_my_ready = false
+	_launching_battle = false
+	_status_lbl.text = "👢 " + reason
+	refresh_ui()
 
 func _on_coop_battle_launch(_st: Dictionary) -> void:
 	if _launching_battle:

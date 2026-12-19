@@ -1138,23 +1138,66 @@ func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callabl
 				for doc in docs:
 					if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
 						continue
+					var doc_id = str(doc.get("name", "")).get_file()
 					var f = doc["fields"]
-					var status = str(f.get("status", {}).get("stringValue", ""))
-					if status != "WAITING":
+					if bool(f.get("is_tourney_submatch", {}).get("booleanValue", false)):
 						continue
-					var r_code = str(f.get("room_code", {}).get("stringValue", "")).strip_edges().to_upper()
-					if r_code.length() != 4:
+					var status = str(f.get("status", {}).get("stringValue", ""))
+					var r_type = "PVP"
+					var r_code = ""
+					var h_name = ""
+					var adv_id = ""
+					var diff_id = ""
+					if doc_id.begins_with("TRN_") or str(f.get("room_type", {}).get("stringValue", "")) == "TOURNEY":
+						if status != "TOURNEY_LOBBY":
+							continue
+						r_type = "TOURNEY"
+						r_code = str(f.get("tourney_code", {}).get("stringValue", doc_id.trim_prefix("TRN_"))).strip_edges().to_upper()
+						h_name = str(f.get("owner_name", {}).get("stringValue", f.get("host_name", {}).get("stringValue", "Host"))).strip_edges()
+					elif doc_id.begins_with("COOP-") or str(f.get("room_type", {}).get("stringValue", "")) == "COOP":
+						if status != "COOP_CAMP" or bool(f.get("host_left", {}).get("booleanValue", false)):
+							continue
+						if not str(f.get("guest_name", {}).get("stringValue", "")).strip_edges().is_empty():
+							continue
+						r_type = "COOP"
+						r_code = str(f.get("code", {}).get("stringValue", doc_id.trim_prefix("COOP-"))).strip_edges().to_upper()
+						h_name = str(f.get("host_name", {}).get("stringValue", "Host")).strip_edges()
+						adv_id = str(f.get("adventure_id", {}).get("stringValue", "team_rocket"))
+						diff_id = str(f.get("difficulty", {}).get("stringValue", "NORMAL"))
+					else:
+						if status != "WAITING":
+							continue
+						r_type = "PVP"
+						r_code = str(f.get("room_code", {}).get("stringValue", doc_id)).strip_edges().to_upper()
+						h_name = str(f.get("host_name", {}).get("stringValue", "Host")).strip_edges()
+
+					if r_code.length() < 3:
 						continue
 					var room_unix = _parse_firestore_room_unix(doc, f)
 					if room_unix <= 0 or (now_unix - room_unix) > MAX_WAITING_ROOM_AGE_SEC:
 						continue
 						
-					var h_name = str(f.get("host_name", {}).get("stringValue", "Host")).strip_edges()
 					var h_email = str(f.get("host_email", {}).get("stringValue", "")).strip_edges()
 					var target_email = str(f.get("target_friend_email", {}).get("stringValue", "")).strip_edges().to_lower()
 					var target_alias = str(f.get("target_friend_alias", {}).get("stringValue", "")).strip_edges()
+					var is_priv = bool(f.get("is_private", {}).get("booleanValue", false))
 					var h_email_low = h_email.to_lower()
 					var h_name_low = h_name.to_lower()
+
+					# Check invited_emails_json & invited_aliases_json too (private rooms & multi-invites)
+					var inv_emails_raw = JSON.parse_string(str(f.get("invited_emails_json", {}).get("stringValue", "[]")))
+					var inv_aliases_raw = JSON.parse_string(str(f.get("invited_aliases_json", {}).get("stringValue", "[]")))
+					var in_inv_list = false
+					if typeof(inv_emails_raw) == TYPE_ARRAY and not clean_my_email.is_empty():
+						for ie in inv_emails_raw:
+							if str(ie).strip_edges().to_lower() == clean_my_email:
+								in_inv_list = true
+								break
+					if not in_inv_list and typeof(inv_aliases_raw) == TYPE_ARRAY and not clean_my_alias.is_empty() and clean_my_alias != "trainer":
+						for ia in inv_aliases_raw:
+							if str(ia).strip_edges().to_lower() == clean_my_alias:
+								in_inv_list = true
+								break
 					
 					# Ignorar salas creadas por uno mismo
 					if not clean_my_email.is_empty() and h_email_low == clean_my_email:
@@ -1162,6 +1205,10 @@ func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callabl
 					
 					var info = {
 						"room_code": r_code,
+						"room_type": r_type,
+						"is_private": is_priv,
+						"adventure_id": adv_id,
+						"difficulty": diff_id,
 						"host_name": h_name,
 						"host_email": h_email,
 						"target_email": target_email,
@@ -1169,12 +1216,13 @@ func fetch_friend_rooms(friends_list: Array, my_email: String, callback: Callabl
 						"room_unix": room_unix
 					}
 					
-					# ¿Es un reto directo dirigido a mí?
-					var is_direct_for_me = (not clean_my_email.is_empty() and target_email == clean_my_email) \
+					# ¿Es un reto directo / invitación privada dirigido a mí?
+					var is_direct_for_me = in_inv_list \
+						or (not clean_my_email.is_empty() and target_email == clean_my_email) \
 						or (not clean_my_alias.is_empty() and clean_my_alias != "trainer" and target_alias.to_lower() == clean_my_alias)
-					# ¿Es una sala creada por alguno de mis amigos?
-					var is_by_friend = (not h_email_low.is_empty() and h_email_low in friend_emails) \
-						or (not h_name_low.is_empty() and h_name_low != "trainer" and h_name_low in friend_aliases)
+					# ¿Es una sala pública creada por alguno de mis amigos?
+					var is_by_friend = (not is_priv) and ((not h_email_low.is_empty() and h_email_low in friend_emails) \
+						or (not h_name_low.is_empty() and h_name_low != "trainer" and h_name_low in friend_aliases))
 					
 					if is_direct_for_me:
 						direct_invites.append(info)

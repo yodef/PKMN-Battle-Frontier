@@ -623,10 +623,19 @@ var team_slot_views: Array = []
 
 # Online Battle Hub & Online Tourney / Co-op 2v2 UI modals
 const CoopCampUIScript = preload("res://scripts/coop_camp_ui.gd")
+const OpenRoomsUIScript = preload("res://scripts/open_rooms_ui.gd")
+const RoomChatUIScript = preload("res://scripts/room_chat_ui.gd")
 var online_mode_hub_modal: Control = null
 var online_hub_shiny_lbl: Label = null
 var online_tourney_modal: Control = null
 var online_coop_modal: Control = null
+var btn_open_rooms: Button = null
+var _open_rooms_modal: Control = null
+var _pvp_create_is_private: bool = false
+var _pvp_privacy_sel: Dictionary = {}
+var _pvp_room_chat: PanelContainer = null
+var _tourney_create_is_private: bool = false
+var _pending_open_room_join: Dictionary = {}
 var tourney_title_lbl: Label = null
 var tourney_sub_lbl: Label = null
 var tourney_body_scroll: ScrollContainer = null
@@ -1176,10 +1185,13 @@ func _ready() -> void:
 		OnlineManager.tourney_error.connect(_on_tourney_error)
 	if not OnlineManager.tourney_match_launch_ready.is_connected(_on_tourney_match_launch_ready):
 		OnlineManager.tourney_match_launch_ready.connect(_on_tourney_match_launch_ready)
+	if not OnlineManager.kicked_from_room.is_connected(_on_kicked_from_room):
+		OnlineManager.kicked_from_room.connect(_on_kicked_from_room)
 	if not GameData.ui_frame_changed.is_connected(_on_ui_frame_changed):
 		GameData.ui_frame_changed.connect(_on_ui_frame_changed)
 	_setup_settings_gba_frame_picker()
 	_setup_notification_system()
+	_setup_online_lobby_chat_and_privacy()
 	online_lobby_modal.visible = false
 	
 	# Modal Amigos (Friends System)
@@ -1238,6 +1250,8 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		if btn_online_multiplayer:
 			btn_online_multiplayer.visible = false
+		if btn_open_rooms:
+			btn_open_rooms.visible = false
 		if btn_friends:
 			btn_friends.visible = false
 	
@@ -10794,6 +10808,11 @@ func _on_start_battle_pressed() -> void:
 		if OnlineManager.is_in_coop:
 			OnlineManager.sync_coop_my_camp(GameData.coop_my_team_state, false)
 		_open_online_coop_modal()
+		if not _pending_open_room_join.is_empty() and str(_pending_open_room_join.get("room_type", "")) == "COOP":
+			var p_code_c = str(_pending_open_room_join.get("code", _pending_open_room_join.get("room_code", "")))
+			_pending_open_room_join.clear()
+			if not p_code_c.is_empty() and online_coop_modal and online_coop_modal.has_method("join_room_direct"):
+				online_coop_modal.join_room_direct(p_code_c)
 		return
 	elif team_select_mode == "ONLINE_TOURNEY":
 		var val_t = GameData.validate_online_tourney_team(selected_player_ids)
@@ -10807,6 +10826,11 @@ func _on_start_battle_pressed() -> void:
 		else:
 			tourney_view_mode = "ENTRY"
 		_open_online_tourney_modal()
+		if not _pending_open_room_join.is_empty() and str(_pending_open_room_join.get("room_type", "")) == "TOURNEY":
+			var p_code_t = str(_pending_open_room_join.get("code", _pending_open_room_join.get("room_code", "")))
+			_pending_open_room_join.clear()
+			if not p_code_t.is_empty():
+				_join_online_tourney_by_code(p_code_t)
 		return
 	elif team_select_mode == "ONLINE_LOBBY":
 		if selected_player_ids.size() < 1:
@@ -10938,13 +10962,135 @@ func _on_start_battle_pressed() -> void:
 # --- SALA DE COMBATE EN LÍNEA (ONLINE LOBBY) ---
 var _is_online_match_launching: bool = false
 
+func _setup_online_lobby_chat_and_privacy() -> void:
+	if _pvp_room_chat != null or not online_lobby_modal:
+		return
+	var online_margin = online_card.get_node_or_null("OnlineMargin") if online_card else null
+	var online_vbox = online_margin.get_node_or_null("OnlineVBox") if online_margin else null
+	if not online_margin or not online_vbox:
+		return
+
+	# Wrap OnlineVBox inside a ScrollContainer so Lobby + Privacy + Chat always fit portrait screens cleanly
+	if online_margin.get_node_or_null("OnlineLobbyScroll") == null:
+		var online_center = online_lobby_modal.get_node_or_null("OnlineCenter")
+		if online_card:
+			online_card.custom_minimum_size = Vector2(470, 0)
+		var scroll := ScrollContainer.new()
+		scroll.name = "OnlineLobbyScroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.custom_minimum_size = Vector2(436, 760)
+		online_margin.add_child(scroll)
+		online_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		online_vbox.reparent(scroll, false)
+		if online_center:
+			online_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	# Add Public / Private selector inside HostPanel right under RoomCodeBox
+	if host_panel and _pvp_privacy_sel.is_empty():
+		_pvp_privacy_sel = RoomChatUIScript.build_privacy_selector(false, func(priv: bool):
+			_pvp_create_is_private = priv
+			if OnlineManager.is_online_match and OnlineManager.is_host and not OnlineManager.room_code.is_empty():
+				OnlineManager.host_set_room_privacy("PVP", priv)
+		)
+		host_panel.add_child(_pvp_privacy_sel["root"])
+		if room_code_box and room_code_box.get_parent() == host_panel:
+			host_panel.move_child(_pvp_privacy_sel["root"], room_code_box.get_index() + 1)
+
+	# Add reusable RoomChatUI inside OnlineVBox right above BtnOnlineFriends
+	_pvp_room_chat = RoomChatUIScript.new()
+	_pvp_room_chat.name = "PvPRoomChatUI"
+	_pvp_room_chat.visible = false
+	online_vbox.add_child(_pvp_room_chat)
+	if btn_online_friends and btn_online_friends.get_parent() == online_vbox:
+		online_vbox.move_child(_pvp_room_chat, btn_online_friends.get_index())
+	_pvp_room_chat.configure("PVP")
+
+func _refresh_pvp_room_chat_visibility() -> void:
+	if not _pvp_room_chat:
+		return
+	var active_pvp = OnlineManager.is_online_match and not OnlineManager.room_code.is_empty()
+	_pvp_room_chat.visible = active_pvp
+	if active_pvp:
+		_pvp_room_chat.refresh_from_online_manager()
+	if _pvp_privacy_sel.has("set_private") and active_pvp and OnlineManager.is_host:
+		_pvp_privacy_sel["set_private"].call(OnlineManager.room_is_private)
+	elif _pvp_privacy_sel.has("refresh"):
+		_pvp_privacy_sel["refresh"].call()
+
+func _on_kicked_from_room(kind: String, reason: String) -> void:
+	if not is_inside_tree():
+		return
+	var k = kind.to_upper()
+	if k == "PVP":
+		if online_lobby_modal and online_lobby_modal.visible:
+			if guest_lobby_section:
+				guest_lobby_section.visible = false
+			if join_input_section:
+				join_input_section.visible = true
+			if join_status_lbl:
+				join_status_lbl.text = "👢 " + reason
+				join_status_lbl.add_theme_color_override("font_color", Color("#FF5252"))
+			_refresh_pvp_room_chat_visibility()
+	elif k == "TOURNEY":
+		tourney_view_mode = "ENTRY"
+		if tourney_status_lbl:
+			tourney_status_lbl.text = "👢 " + reason
+			tourney_status_lbl.add_theme_color_override("font_color", Color("#F87171"))
+		if online_tourney_modal and online_tourney_modal.visible:
+			_refresh_online_tourney_ui()
+
+func _open_open_rooms_modal() -> void:
+	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+		_start_tutorial_flow_or_settings()
+		return
+	if _open_rooms_modal == null or not is_instance_valid(_open_rooms_modal):
+		_open_rooms_modal = OpenRoomsUIScript.new()
+		_open_rooms_modal.request_join_room.connect(_join_active_room_from_browser)
+		add_child(_open_rooms_modal)
+	_open_rooms_modal.open_modal()
+
+func _join_active_room_from_browser(room_info: Dictionary) -> void:
+	var r_type = str(room_info.get("room_type", "PVP")).to_upper()
+	var r_code = str(room_info.get("code", room_info.get("room_code", ""))).strip_edges().to_upper()
+	if r_code.is_empty():
+		return
+	if online_mode_hub_modal:
+		online_mode_hub_modal.visible = false
+	if r_type == "COOP":
+		var cur_ids: Array[int] = []
+		for p in GameData.coop_my_team_state:
+			var t_id = int(p.get("target_evo_id", -1))
+			cur_ids.append(t_id if t_id != -1 else int(p.get("id", 0)))
+		if GameData.coop_my_team_state.size() == 3 and bool(GameData.validate_coop_team(cur_ids)["ok"]):
+			_open_online_coop_modal()
+			if online_coop_modal and online_coop_modal.has_method("join_room_direct"):
+				online_coop_modal.join_room_direct(r_code)
+		else:
+			_pending_open_room_join = {"room_type": "COOP", "code": r_code}
+			_open_team_select_for_online_coop()
+	elif r_type == "TOURNEY":
+		var t_ids = GameData.get_online_tourney_team_ids()
+		if bool(GameData.validate_online_tourney_team(t_ids)["valid"]):
+			_open_online_tourney_modal()
+			_join_online_tourney_by_code(r_code)
+		else:
+			_pending_open_room_join = {"room_type": "TOURNEY", "code": r_code}
+			_open_team_select_for_online_tourney()
+	else:
+		_join_friend_room(r_code)
+
 func _open_online_lobby() -> void:
 	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
 		_start_tutorial_flow_or_settings()
 		return
+	_setup_online_lobby_chat_and_privacy()
 	_is_online_match_launching = false
 	_ensure_default_online_team()
+	_setup_online_lobby_chat_and_privacy()
 	online_lobby_modal.visible = true
+	_refresh_pvp_room_chat_visibility()
 	_show_online_host_tab()
 
 func _open_online_rematch_lobby() -> void:
@@ -10957,7 +11103,9 @@ func _open_online_rematch_lobby() -> void:
 		for pid in GameData.player_team_ids:
 			selected_player_ids.append(int(pid))
 	_ensure_default_online_team()
+	_setup_online_lobby_chat_and_privacy()
 	online_lobby_modal.visible = true
+	_refresh_pvp_room_chat_visibility()
 	if OnlineManager.is_host:
 		btn_tab_create_room.button_pressed = true
 		btn_tab_join_room.button_pressed = false
@@ -11057,6 +11205,7 @@ func _on_online_lobby_guest_disconnected() -> void:
 		"👋 El rival salió de la sala. Comparte el código %s para otro rival o cierra para salir."
 	) % OnlineManager.room_code
 	host_status_lbl.add_theme_color_override("font_color", Color("#FFD54F"))
+	_refresh_pvp_room_chat_visibility()
 
 func _on_online_lobby_opponent_left() -> void:
 	if not is_inside_tree():
@@ -11175,19 +11324,23 @@ func _show_online_host_tab() -> void:
 	if OnlineManager.is_host and not OnlineManager.room_code.is_empty():
 		room_code_lbl.text = OnlineManager.room_code
 		host_status_lbl.text = "⏳ Share room code %s with your rival to battle." % OnlineManager.room_code
+		_refresh_pvp_room_chat_visibility()
 		return
 		
 	room_code_lbl.text = "----"
 	host_status_lbl.text = "⏳ Creating room in Google Cloud..."
+	if _pvp_room_chat:
+		_pvp_room_chat.visible = false
 	
 	OnlineManager.create_room(GameData.profile_name, selected_player_ids, func(success: bool, code: String):
 		if success:
 			room_code_lbl.text = code
 			host_status_lbl.text = "⏳ Share room code %s with your rival to battle." % code
+			_refresh_pvp_room_chat_visibility()
 		else:
 			room_code_lbl.text = "ERR"
 			host_status_lbl.text = "❌ Error creating room. Please try again."
-	)
+	, {}, "", _pvp_create_is_private)
 
 func _show_online_join_tab() -> void:
 	_ensure_default_online_team()
@@ -11207,6 +11360,7 @@ func _show_online_join_tab() -> void:
 	join_code_input.text = ""
 	join_status_lbl.text = ""
 	OnlineManager.leave_or_delete_room()
+	_refresh_pvp_room_chat_visibility()
 
 func _on_confirm_join_pressed() -> void:
 	_ensure_default_online_team()
@@ -11243,6 +11397,7 @@ func _on_confirm_join_pressed() -> void:
 			join_status_lbl.text = "💡 Edit your team if desired, then click READY FOR BATTLE."
 			join_status_lbl.add_theme_color_override("font_color", Color("#69F0AE"))
 			_update_lobby_teams_ui()
+			_refresh_pvp_room_chat_visibility()
 		else:
 			join_status_lbl.text = "❌ %s" % msg
 			join_status_lbl.add_theme_color_override("font_color", Color("#FF5252"))
@@ -11295,6 +11450,7 @@ func _on_online_guest_connected(guest_name: String, guest_team: Array) -> void:
 		_render_pokemon_team_badges(host_rival_team_container, guest_team)
 	host_status_lbl.text = "👥 %s has connected. Waiting for rival to be ready..." % guest_name
 	host_status_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
+	_refresh_pvp_room_chat_visibility()
 
 func _on_online_guest_ready_changed(is_ready: bool) -> void:
 	if GameData.is_online_tourney_mode and OnlineManager.is_host and is_ready:
@@ -11338,6 +11494,7 @@ func _on_host_start_battle_pressed() -> void:
 func _on_close_online_lobby_pressed() -> void:
 	OnlineManager.leave_or_delete_room()
 	online_lobby_modal.visible = false
+	_refresh_pvp_room_chat_visibility()
 
 func _on_online_match_ready() -> void:
 	print("[Main] 🚀 _on_online_match_ready invoked! Role=%s, is_host=%s, _is_online_match_launching=%s" % [OnlineManager.my_role, str(OnlineManager.is_host), str(_is_online_match_launching)])
@@ -17508,6 +17665,8 @@ func _update_lobby_header_badge() -> void:
 			btn_achievements.text = "🏆 ACHIEVEMENTS"
 	if btn_leaderboard:
 		btn_leaderboard.text = "👑 RANKING" if GameData.is_spanish() else "👑 RANKING"
+	if btn_open_rooms:
+		btn_open_rooms.text = "📡 SALAS ABIERTAS (En vivo)" if GameData.is_spanish() else "📡 OPEN ROOMS (Live)"
 			
 	_check_pending_achievement_notifications()
 	_update_avatar_ui()
@@ -20505,10 +20664,11 @@ func _challenge_friend(f_data: Dictionary) -> void:
 				f_data.get("alias", "Friend")
 			]
 			print("[Friends] Room %s created targeting friend %s" % [code, f_data.get("alias")])
+			_refresh_pvp_room_chat_visibility()
 		else:
 			room_code_lbl.text = "ERR"
 			host_status_lbl.text = "❌ Error creating online room."
-	, f_data)
+	, f_data, "", true)
 
 func _join_friend_room(r_code: String) -> void:
 	if r_code.is_empty():
@@ -20520,6 +20680,7 @@ func _join_friend_room(r_code: String) -> void:
 				
 	team_select_mode = "ONLINE"
 	friends_modal.visible = false
+	_setup_online_lobby_chat_and_privacy()
 	online_lobby_modal.visible = true
 	_show_online_join_tab()
 	join_code_input.text = r_code
@@ -20529,8 +20690,10 @@ func _on_accept_direct_challenge_pressed() -> void:
 	var r_code = str(active_direct_challenge.get("room_code", ""))
 	if r_code.is_empty():
 		return
+	var r_type = str(active_direct_challenge.get("room_type", "PVP")).to_upper()
 	challenge_banner.visible = false
-	_join_friend_room(r_code)
+	friends_modal.visible = false
+	_join_active_room_from_browser({"code": r_code, "room_code": r_code, "room_type": r_type})
 
 func _on_decline_direct_challenge_pressed() -> void:
 	challenge_banner.visible = false
@@ -21073,6 +21236,12 @@ func _render_tourney_entry_view() -> void:
 	)
 	t_vb.add_child(btn_edit)
 
+	# Privacy selector for Tourney creation (Public vs Private Invite-Only)
+	var trn_priv_sel = RoomChatUIScript.build_privacy_selector(_tourney_create_is_private, func(priv: bool):
+		_tourney_create_is_private = priv
+	)
+	tourney_body_vbox.add_child(trn_priv_sel["root"])
+
 	# Action Row: Create Tourney + Join by Code
 	var act_hb = HBoxContainer.new()
 	act_hb.add_theme_constant_override("separation", 10)
@@ -21100,7 +21269,7 @@ func _render_tourney_entry_view() -> void:
 				_refresh_online_tourney_ui()
 			else:
 				tourney_status_lbl.text = "❌ " + info
-		)
+		, _tourney_create_is_private)
 	)
 	act_hb.add_child(btn_create)
 
@@ -21193,18 +21362,19 @@ func _refresh_open_tourneys_list() -> void:
 			var t_code = str(trn.get("tourney_code", ""))
 			var h_name = str(trn.get("owner_name", "Host"))
 			var p_cnt = (trn.get("players", []) as Array).size()
+			var t_priv = bool(trn.get("is_private", false))
 			var info_l = Label.new()
-			info_l.text = "🏆 [%s]  %s  •  👤 %d/8" % [t_code, h_name, p_cnt]
+			info_l.text = ("%s🏆 [%s]  %s  •  👤 %d/8" % ["🔒 " if t_priv else "", t_code, h_name, p_cnt])
 			info_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			info_l.add_theme_font_size_override("font_size", 12)
-			info_l.add_theme_color_override("font_color", Color.WHITE)
+			info_l.add_theme_color_override("font_color", Color("#FCD34D") if t_priv else Color.WHITE)
 			hb.add_child(info_l)
 
 			var j_btn = Button.new()
-			j_btn.text = GameData.tr_text("⚡ Join", "⚡ Unirse")
-			j_btn.custom_minimum_size = Vector2(88, 30)
+			j_btn.text = GameData.tr_text("🔒 Private", "🔒 Privada") if t_priv else GameData.tr_text("⚡ Join", "⚡ Unirse")
+			j_btn.custom_minimum_size = Vector2(96, 30)
 			j_btn.add_theme_font_size_override("font_size", 11)
-			_apply_retro_button_style(j_btn, Color(0.16, 0.52, 0.30), Color(0.32, 0.90, 0.52), false)
+			_apply_retro_button_style(j_btn, Color(0.45, 0.25, 0.08) if t_priv else Color(0.16, 0.52, 0.30), Color(0.85, 0.55, 0.20) if t_priv else Color(0.32, 0.90, 0.52), false)
 			var snap_code = t_code
 			j_btn.pressed.connect(func(): _join_online_tourney_by_code(snap_code))
 			hb.add_child(j_btn)
@@ -21336,6 +21506,12 @@ func _render_tourney_queue_view() -> void:
 			)
 		)
 		ctrl_hb.add_child(btn_start)
+
+	# In-Room Chat + Host Moderation (Kick/Mute/Invite) for Online Tourney Lobby
+	var trn_chat: PanelContainer = RoomChatUIScript.new()
+	trn_chat.name = "TourneyRoomChatUI"
+	tourney_body_vbox.add_child(trn_chat)
+	trn_chat.configure("TOURNEY")
 
 	var btn_leave = Button.new()
 	btn_leave.text = GameData.tr_text("🚪 Leave Queue", "🚪 Salir de la Cola")
@@ -22120,6 +22296,20 @@ func _setup_notification_system() -> void:
 		var exit_node = footer_row.get_node_or_null("BtnExit")
 		if exit_node:
 			footer_row.move_child(btn_discord, exit_node.get_index())
+
+	# 0c. Botón "Salas Abiertas" en el Lobby (MenuButtons, debajo de Campaña)
+	var menu_buttons_box = get_node_or_null("ContentContainer/MainCombatStage/StageOverlay/StageHBox/MenuButtons")
+	if menu_buttons_box and menu_buttons_box.get_node_or_null("BtnOpenRooms") == null:
+		btn_open_rooms = Button.new()
+		btn_open_rooms.name = "BtnOpenRooms"
+		btn_open_rooms.custom_minimum_size = Vector2(0, 38)
+		btn_open_rooms.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_open_rooms.add_theme_font_size_override("font_size", 11)
+		btn_open_rooms.text = "📡 SALAS ABIERTAS (En vivo)" if GameData.is_spanish() else "📡 OPEN ROOMS (Live)"
+		btn_open_rooms.focus_mode = Control.FOCUS_NONE
+		GameData.apply_gba_button_style(btn_open_rooms, Color("#0E5A6D"), Color("#38BDF8"))
+		btn_open_rooms.pressed.connect(_open_open_rooms_modal)
+		menu_buttons_box.add_child(btn_open_rooms)
 
 	# 1. Botón de Campana 🔔 junto a Settings en AuxButtonsRow
 	var aux_row = get_node_or_null("ContentContainer/HeaderHBox/HeaderRightVBox/AuxButtonsRow")
@@ -23005,50 +23195,65 @@ func _refresh_notifications_from_local_state(allow_toast: bool = false) -> void:
 	var is_es = GameData.is_spanish()
 	var next_items: Array[Dictionary] = []
 
-	# 1. INVITACIONES DIRECTAS A COMBATE (Prioridad máxima)
+	# 1. INVITACIONES DIRECTAS A COMBATE / SALAS PRIVADAS (Prioridad máxima)
 	if GameData.settings_notif_invites:
 		for inv in _notif_cloud_invites:
 			var r_code = str(inv.get("room_code", ""))
+			var r_type = str(inv.get("room_type", "PVP")).to_upper()
 			var h_name = str(inv.get("host_name", "Friend"))
+			var is_priv_i = bool(inv.get("is_private", true))
 			if r_code.is_empty():
 				continue
+			var mode_short = "PvP 1v1"
+			var tag_lbl = "COMBATE" if is_es else "BATTLE"
+			var accent_c = Color("#38B6FF")
+			if r_type == "COOP":
+				mode_short = "Co-op 2v2"
+				tag_lbl = "CO-OP"
+				accent_c = Color("#A855F7")
+			elif r_type == "TOURNEY":
+				mode_short = "Torneo" if is_es else "Tourney"
+				tag_lbl = "TORNEO" if is_es else "TOURNEY"
+				accent_c = Color("#FACC15")
 			next_items.append({
-				"id": "invite_" + r_code,
+				"id": "invite_%s_%s" % [r_type, r_code],
 				"type": "battle_invite",
 				"category": "ONLINE",
-				"tag": "COMBATE" if is_es else "BATTLE",
-				"title": ("¡Invitación de %s!" if is_es else "Battle Invite from %s!") % h_name,
-				"desc": ("Te reta en sala privada #%s" if is_es else "Challenges you in Room #%s") % r_code,
+				"tag": ("🔒 " if is_priv_i else "") + tag_lbl,
+				"title": ("¡Invitación de %s (%s)!" if is_es else "%s Invite from %s!") % ([h_name, mode_short] if is_es else [mode_short, h_name]),
+				"desc": (("🔒 Sala privada #%s — toca para unirte" if is_priv_i else "Sala #%s — toca para unirte") if is_es else ("🔒 Private Room #%s — tap to join" if is_priv_i else "Room #%s — tap to join")) % r_code,
 				"action_label": "UNIRSE" if is_es else "JOIN",
-				"accent": Color("#38B6FF"),
+				"accent": accent_c,
 				"urgent": true,
-				"payload": {"room_code": r_code}
+				"payload": {"room_code": r_code, "code": r_code, "room_type": r_type}
 			})
 
 		for room in _notif_cloud_friend_rooms:
 			var r_code = str(room.get("room_code", ""))
+			var r_type = str(room.get("room_type", "PVP")).to_upper()
 			var h_name = str(room.get("host_name", "Friend"))
 			if r_code.is_empty():
 				continue
 			# Evitar duplicar si ya está como invitación directa
 			var dup = false
 			for existing in next_items:
-				if str(existing.get("id", "")) == "invite_" + r_code:
+				if str(existing.get("id", "")) == "invite_%s_%s" % [r_type, r_code]:
 					dup = true
 					break
 			if dup:
 				continue
+			var m_lbl = "Co-op 2v2" if r_type == "COOP" else (("Torneo" if is_es else "Tourney") if r_type == "TOURNEY" else "PvP 1v1")
 			next_items.append({
-				"id": "friend_room_" + r_code,
+				"id": "friend_room_%s_%s" % [r_type, r_code],
 				"type": "friend_room",
 				"category": "ONLINE",
 				"tag": "SALA" if is_es else "ROOM",
-				"title": ("%s abrió una sala" if is_es else "%s opened a room") % h_name,
-				"desc": ("Sala #%s esperando rival" if is_es else "Room #%s waiting for rival") % r_code,
+				"title": ("%s abrió sala (%s)" if is_es else "%s opened a %s room") % [h_name, m_lbl],
+				"desc": ("Sala pública #%s esperando jugadores" if is_es else "Public Room #%s waiting for players") % r_code,
 				"action_label": "UNIRSE" if is_es else "JOIN",
 				"accent": Color("#3898E8"),
 				"urgent": false,
-				"payload": {"room_code": r_code}
+				"payload": {"room_code": r_code, "code": r_code, "room_type": r_type}
 			})
 
 	# 2. TORNEO ONLINE ACTIVO / RONDA LISTA
@@ -23260,9 +23465,13 @@ func _execute_notification_action(item: Dictionary) -> void:
 	var payload: Dictionary = item.get("payload", {})
 	match it_type:
 		"battle_invite", "friend_room":
-			var r_code = str(payload.get("room_code", ""))
+			var r_code = str(payload.get("room_code", payload.get("code", "")))
 			if not r_code.is_empty():
-				_join_friend_room(r_code)
+				_join_active_room_from_browser({
+					"code": r_code,
+					"room_code": r_code,
+					"room_type": str(payload.get("room_type", "PVP"))
+				})
 		"tourney_ready":
 			_open_online_tourney_modal()
 		"friend_added":

@@ -987,6 +987,99 @@ func _test_6_scenes_and_cards(gd) -> void:
 		snap_full_save["profile"]["v1_launch_reset_done"] = false
 		gd.apply_save_dict(snap_full_save, false)
 
+		# Verify Open Rooms Browser, Room Privacy, Kick/Mute Moderation & In-Room Chat UI
+		var om = root.get_node_or_null("OnlineManager")
+		if om == null:
+			_fail("SCENES", "OnlineManager autoload missing")
+		else:
+			var chk_pub = om.can_user_join_room(false, "host@x.com", "HostOne", [], [], "", "", [], "GuestA", "guesta@x.com")
+			if not bool(chk_pub.get("allowed", false)):
+				_fail("SCENES", "Public room should allow non-kicked guest")
+			var chk_priv_deny = om.can_user_join_room(true, "host@x.com", "HostOne", ["other@x.com"], ["Other"], "", "", [], "GuestA", "guesta@x.com")
+			if bool(chk_priv_deny.get("allowed", true)) or str(chk_priv_deny.get("reason_code", "")) != "PRIVATE":
+				_fail("SCENES", "Private room should reject uninvited guest")
+			var chk_priv_ok = om.can_user_join_room(true, "host@x.com", "HostOne", ["guesta@x.com"], [], "", "", [], "GuestA", "guesta@x.com")
+			if not bool(chk_priv_ok.get("allowed", false)):
+				_fail("SCENES", "Private room should accept invited guest by email")
+			var chk_priv_alias = om.can_user_join_room(true, "host@x.com", "HostOne", [], ["GuestA"], "", "", [], "GuestA", "other@x.com")
+			if not bool(chk_priv_alias.get("allowed", false)):
+				_fail("SCENES", "Private room should accept invited guest by alias")
+			var chk_kicked = om.can_user_join_room(false, "host@x.com", "HostOne", [], [], "", "", ["guesta@x.com"], "GuestA", "guesta@x.com")
+			if bool(chk_kicked.get("allowed", true)) or str(chk_kicked.get("reason_code", "")) != "KICKED":
+				_fail("SCENES", "Kicked user should be blocked from rejoining")
+
+		var open_rooms_s = load("res://scripts/open_rooms_ui.gd")
+		var room_chat_s = load("res://scripts/room_chat_ui.gd")
+		if not open_rooms_s or not room_chat_s:
+			_fail("SCENES", "Failed to load open_rooms_ui.gd or room_chat_ui.gd")
+		else:
+			var or_ui = open_rooms_s.new()
+			root.add_child(or_ui)
+			await process_frame
+			or_ui.set_rooms_for_preview([
+				{"code": "AB12", "room_type": "PVP", "mode_label_en": "⚔️ PvP 1v1 Duel", "mode_label_es": "⚔️ Duelo PvP 1v1", "host_name": "Red", "is_private": false, "is_mine": false, "is_invited_me": false, "is_kicked_me": false, "has_open_slot": true, "can_join": true, "players_count": 1, "max_players": 2},
+				{"code": "CD34", "room_type": "COOP", "mode_label_en": "🤝 Co-op 2v2", "mode_label_es": "🤝 Co-op 2v2", "host_name": "Blue", "is_private": true, "is_mine": false, "is_invited_me": false, "is_kicked_me": false, "has_open_slot": true, "can_join": false, "players_count": 1, "max_players": 2},
+				{"code": "EF56", "room_type": "TOURNEY", "mode_label_en": "🏆 Online Tourney", "mode_label_es": "🏆 Torneo Online", "host_name": "Cynthia", "is_private": true, "is_mine": false, "is_invited_me": true, "is_kicked_me": false, "has_open_slot": true, "can_join": true, "players_count": 3, "max_players": 8}
+			])
+			await process_frame
+			var btn_pub_a: Button = or_ui.find_child("BtnAction_AB12", true, false)
+			var btn_priv_l: Button = or_ui.find_child("BtnAction_CD34", true, false)
+			var btn_priv_i: Button = or_ui.find_child("BtnAction_EF56", true, false)
+			var slots_pvp: Label = or_ui.find_child("SlotsLbl_AB12", true, false)
+			var slots_trn: Label = or_ui.find_child("SlotsLbl_EF56", true, false)
+			if not slots_pvp or slots_pvp.text != "👥 1/2":
+				_fail("SCENES", "OpenRoomsUI PvP capacity badge mismatch: %s" % (slots_pvp.text if slots_pvp else "null"))
+			if not slots_trn or slots_trn.text != "👥 3/8":
+				_fail("SCENES", "OpenRoomsUI Tourney capacity badge mismatch: %s" % (slots_trn.text if slots_trn else "null"))
+			if not btn_pub_a or btn_pub_a.disabled:
+				_fail("SCENES", "OpenRoomsUI public room action button should be enabled")
+			if not btn_priv_l or not btn_priv_l.disabled:
+				_fail("SCENES", "OpenRoomsUI uninvited private room button should be locked/disabled")
+			if not btn_priv_i or btn_priv_i.disabled:
+				_fail("SCENES", "OpenRoomsUI invited private room accept button should be enabled")
+			or_ui.queue_free()
+			await process_frame
+
+			var priv_sel = room_chat_s.build_privacy_selector(false)
+			var priv_root: Control = priv_sel.get("root", null)
+			if not priv_root:
+				_fail("SCENES", "RoomChatUI.build_privacy_selector failed")
+			else:
+				root.add_child(priv_root)
+				await process_frame
+				priv_sel["set_private"].call(true)
+				if not bool(priv_sel["state"]["is_private"]):
+					_fail("SCENES", "Privacy selector failed to toggle to private")
+				priv_root.queue_free()
+				await process_frame
+
+			var chat_ui = room_chat_s.new()
+			root.add_child(chat_ui)
+			await process_frame
+			chat_ui.apply_state(
+				[{"sender": "HostRed", "role": "HOST", "text": "Ready?", "ts": 100}],
+				{"room_kind": "PVP", "room_code": "AB12", "is_host": true, "is_private": false, "muted_users": [], "kicked_users": [], "invited_emails": [], "invited_aliases": [], "participants": [{"alias": "GuestGary", "email": "gary@x.com", "uid": ""}]}
+			)
+			await process_frame
+			var b_mute: Button = chat_ui.find_child("BtnMute_GuestGary", true, false)
+			var b_kick: Button = chat_ui.find_child("BtnKick_GuestGary", true, false)
+			if not b_mute or not b_kick:
+				_fail("SCENES", "RoomChatUI host moderation buttons (Mute/Kick) missing for connected guest")
+			# Test muted guest disables chat input
+			var snap_p_name = gd.profile_name
+			gd.profile_name = "GuestGary"
+			chat_ui.apply_state(
+				[],
+				{"room_kind": "PVP", "room_code": "AB12", "is_host": false, "is_private": false, "muted_users": ["guestgary"], "kicked_users": [], "invited_emails": [], "invited_aliases": [], "participants": []}
+			)
+			await process_frame
+			var c_inp: LineEdit = chat_ui.find_child("RoomChatInput", true, false)
+			if not c_inp or c_inp.editable:
+				_fail("SCENES", "RoomChatUI should disable chat input when local guest is muted")
+			gd.profile_name = snap_p_name
+			chat_ui.queue_free()
+			await process_frame
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")

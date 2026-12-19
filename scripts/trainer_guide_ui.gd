@@ -249,8 +249,10 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"• Selecciona a qué rival atacar con los botones [b]🎯 Objetivo[/b] arriba de la arena.\n" +
 					"• [b]🎒 Mochila Compartida:[/b] ambos jugadores comparten el mismo pool y topes de objetos (lo que compra uno puede usarlo cualquiera para curar/revivir a cualquiera de los 6 aliados).\n" +
 					"• Incluye [b]Invasión Team Rocket (6 combates + Jefe Legendario Lv.10)[/b] y [b]Liga de Dúos (9 combates)[/b], con recompensas completas para ambos.\n\n" +
-					"[color=#38BDF8][b]🌐 PvP, Torneos, Ranking y Comunidad[/b][/color]\n" +
-					"• [b]PvP 1v1 y Torneos de 8 Jugadores:[/b] crea o únete por código o invita amigos.\n" +
+					"[color=#38BDF8][b]🌐 Salas Abiertas, Privacidad, Chat y Comunidad[/b][/color]\n" +
+					"• [b]📡 Salas Abiertas:[/b] desde el Lobby explora todas las salas activas (PvP 1v1, Co-op 2v2 y Torneos 8J) con código, anfitrión y modo. Las salas privadas aparecen con candado [b]🔒[/b].\n" +
+					"• [b]🌐 Pública vs 🔒 Privada:[/b] elige privacidad al crear cualquier sala. En públicas cualquiera se une y el anfitrión puede [b]🔇 Mutear[/b] o [b]👢 Kickear[/b]; en privadas solo entran invitados (reciben notificación en la campana [b]🔔[/b]).\n" +
+					"• [b]💬 Chat en Sala:[/b] coordina equipos y estrategia en vivo dentro de cada sala PvP, Co-op o Torneo.\n" +
 					"• [b]👑 Ranking (Leaderboard):[/b] compite Global o Solo Amigos — Histórico o Activos (30 días) — en [b]8 categorías[/b] (Frontier, Maestría Difícil, PvP, Combates, Stadium, Mejoras, Pokédex y Co-op 2v2).\n" +
 					"• [b]💬 Discord:[/b] usa el botón de Discord en el Lobby para organizar duelos, dúos Co-op y compartir equipos."
 				)
@@ -260,8 +262,10 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"• Pick which rival to strike using the [b]🎯 Target[/b] bar at the top of the arena.\n" +
 				"• [b]🎒 Shared Team Bag:[/b] both players share one synchronized item pool and caps (anything bought by either player can heal/revive any of the 6 allied Pokémon!).\n" +
 				"• Play [b]Team Rocket Raid (6 battles + Lv.10 Legendary Boss)[/b] or [b]Duo League (9 battles)[/b] with full rewards for both players.\n\n" +
-				"[color=#38BDF8][b]🌐 PvP, Tourneys, Leaderboard & Community[/b][/color]\n" +
-				"• [b]Online 1v1 & 8-Player Tourneys:[/b] host or join by room code or challenge friends.\n" +
+				"[color=#38BDF8][b]🌐 Open Rooms, Privacy, In-Room Chat & Community[/b][/color]\n" +
+				"• [b]📡 Open Rooms:[/b] browse all live PvP 1v1, Co-op 2v2, and 8-Player Tourney rooms right from the Lobby with room code, host alias, and mode. Private rooms show a [b]🔒[/b] lock.\n" +
+				"• [b]🌐 Public vs 🔒 Private:[/b] pick room privacy on creation. In public rooms anyone can join and the host can [b]🔇 Mute[/b] or [b]👢 Kick[/b] guests; private rooms are invite-only (invited players get a [b]🔔[/b] notification).\n" +
+				"• [b]💬 In-Room Text Chat:[/b] chat live inside PvP, Co-op, and Tourney lobbies.\n" +
 				"• [b]👑 Leaderboard:[/b] compete Global or Friends-Only — All-Time or Active (30d) — across [b]8 categories[/b] (Frontier, Hard Mastery, PvP, Battles, Stadium, Power, Pokédex & Co-op 2v2).\n" +
 				"• [b]💬 Discord:[/b] tap the Discord button in the Lobby to find teammates, tournaments, and share strategies."
 			)

@@ -25,7 +25,14 @@ signal coop_action_received(action: Dictionary)
 signal coop_partner_left()
 signal coop_error(message: String)
 
+# Señales unificadas de Chat en Sala, Moderación (Kick/Mute) y Privacidad
+signal room_chat_updated(room_kind: String, messages: Array)
+signal room_moderation_updated(room_kind: String, mod_state: Dictionary)
+signal kicked_from_room(room_kind: String, reason: String)
+
 const BASE_ROOMS_URL: String = "https://firestore.googleapis.com/v1/projects/" + CloudSync.PROJECT_ID + "/databases/(default)/documents/rooms"
+const MAX_ROOM_CHAT_MESSAGES: int = 25
+const MAX_ROOM_CHAT_LEN: int = 140
 
 var is_online_match: bool = false
 var is_host: bool = false
@@ -33,6 +40,22 @@ var room_code: String = ""
 var my_role: String = "" # "HOST" o "GUEST"
 var opponent_name: String = ""
 var opponent_team_ids: Array = []
+
+# Privacidad, Chat y Moderación PvP 1v1
+var room_is_private: bool = false
+var room_guest_email: String = ""
+var room_chat_messages: Array = []
+var room_muted_users: Array = []
+var room_kicked_users: Array = []
+var room_invited_emails: Array = []
+var room_invited_aliases: Array = []
+var _last_pvp_chat_hash: String = ""
+var _last_pvp_mod_hash: String = ""
+var _last_coop_chat_hash: String = ""
+var _last_coop_mod_hash: String = ""
+var _last_tourney_chat_hash: String = ""
+var _last_tourney_mod_hash: String = ""
+var _coop_last_hb_msec: int = 0
 
 var is_guest_ready: bool = false
 var is_starting_match: bool = false
@@ -197,7 +220,7 @@ func _build_patch_url(target_code: String, fields_dict: Dictionary) -> String:
 	return "%s/%s?key=%s&%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY, query_mask]
 
 # --- CREAR SALA (HOST) ---
-func create_room(host_name: String, host_team: Array, callback: Callable = Callable(), target_friend: Dictionary = {}, fixed_code: String = "") -> void:
+func create_room(host_name: String, host_team: Array, callback: Callable = Callable(), target_friend: Dictionary = {}, fixed_code: String = "", is_private: bool = false) -> void:
 	reset_session()
 	var my_gen = _session_gen
 	var target_code = fixed_code.strip_edges().to_upper() if not fixed_code.strip_edges().is_empty() else generate_room_code()
@@ -215,13 +238,27 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 	
 	var url = "%s/%s?key=%s" % [BASE_ROOMS_URL, target_code, CloudSync.API_KEY]
 	var h_email = GameData.profile_email if GameData else ""
-	var t_email = str(target_friend.get("email", ""))
-	var t_alias = str(target_friend.get("alias", ""))
+	var t_email = str(target_friend.get("email", "")).strip_edges()
+	var t_alias = str(target_friend.get("alias", "")).strip_edges()
+	var effective_private: bool = is_private or (not t_email.is_empty()) or (not t_alias.is_empty())
+	var inv_emails: Array = []
+	var inv_aliases: Array = []
+	if not t_email.is_empty():
+		inv_emails.append(t_email.to_lower())
+	if not t_alias.is_empty():
+		inv_aliases.append(t_alias)
+	room_is_private = effective_private
+	room_invited_emails = inv_emails.duplicate()
+	room_invited_aliases = inv_aliases.duplicate()
+	var is_trn_sub: bool = (not fixed_code.strip_edges().is_empty()) and (GameData != null and GameData.is_online_tourney_mode)
 	
 	var now_u = _now_unix()
 	_last_host_heartbeat_msec = Time.get_ticks_msec()
 	var room_data = {
 		"room_code": target_code,
+		"room_type": "PVP",
+		"is_tourney_submatch": is_trn_sub,
+		"is_private": effective_private,
 		"status": "WAITING",
 		"match_gen": 1,
 		"host_name": host_name,
@@ -229,9 +266,15 @@ func create_room(host_name: String, host_team: Array, callback: Callable = Calla
 		"host_team": host_team,
 		"target_friend_email": t_email,
 		"target_friend_alias": t_alias,
+		"invited_emails_json": JSON.stringify(inv_emails),
+		"invited_aliases_json": JSON.stringify(inv_aliases),
 		"guest_name": "",
+		"guest_email": "",
 		"guest_team": [],
 		"guest_ready": false,
+		"chat_json": "[]",
+		"muted_users_json": "[]",
+		"kicked_users_json": "[]",
 		"current_turn": "HOST",
 		"action_seq": 0,
 		"last_action_json": "{}",
@@ -319,12 +362,43 @@ func join_room(target_code: String, guest_name: String, guest_team: Array, callb
 					if callback.is_valid():
 						callback.call(false, msg)
 					return
+
+				# Check privacy & kick moderation before joining
+				var r_priv = bool(dict.get("is_private", false))
+				var r_inv_emails = _parse_string_array_json(dict.get("invited_emails_json", "[]"))
+				var r_inv_aliases = _parse_string_array_json(dict.get("invited_aliases_json", "[]"))
+				var r_kicked = _parse_string_array_json(dict.get("kicked_users_json", "[]"))
+				var my_em = GameData.profile_email if GameData else ""
+				var jcheck = can_user_join_room(
+					r_priv,
+					str(dict.get("host_email", "")),
+					str(dict.get("host_name", "")),
+					r_inv_emails,
+					r_inv_aliases,
+					str(dict.get("target_friend_email", "")),
+					str(dict.get("target_friend_alias", "")),
+					r_kicked,
+					guest_name,
+					my_em
+				)
+				if not bool(jcheck.get("allowed", true)):
+					var deny_msg = GameData.tr_text(str(jcheck.get("reason_en", "")), str(jcheck.get("reason_es", "")))
+					room_joined.emit(false, deny_msg)
+					if callback.is_valid():
+						callback.call(false, deny_msg)
+					return
 					
 				# Read Host data
 				room_code = clean_code
 				is_online_match = true
 				is_host = false
 				my_role = "GUEST"
+				room_is_private = r_priv
+				room_invited_emails = r_inv_emails
+				room_invited_aliases = r_inv_aliases
+				room_kicked_users = r_kicked
+				room_muted_users = _parse_string_array_json(dict.get("muted_users_json", "[]"))
+				room_chat_messages = _parse_chat_json(dict.get("chat_json", "[]"))
 				is_guest_ready = false
 				is_starting_match = false
 				is_waiting_rematch_reset = false
@@ -366,11 +440,14 @@ func join_room(target_code: String, guest_name: String, guest_team: Array, callb
 			callback.call(false, msg)
 
 func _confirm_guest_join(code: String, guest_name: String, guest_team: Array, callback: Callable, expected_gen: int = -1) -> void:
+	var g_email = GameData.profile_email if GameData else ""
 	var update_data = {
 		"status": "GUEST_JOINED",
 		"guest_name": guest_name,
+		"guest_email": g_email,
 		"guest_team": guest_team,
 		"guest_ready": false,
+		"updated_unix": _now_unix(),
 		"updated_at": Time.get_datetime_string_from_system()
 	}
 	var url = _build_patch_url(code, update_data)
@@ -590,6 +667,37 @@ func _on_poll_tick() -> void:
 func _process_room_state(fields: Dictionary) -> void:
 	var dict = _firestore_fields_to_dict(fields)
 	var status = str(dict.get("status", ""))
+
+	# Sync room chat, privacy & moderation (Kick / Mute / Invites)
+	var raw_chat_str = str(dict.get("chat_json", "[]"))
+	var raw_muted_str = str(dict.get("muted_users_json", "[]"))
+	var raw_kicked_str = str(dict.get("kicked_users_json", "[]"))
+	var raw_inv_em_str = str(dict.get("invited_emails_json", "[]"))
+	var raw_inv_al_str = str(dict.get("invited_aliases_json", "[]"))
+	room_is_private = bool(dict.get("is_private", false))
+	room_guest_email = str(dict.get("guest_email", ""))
+	room_muted_users = _parse_string_array_json(raw_muted_str)
+	room_kicked_users = _parse_string_array_json(raw_kicked_str)
+	room_invited_emails = _parse_string_array_json(raw_inv_em_str)
+	room_invited_aliases = _parse_string_array_json(raw_inv_al_str)
+
+	if not is_host:
+		var my_al = GameData.profile_name if GameData else ""
+		var my_em = GameData.profile_email if GameData else ""
+		if is_user_in_list(my_al, my_em, room_kicked_users):
+			reset_session()
+			kicked_from_room.emit("PVP", GameData.tr_text("You were kicked from the room by the host.", "Fuiste expulsado de la sala por el anfitrión."))
+			return
+
+	if raw_chat_str != _last_pvp_chat_hash:
+		_last_pvp_chat_hash = raw_chat_str
+		room_chat_messages = _parse_chat_json(raw_chat_str)
+		room_chat_updated.emit("PVP", room_chat_messages)
+
+	var mod_sig = "%s|%s|%s|%s|%s|%s" % [str(room_is_private), raw_muted_str, raw_kicked_str, raw_inv_em_str, raw_inv_al_str, str(dict.get("guest_name", ""))]
+	if mod_sig != _last_pvp_mod_hash:
+		_last_pvp_mod_hash = mod_sig
+		room_moderation_updated.emit("PVP", get_room_moderation_state("PVP"))
 	
 	# Sincronizar nombre y equipo del rival si se actualizan en el lobby
 	var raw_opp_team = dict.get("guest_team" if is_host else "host_team", null)
@@ -979,6 +1087,15 @@ func reset_session() -> void:
 	my_role = ""
 	opponent_name = ""
 	opponent_team_ids = []
+	room_is_private = false
+	room_guest_email = ""
+	room_chat_messages = []
+	room_muted_users = []
+	room_kicked_users = []
+	room_invited_emails = []
+	room_invited_aliases = []
+	_last_pvp_chat_hash = ""
+	_last_pvp_mod_hash = ""
 	is_guest_ready = false
 	is_starting_match = false
 	is_guest_connected_emitted = false
@@ -1030,6 +1147,8 @@ func reset_tourney_session() -> void:
 	tourney_local_eliminated = false
 	tourney_local_placement = 0
 	_tourney_local_results.clear()
+	_last_tourney_chat_hash = ""
+	_last_tourney_mod_hash = ""
 
 func _parse_tourney_doc(fields: Dictionary) -> Dictionary:
 	var d = _firestore_fields_to_dict(fields)
@@ -1109,16 +1228,29 @@ func _parse_tourney_doc(fields: Dictionary) -> Dictionary:
 		"status": st,
 		"owner_uid": str(d.get("owner_uid", "")),
 		"owner_name": str(d.get("owner_name", "Host")),
+		"host_email": str(d.get("host_email", "")),
+		"is_private": bool(d.get("is_private", false)),
+		"target_friend_email": str(d.get("target_friend_email", "")),
+		"target_friend_alias": str(d.get("target_friend_alias", "")),
+		"invited_emails": _parse_string_array_json(d.get("invited_emails_json", "[]")),
+		"invited_aliases": _parse_string_array_json(d.get("invited_aliases_json", "[]")),
+		"chat": _parse_chat_json(d.get("chat_json", "[]")),
+		"chat_json": str(d.get("chat_json", "[]")),
+		"muted_users": _parse_string_array_json(d.get("muted_users_json", "[]")),
+		"muted_users_json": str(d.get("muted_users_json", "[]")),
+		"kicked_users": _parse_string_array_json(d.get("kicked_users_json", "[]")),
+		"kicked_users_json": str(d.get("kicked_users_json", "[]")),
 		"players": players,
 		"matches": matches,
 		"created_unix": int(d.get("created_unix", 0)),
 		"updated_unix": int(d.get("updated_unix", 0))
 	}
 
-func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Callable()) -> void:
+func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Callable(), is_private: bool = false) -> void:
 	reset_tourney_session()
 	var code = generate_room_code()
 	var uid = GameData.get_online_tourney_player_uid()
+	var h_email = GameData.profile_email if GameData else ""
 	var now_u = _now_unix()
 	var clean_team: Array = []
 	for tid in team_ids:
@@ -1127,6 +1259,7 @@ func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Ca
 	var players: Array = [{
 		"uid": uid,
 		"name": owner_name,
+		"email": h_email,
 		"is_bot": false,
 		"ready": true,
 		"team": clean_team,
@@ -1135,10 +1268,21 @@ func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Ca
 	}]
 
 	var doc_data = {
+		"room_type": "TOURNEY",
 		"tourney_code": code,
 		"status": "TOURNEY_LOBBY",
+		"is_private": is_private,
 		"owner_uid": uid,
 		"owner_name": owner_name,
+		"host_name": owner_name,
+		"host_email": h_email,
+		"target_friend_email": "",
+		"target_friend_alias": "",
+		"invited_emails_json": "[]",
+		"invited_aliases_json": "[]",
+		"chat_json": "[]",
+		"muted_users_json": "[]",
+		"kicked_users_json": "[]",
 		"players_json": JSON.stringify(players),
 		"matches_json": "[]",
 		"created_unix": now_u,
@@ -1163,6 +1307,16 @@ func create_tourney(owner_name: String, team_ids: Array, callback: Callable = Ca
 				"status": "TOURNEY_LOBBY",
 				"owner_uid": uid,
 				"owner_name": owner_name,
+				"host_email": h_email,
+				"is_private": is_private,
+				"invited_emails": [],
+				"invited_aliases": [],
+				"chat": [],
+				"chat_json": "[]",
+				"muted_users": [],
+				"muted_users_json": "[]",
+				"kicked_users": [],
+				"kicked_users_json": "[]",
 				"players": players,
 				"matches": [],
 				"created_unix": now_u,
@@ -1248,6 +1402,24 @@ func join_tourney(raw_code: String, player_name: String, team_ids: Array, callba
 			return
 
 		if existing_idx == -1:
+			var my_em = GameData.profile_email if GameData else ""
+			var t_check = can_user_join_room(
+				bool(state.get("is_private", false)),
+				str(state.get("host_email", "")),
+				str(state.get("owner_name", "")),
+				state.get("invited_emails", []),
+				state.get("invited_aliases", []),
+				str(state.get("target_friend_email", "")),
+				str(state.get("target_friend_alias", "")),
+				state.get("kicked_users", []),
+				player_name,
+				my_em
+			)
+			if not bool(t_check.get("allowed", true)):
+				var deny_msg = GameData.tr_text(str(t_check.get("reason_en", "")), str(t_check.get("reason_es", "")))
+				if callback.is_valid():
+					callback.call(false, deny_msg)
+				return
 			if players.size() >= GameData.ONLINE_TOURNEY_MAX_PLAYERS:
 				var msg = GameData.tr_text("Tournament is full (8/8 players).", "El torneo está lleno (8/8 jugadores).")
 				if callback.is_valid():
@@ -1256,6 +1428,7 @@ func join_tourney(raw_code: String, player_name: String, team_ids: Array, callba
 			players.append({
 				"uid": uid,
 				"name": player_name,
+				"email": my_em,
 				"is_bot": false,
 				"ready": true,
 				"team": clean_team,
@@ -1264,6 +1437,7 @@ func join_tourney(raw_code: String, player_name: String, team_ids: Array, callba
 			})
 		else:
 			players[existing_idx]["name"] = player_name
+			players[existing_idx]["email"] = GameData.profile_email if GameData else ""
 			players[existing_idx]["team"] = clean_team
 			players[existing_idx]["ready"] = true
 
@@ -1728,6 +1902,21 @@ func set_tourney_match_ready(match_idx: int, ready: bool, current_team_ids: Arra
 				state["players"] = players
 				state["matches"] = matches
 				tourney_state = state
+				if not tourney_is_owner:
+					var my_al_t = GameData.profile_name if GameData else ""
+					var my_em_t = GameData.profile_email if GameData else ""
+					if is_user_in_list(my_al_t, my_em_t, state.get("kicked_users", [])):
+						reset_tourney_session()
+						kicked_from_room.emit("TOURNEY", GameData.tr_text("You were kicked from the tournament by the host.", "Fuiste expulsado del torneo por el anfitrión."))
+						return
+				var t_chat_raw = str(state.get("chat_json", "[]"))
+				if t_chat_raw != _last_tourney_chat_hash:
+					_last_tourney_chat_hash = t_chat_raw
+					room_chat_updated.emit("TOURNEY", state.get("chat", []))
+				var t_mod_sig = "%s|%s|%s|%d" % [str(state.get("is_private", false)), str(state.get("muted_users_json", "[]")), str(state.get("kicked_users_json", "[]")), (state.get("players", []) as Array).size()]
+				if t_mod_sig != _last_tourney_mod_hash:
+					_last_tourney_mod_hash = t_mod_sig
+					room_moderation_updated.emit("TOURNEY", get_room_moderation_state("TOURNEY"))
 				tourney_state_updated.emit(tourney_state)
 				_check_if_my_tourney_match_should_launch(state)
 			if callback.is_valid(): callback.call(ok)
@@ -1929,6 +2118,21 @@ func _on_tourney_poll_tick() -> void:
 					if hb_req.request(_build_tourney_patch_url(code_snap, hb), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({ "fields": _dict_to_firestore_fields(hb) })) != OK:
 						hb_req.queue_free()
 				tourney_state = state
+				if not tourney_is_owner:
+					var my_al_t = GameData.profile_name if GameData else ""
+					var my_em_t = GameData.profile_email if GameData else ""
+					if is_user_in_list(my_al_t, my_em_t, state.get("kicked_users", [])):
+						reset_tourney_session()
+						kicked_from_room.emit("TOURNEY", GameData.tr_text("You were kicked from the tournament by the host.", "Fuiste expulsado del torneo por el anfitrión."))
+						return
+				var t_chat_raw = str(state.get("chat_json", "[]"))
+				if t_chat_raw != _last_tourney_chat_hash:
+					_last_tourney_chat_hash = t_chat_raw
+					room_chat_updated.emit("TOURNEY", state.get("chat", []))
+				var t_mod_sig = "%s|%s|%s|%d" % [str(state.get("is_private", false)), str(state.get("muted_users_json", "[]")), str(state.get("kicked_users_json", "[]")), (state.get("players", []) as Array).size()]
+				if t_mod_sig != _last_tourney_mod_hash:
+					_last_tourney_mod_hash = t_mod_sig
+					room_moderation_updated.emit("TOURNEY", get_room_moderation_state("TOURNEY"))
 				tourney_state_updated.emit(tourney_state)
 				_check_if_my_tourney_match_should_launch(state)
 		elif code == 404:
@@ -2027,6 +2231,9 @@ func reset_coop_session() -> void:
 	coop_last_launched_gen = 0
 	coop_last_seq = 0
 	_coop_launching_guard = false
+	_last_coop_chat_hash = ""
+	_last_coop_mod_hash = ""
+	_coop_last_hb_msec = 0
 
 func start_coop_polling(interval: float = 1.0) -> void:
 	if _coop_poll_timer == null:
@@ -2045,18 +2252,21 @@ func stop_coop_polling() -> void:
 		_coop_poll_http.queue_free()
 		_coop_poll_http = null
 
-func create_coop_room(adv_id: String, host_name: String, host_team_state: Array, callback: Callable = Callable()) -> void:
+func create_coop_room(adv_id: String, host_name: String, host_team_state: Array, callback: Callable = Callable(), is_private: bool = false) -> void:
 	reset_coop_session()
 	var short_code = generate_room_code()
 	var doc_id = _get_coop_doc_id(short_code)
 	var seed_val = GameData.coop_room_seed if GameData.coop_room_seed != 0 else randi_range(1000, 999999)
 	GameData.coop_room_seed = seed_val
+	var h_email = GameData.profile_email if GameData else ""
+	_coop_last_hb_msec = Time.get_ticks_msec()
 
 	var init_data := {
 		"room_type": "COOP",
 		"code": short_code,
 		"adventure_id": adv_id,
 		"status": "COOP_CAMP",
+		"is_private": is_private,
 		"match_num": 1,
 		"match_gen": 0,
 		"room_seed": seed_val,
@@ -2065,13 +2275,23 @@ func create_coop_room(adv_id: String, host_name: String, host_team_state: Array,
 		"ace_nature": GameData.coop_ace_nature,
 		"difficulty": GameData.active_run_difficulty,
 		"host_name": host_name,
+		"host_email": h_email,
+		"target_friend_email": "",
+		"target_friend_alias": "",
+		"invited_emails_json": "[]",
+		"invited_aliases_json": "[]",
+		"chat_json": "[]",
+		"muted_users_json": "[]",
+		"kicked_users_json": "[]",
 		"shared_inventory_json": JSON.stringify(GameData.coop_inventory),
 		"host_team_json": JSON.stringify(host_team_state),
 		"host_ready": false,
 		"guest_name": "",
+		"guest_email": "",
 		"guest_team_json": "[]",
 		"guest_ready": false,
 		"action_seq": 0,
+		"created_unix": _now_unix(),
 		"updated_unix": _now_unix()
 	}
 	var url = "%s?documentId=%s&key=%s" % [BASE_ROOMS_URL, doc_id, CloudSync.API_KEY]
@@ -2089,6 +2309,11 @@ func create_coop_room(adv_id: String, host_name: String, host_team_state: Array,
 			coop_state = init_data.duplicate(true)
 			coop_state["host_team"] = host_team_state.duplicate(true)
 			coop_state["guest_team"] = []
+			coop_state["chat"] = []
+			coop_state["muted_users"] = []
+			coop_state["kicked_users"] = []
+			coop_state["invited_emails"] = []
+			coop_state["invited_aliases"] = []
 			start_coop_polling(1.0)
 			coop_state_updated.emit(coop_state)
 			if callback.is_valid():
@@ -2143,6 +2368,26 @@ func join_coop_room(target_code: String, guest_name: String, guest_team_state: A
 				callback.call(false, GameData.tr_text("Co-op room is already full.", "La sala Co-op ya está llena."))
 			return
 
+		var my_em_c = GameData.profile_email if GameData else ""
+		var c_check = can_user_join_room(
+			bool(st.get("is_private", false)),
+			str(st.get("host_email", "")),
+			str(st.get("host_name", "")),
+			st.get("invited_emails", []),
+			st.get("invited_aliases", []),
+			str(st.get("target_friend_email", "")),
+			str(st.get("target_friend_alias", "")),
+			st.get("kicked_users", []),
+			guest_name,
+			my_em_c
+		)
+		if not bool(c_check.get("allowed", true)):
+			var deny_c = GameData.tr_text(str(c_check.get("reason_en", "")), str(c_check.get("reason_es", "")))
+			coop_error.emit(deny_c)
+			if callback.is_valid():
+				callback.call(false, deny_c)
+			return
+
 		# Adopt Host's adventure, seed, boss & duo champion!
 		GameData.coop_adventure_id = str(st.get("adventure_id", "team_rocket"))
 		GameData.coop_match_number = int(st.get("match_num", 1))
@@ -2158,6 +2403,7 @@ func join_coop_room(target_code: String, guest_name: String, guest_team_state: A
 
 		var patch_data := {
 			"guest_name": guest_name,
+			"guest_email": my_em_c,
 			"guest_team_json": JSON.stringify(guest_team_state),
 			"guest_ready": false,
 			"guest_left": false,
@@ -2207,6 +2453,12 @@ func _parse_coop_doc(fields: Dictionary) -> Dictionary:
 	if d.has("difficulty") and not str(d["difficulty"]).strip_edges().is_empty():
 		GameData.active_run_difficulty = GameData.normalize_difficulty(str(d["difficulty"]))
 	d["shared_inventory"] = si if typeof(si) == TYPE_DICTIONARY else {}
+	d["is_private"] = bool(d.get("is_private", false))
+	d["chat"] = _parse_chat_json(d.get("chat_json", "[]"))
+	d["muted_users"] = _parse_string_array_json(d.get("muted_users_json", "[]"))
+	d["kicked_users"] = _parse_string_array_json(d.get("kicked_users_json", "[]"))
+	d["invited_emails"] = _parse_string_array_json(d.get("invited_emails_json", "[]"))
+	d["invited_aliases"] = _parse_string_array_json(d.get("invited_aliases_json", "[]"))
 	return d
 
 func sync_coop_my_camp(team_state: Array, is_ready: bool, callback: Callable = Callable()) -> void:
@@ -2375,6 +2627,35 @@ func _on_coop_poll_tick() -> void:
 			coop_state_updated.emit(coop_state)
 			return
 
+		# Check if local guest was kicked by host
+		if not coop_is_host:
+			var my_al_c = GameData.profile_name if GameData else ""
+			var my_em_c = GameData.profile_email if GameData else ""
+			if is_user_in_list(my_al_c, my_em_c, st.get("kicked_users", [])):
+				reset_coop_session()
+				kicked_from_room.emit("COOP", GameData.tr_text("You were kicked from the Co-op room by the host.", "Fuiste expulsado de la sala Co-op por el anfitrión."))
+				return
+
+		# Host heartbeat while waiting in Co-op camp so Open Rooms stays live
+		if coop_is_host and status == "COOP_CAMP" and (Time.get_ticks_msec() - _coop_last_hb_msec) >= 25000:
+			_coop_last_hb_msec = Time.get_ticks_msec()
+			var hb_c := {"updated_unix": _now_unix()}
+			var hb_c_req = HTTPRequest.new()
+			hb_c_req.timeout = 5.0
+			add_child(hb_c_req)
+			hb_c_req.request_completed.connect(func(_r, _c, _hh, _bb): hb_c_req.queue_free())
+			if hb_c_req.request(_build_coop_patch_url(coop_code, hb_c), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(hb_c)})) != OK:
+				hb_c_req.queue_free()
+
+		var c_chat_raw = str(st.get("chat_json", "[]"))
+		if c_chat_raw != _last_coop_chat_hash:
+			_last_coop_chat_hash = c_chat_raw
+			room_chat_updated.emit("COOP", st.get("chat", []))
+		var c_mod_sig = "%s|%s|%s|%s" % [str(st.get("is_private", false)), str(st.get("muted_users_json", "[]")), str(st.get("kicked_users_json", "[]")), str(st.get("guest_name", ""))]
+		if c_mod_sig != _last_coop_mod_hash:
+			_last_coop_mod_hash = c_mod_sig
+			room_moderation_updated.emit("COOP", get_room_moderation_state("COOP"))
+
 		coop_state_updated.emit(st)
 
 		# Auto-launch when both Host & Guest are Ready in Camp
@@ -2424,6 +2705,872 @@ func leave_coop_room() -> void:
 		if http.request(_build_coop_patch_url(code_snap, upd_h), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd_h)})) != OK:
 			http.queue_free()
 	else:
-		var upd = {"guest_name": "", "guest_left_name": my_g_name, "guest_left": true, "guest_team_json": "[]", "guest_ready": false, "updated_unix": _now_unix()}
+		var upd = {"guest_name": "", "guest_email": "", "guest_left_name": my_g_name, "guest_left": true, "guest_team_json": "[]", "guest_ready": false, "updated_unix": _now_unix()}
 		if http.request(_build_coop_patch_url(code_snap, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
 			http.queue_free()
+
+# ==============================================================================
+# VISUALIZADOR DE SALAS ACTIVAS, PRIVACIDAD, CHAT EN SALA, KICK/MUTE E INVITES
+# ==============================================================================
+
+static func _normalize_user_key(val: String) -> String:
+	return val.strip_edges().to_lower()
+
+static func _parse_string_array_json(raw) -> Array:
+	var out: Array = []
+	var src = raw
+	if typeof(raw) == TYPE_STRING:
+		var s = str(raw).strip_edges()
+		if s.is_empty():
+			return out
+		src = JSON.parse_string(s)
+	if typeof(src) == TYPE_ARRAY:
+		for item in src:
+			var clean = str(item).strip_edges()
+			if not clean.is_empty():
+				out.append(clean)
+	return out
+
+static func _parse_chat_json(raw) -> Array:
+	var out: Array = []
+	var src = raw
+	if typeof(raw) == TYPE_STRING:
+		var s = str(raw).strip_edges()
+		if s.is_empty():
+			return out
+		src = JSON.parse_string(s)
+	if typeof(src) == TYPE_ARRAY:
+		for item in src:
+			if typeof(item) == TYPE_DICTIONARY:
+				out.append({
+					"id": str(item.get("id", "")),
+					"sender": str(item.get("sender", "Trainer")),
+					"role": str(item.get("role", "GUEST")),
+					"text": str(item.get("text", "")),
+					"ts": int(item.get("ts", 0))
+				})
+	return out
+
+func is_user_in_list(user_alias: String, user_email: String, list_arr: Array) -> bool:
+	var clean_em = _normalize_user_key(user_email)
+	var clean_al = _normalize_user_key(user_alias)
+	for entry in list_arr:
+		var k = _normalize_user_key(str(entry))
+		if k.is_empty():
+			continue
+		if not clean_em.is_empty() and k == clean_em:
+			return true
+		if not clean_al.is_empty() and clean_al != "trainer" and k == clean_al:
+			return true
+	return false
+
+func can_user_join_room(
+	is_private: bool,
+	host_email: String,
+	host_name: String,
+	invited_emails: Array,
+	invited_aliases: Array,
+	target_friend_email: String,
+	target_friend_alias: String,
+	kicked_users: Array,
+	my_alias: String,
+	my_email: String
+) -> Dictionary:
+	var clean_my_em = _normalize_user_key(my_email)
+	var clean_my_al = _normalize_user_key(my_alias)
+	var clean_h_em = _normalize_user_key(host_email)
+	var clean_h_al = _normalize_user_key(host_name)
+	var is_same_host: bool = (not clean_my_em.is_empty() and clean_my_em == clean_h_em) \
+		or (clean_my_em.is_empty() and clean_h_em.is_empty() and not clean_my_al.is_empty() and clean_my_al != "trainer" and clean_my_al == clean_h_al)
+
+	if not is_same_host and is_user_in_list(my_alias, my_email, kicked_users):
+		return {
+			"allowed": false,
+			"reason_code": "KICKED",
+			"reason_en": "You were kicked from this room by the host.",
+			"reason_es": "Fuiste expulsado de esta sala por el anfitrión."
+		}
+
+	if is_private and not is_same_host:
+		var invited_ok: bool = false
+		var t_em = _normalize_user_key(target_friend_email)
+		var t_al = _normalize_user_key(target_friend_alias)
+		if not clean_my_em.is_empty() and (clean_my_em == t_em or is_user_in_list("", clean_my_em, invited_emails)):
+			invited_ok = true
+		if not invited_ok and not clean_my_al.is_empty() and clean_my_al != "trainer":
+			if clean_my_al == t_al or is_user_in_list(clean_my_al, "", invited_aliases) or is_user_in_list(clean_my_al, "", invited_emails):
+				invited_ok = true
+		if not invited_ok:
+			return {
+				"allowed": false,
+				"reason_code": "PRIVATE",
+				"reason_en": "🔒 This room is private. Invite required to join.",
+				"reason_es": "🔒 Esta sala es privada. Solo puedes entrar con invitación."
+			}
+
+	return {
+		"allowed": true,
+		"reason_code": "OK",
+		"reason_en": "",
+		"reason_es": ""
+	}
+
+func _get_active_room_doc_info(room_kind: String) -> Dictionary:
+	var kind = room_kind.to_upper()
+	if kind == "PVP":
+		if not is_online_match or room_code.is_empty():
+			return {}
+		return {
+			"kind": "PVP",
+			"code": room_code,
+			"doc_id": room_code,
+			"url": "%s/%s?key=%s" % [BASE_ROOMS_URL, room_code, CloudSync.API_KEY],
+			"is_host": is_host
+		}
+	elif kind == "COOP":
+		if not is_in_coop or coop_code.is_empty():
+			return {}
+		return {
+			"kind": "COOP",
+			"code": coop_code,
+			"doc_id": _get_coop_doc_id(coop_code),
+			"url": _get_coop_url(coop_code),
+			"is_host": coop_is_host
+		}
+	elif kind == "TOURNEY":
+		if not is_in_tourney or tourney_code.is_empty():
+			return {}
+		return {
+			"kind": "TOURNEY",
+			"code": tourney_code,
+			"doc_id": _get_tourney_doc_id(tourney_code),
+			"url": _get_tourney_url(tourney_code),
+			"is_host": tourney_is_owner
+		}
+	return {}
+
+func _build_doc_patch_url(doc_id: String, fields_dict: Dictionary) -> String:
+	var mask_parts = PackedStringArray()
+	for k in fields_dict.keys():
+		mask_parts.append("updateMask.fieldPaths=%s" % str(k))
+	var query_mask = "&".join(mask_parts)
+	if query_mask.is_empty():
+		return "%s/%s?key=%s" % [BASE_ROOMS_URL, doc_id, CloudSync.API_KEY]
+	return "%s/%s?key=%s&%s" % [BASE_ROOMS_URL, doc_id, CloudSync.API_KEY, query_mask]
+
+func is_local_user_muted(room_kind: String) -> bool:
+	var mod = get_room_moderation_state(room_kind)
+	if bool(mod.get("is_host", false)):
+		return false
+	var my_al = GameData.profile_name if GameData else ""
+	var my_em = GameData.profile_email if GameData else ""
+	return is_user_in_list(my_al, my_em, mod.get("muted_users", []))
+
+func get_room_chat_messages(room_kind: String) -> Array:
+	var kind = room_kind.to_upper()
+	if kind == "PVP":
+		return room_chat_messages.duplicate(true)
+	elif kind == "COOP":
+		return (coop_state.get("chat", []) as Array).duplicate(true)
+	elif kind == "TOURNEY":
+		return (tourney_state.get("chat", []) as Array).duplicate(true)
+	return []
+
+func get_room_moderation_state(room_kind: String) -> Dictionary:
+	var kind = room_kind.to_upper()
+	var participants: Array = []
+	if kind == "PVP":
+		if is_host and not opponent_name.is_empty():
+			participants.append({
+				"alias": opponent_name,
+				"email": room_guest_email,
+				"uid": ""
+			})
+		return {
+			"room_kind": "PVP",
+			"room_code": room_code,
+			"is_host": is_host,
+			"is_private": room_is_private,
+			"muted_users": room_muted_users.duplicate(),
+			"kicked_users": room_kicked_users.duplicate(),
+			"invited_emails": room_invited_emails.duplicate(),
+			"invited_aliases": room_invited_aliases.duplicate(),
+			"participants": participants
+		}
+	elif kind == "COOP":
+		var g_n = str(coop_state.get("guest_name", "")).strip_edges()
+		if coop_is_host and not g_n.is_empty():
+			participants.append({
+				"alias": g_n,
+				"email": str(coop_state.get("guest_email", "")),
+				"uid": ""
+			})
+		return {
+			"room_kind": "COOP",
+			"room_code": coop_code,
+			"is_host": coop_is_host,
+			"is_private": bool(coop_state.get("is_private", false)),
+			"muted_users": (coop_state.get("muted_users", []) as Array).duplicate(),
+			"kicked_users": (coop_state.get("kicked_users", []) as Array).duplicate(),
+			"invited_emails": (coop_state.get("invited_emails", []) as Array).duplicate(),
+			"invited_aliases": (coop_state.get("invited_aliases", []) as Array).duplicate(),
+			"participants": participants
+		}
+	elif kind == "TOURNEY":
+		var own_uid = str(tourney_state.get("owner_uid", ""))
+		if tourney_is_owner:
+			for p in tourney_state.get("players", []):
+				if typeof(p) == TYPE_DICTIONARY and not bool(p.get("is_bot", false)) and str(p.get("uid", "")) != own_uid:
+					participants.append({
+						"alias": str(p.get("name", "Trainer")),
+						"email": str(p.get("email", "")),
+						"uid": str(p.get("uid", ""))
+					})
+		return {
+			"room_kind": "TOURNEY",
+			"room_code": tourney_code,
+			"is_host": tourney_is_owner,
+			"is_private": bool(tourney_state.get("is_private", false)),
+			"muted_users": (tourney_state.get("muted_users", []) as Array).duplicate(),
+			"kicked_users": (tourney_state.get("kicked_users", []) as Array).duplicate(),
+			"invited_emails": (tourney_state.get("invited_emails", []) as Array).duplicate(),
+			"invited_aliases": (tourney_state.get("invited_aliases", []) as Array).duplicate(),
+			"participants": participants
+		}
+	return {
+		"room_kind": kind,
+		"room_code": "",
+		"is_host": false,
+		"is_private": false,
+		"muted_users": [],
+		"kicked_users": [],
+		"invited_emails": [],
+		"invited_aliases": [],
+		"participants": []
+	}
+
+func send_room_chat_message(room_kind: String, raw_text: String, callback: Callable = Callable()) -> void:
+	var info = _get_active_room_doc_info(room_kind)
+	if info.is_empty():
+		if callback.is_valid():
+			callback.call(false, GameData.tr_text("Not connected to a room.", "No estás conectado a una sala."))
+		return
+	var clean_txt = raw_text.strip_edges().replace("\n", " ").replace("\r", " ")
+	if clean_txt.is_empty():
+		if callback.is_valid():
+			callback.call(false, "")
+		return
+	if clean_txt.length() > MAX_ROOM_CHAT_LEN:
+		clean_txt = clean_txt.substr(0, MAX_ROOM_CHAT_LEN)
+	if is_local_user_muted(room_kind):
+		var m_err = GameData.tr_text("🔇 You have been muted by the host.", "🔇 Fuiste silenciado por el anfitrión.")
+		if callback.is_valid():
+			callback.call(false, m_err)
+		return
+
+	var kind: String = info["kind"]
+	var doc_id: String = info["doc_id"]
+	var doc_url: String = info["url"]
+	var am_host: bool = bool(info["is_host"])
+	var sender_name = GameData.profile_name if GameData and not GameData.profile_name.strip_edges().is_empty() else "Trainer"
+	var sender_email = GameData.profile_email if GameData else ""
+
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid():
+				callback.call(false, GameData.tr_text("Could not send message.", "No se pudo enviar el mensaje."))
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid():
+				callback.call(false, "Invalid doc.")
+			return
+		var d = _firestore_fields_to_dict(parsed["fields"])
+		var muted_now = _parse_string_array_json(d.get("muted_users_json", "[]"))
+		if not am_host and is_user_in_list(sender_name, sender_email, muted_now):
+			var m_err2 = GameData.tr_text("🔇 You have been muted by the host.", "🔇 Fuiste silenciado por el anfitrión.")
+			if callback.is_valid():
+				callback.call(false, m_err2)
+			return
+		var msgs = _parse_chat_json(d.get("chat_json", "[]"))
+		var now_u = _now_unix()
+		msgs.append({
+			"id": "%d_%d" % [now_u, randi() % 9999],
+			"sender": sender_name,
+			"role": "HOST" if am_host else "GUEST",
+			"text": clean_txt,
+			"ts": now_u
+		})
+		while msgs.size() > MAX_ROOM_CHAT_MESSAGES:
+			msgs.pop_front()
+		var chat_str = JSON.stringify(msgs)
+		var upd = {
+			"chat_json": chat_str,
+			"updated_unix": now_u
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 6.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				if kind == "PVP":
+					room_chat_messages = msgs
+					_last_pvp_chat_hash = chat_str
+				elif kind == "COOP":
+					coop_state["chat"] = msgs
+					coop_state["chat_json"] = chat_str
+					_last_coop_chat_hash = chat_str
+				elif kind == "TOURNEY":
+					tourney_state["chat"] = msgs
+					tourney_state["chat_json"] = chat_str
+					_last_tourney_chat_hash = chat_str
+				room_chat_updated.emit(kind, msgs)
+			if callback.is_valid():
+				callback.call(ok, "" if ok else GameData.tr_text("Message failed.", "Error al enviar."))
+		)
+		if p_http.request(_build_doc_patch_url(doc_id, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+			p_http.queue_free()
+			if callback.is_valid():
+				callback.call(false, "Network error")
+	)
+	if http.request(doc_url, _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, "Network error")
+
+func host_toggle_mute_user(room_kind: String, target_alias: String, target_email: String = "", callback: Callable = Callable()) -> void:
+	var info = _get_active_room_doc_info(room_kind)
+	if info.is_empty() or not bool(info.get("is_host", false)):
+		if callback.is_valid():
+			callback.call(false, false)
+		return
+	var kind: String = info["kind"]
+	var doc_id: String = info["doc_id"]
+	var doc_url: String = info["url"]
+	var clean_al = _normalize_user_key(target_alias)
+	var clean_em = _normalize_user_key(target_email)
+
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false, false)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false, false)
+			return
+		var d = _firestore_fields_to_dict(parsed["fields"])
+		var muted = _parse_string_array_json(d.get("muted_users_json", "[]"))
+		var was_muted = is_user_in_list(target_alias, target_email, muted)
+		var next_muted: Array = []
+		if was_muted:
+			for m in muted:
+				var mk = _normalize_user_key(str(m))
+				if mk != clean_em and mk != clean_al:
+					next_muted.append(m)
+		else:
+			next_muted = muted.duplicate()
+			if not clean_em.is_empty() and not (clean_em in next_muted):
+				next_muted.append(clean_em)
+			if not clean_al.is_empty() and clean_al != "trainer" and not (clean_al in next_muted):
+				next_muted.append(clean_al)
+		var now_muted = not was_muted
+		var msgs = _parse_chat_json(d.get("chat_json", "[]"))
+		var now_u = _now_unix()
+		msgs.append({
+			"id": "sys_%d_%d" % [now_u, randi() % 999],
+			"sender": "SYSTEM",
+			"role": "SYSTEM",
+			"text": ("🔇 %s muted" % target_alias) if now_muted else ("🔊 %s unmuted" % target_alias),
+			"ts": now_u
+		})
+		while msgs.size() > MAX_ROOM_CHAT_MESSAGES:
+			msgs.pop_front()
+		var muted_str = JSON.stringify(next_muted)
+		var chat_str = JSON.stringify(msgs)
+		var upd = {
+			"muted_users_json": muted_str,
+			"chat_json": chat_str,
+			"updated_unix": now_u
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 6.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				if kind == "PVP":
+					room_muted_users = next_muted
+					room_chat_messages = msgs
+					_last_pvp_chat_hash = chat_str
+				elif kind == "COOP":
+					coop_state["muted_users"] = next_muted
+					coop_state["muted_users_json"] = muted_str
+					coop_state["chat"] = msgs
+					coop_state["chat_json"] = chat_str
+					_last_coop_chat_hash = chat_str
+				elif kind == "TOURNEY":
+					tourney_state["muted_users"] = next_muted
+					tourney_state["muted_users_json"] = muted_str
+					tourney_state["chat"] = msgs
+					tourney_state["chat_json"] = chat_str
+					_last_tourney_chat_hash = chat_str
+				room_chat_updated.emit(kind, msgs)
+				room_moderation_updated.emit(kind, get_room_moderation_state(kind))
+			if callback.is_valid():
+				callback.call(ok, now_muted)
+		)
+		if p_http.request(_build_doc_patch_url(doc_id, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false, false)
+	)
+	if http.request(doc_url, _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false, false)
+
+func host_kick_user(room_kind: String, target_alias: String, target_email: String = "", target_uid: String = "", callback: Callable = Callable()) -> void:
+	var info = _get_active_room_doc_info(room_kind)
+	if info.is_empty() or not bool(info.get("is_host", false)):
+		if callback.is_valid():
+			callback.call(false)
+		return
+	var kind: String = info["kind"]
+	var doc_id: String = info["doc_id"]
+	var doc_url: String = info["url"]
+	var clean_al = _normalize_user_key(target_alias)
+	var clean_em = _normalize_user_key(target_email)
+
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false)
+			return
+		var d = _firestore_fields_to_dict(parsed["fields"])
+		var kicked = _parse_string_array_json(d.get("kicked_users_json", "[]"))
+		if not clean_em.is_empty() and not (clean_em in kicked):
+			kicked.append(clean_em)
+		if not clean_al.is_empty() and clean_al != "trainer" and not (clean_al in kicked):
+			kicked.append(clean_al)
+		var msgs = _parse_chat_json(d.get("chat_json", "[]"))
+		var now_u = _now_unix()
+		msgs.append({
+			"id": "sys_%d_%d" % [now_u, randi() % 999],
+			"sender": "SYSTEM",
+			"role": "SYSTEM",
+			"text": "👢 %s kicked by host" % target_alias,
+			"ts": now_u
+		})
+		while msgs.size() > MAX_ROOM_CHAT_MESSAGES:
+			msgs.pop_front()
+		var kicked_str = JSON.stringify(kicked)
+		var chat_str = JSON.stringify(msgs)
+		var upd: Dictionary = {
+			"kicked_users_json": kicked_str,
+			"chat_json": chat_str,
+			"updated_unix": now_u
+		}
+		if kind == "PVP":
+			upd["status"] = "WAITING"
+			upd["guest_name"] = ""
+			upd["guest_email"] = ""
+			upd["guest_team"] = []
+			upd["guest_ready"] = false
+		elif kind == "COOP":
+			upd["guest_name"] = ""
+			upd["guest_email"] = ""
+			upd["guest_team_json"] = "[]"
+			upd["guest_ready"] = false
+			upd["guest_left"] = false
+			upd["guest_left_name"] = ""
+		elif kind == "TOURNEY":
+			var raw_pl = JSON.parse_string(str(d.get("players_json", "[]")))
+			var kept_pl: Array = []
+			if typeof(raw_pl) == TYPE_ARRAY:
+				for p in raw_pl:
+					if typeof(p) != TYPE_DICTIONARY:
+						continue
+					var p_u = str(p.get("uid", ""))
+					var p_n = _normalize_user_key(str(p.get("name", "")))
+					var p_e = _normalize_user_key(str(p.get("email", "")))
+					var is_target = (not target_uid.is_empty() and p_u == target_uid) \
+						or (not clean_em.is_empty() and p_e == clean_em) \
+						or (not clean_al.is_empty() and clean_al != "trainer" and p_n == clean_al)
+					if not is_target:
+						kept_pl.append(p)
+			upd["players_json"] = JSON.stringify(kept_pl)
+
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 6.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				if kind == "PVP":
+					room_kicked_users = kicked
+					room_chat_messages = msgs
+					_last_pvp_chat_hash = chat_str
+					is_guest_connected_emitted = false
+					is_guest_ready = false
+					opponent_name = ""
+					room_guest_email = ""
+					opponent_team_ids = []
+					guest_disconnected_from_lobby.emit()
+				elif kind == "COOP":
+					coop_state["kicked_users"] = kicked
+					coop_state["kicked_users_json"] = kicked_str
+					coop_state["guest_name"] = ""
+					coop_state["guest_email"] = ""
+					coop_state["guest_team"] = []
+					coop_state["guest_ready"] = false
+					coop_state["chat"] = msgs
+					coop_state["chat_json"] = chat_str
+					_last_coop_chat_hash = chat_str
+					GameData.coop_partner_name = ""
+					GameData.coop_partner_team_state = []
+					coop_state_updated.emit(coop_state)
+				elif kind == "TOURNEY":
+					tourney_state["kicked_users"] = kicked
+					tourney_state["kicked_users_json"] = kicked_str
+					tourney_state["chat"] = msgs
+					tourney_state["chat_json"] = chat_str
+					_last_tourney_chat_hash = chat_str
+					var parsed_kept = JSON.parse_string(str(upd.get("players_json", "[]")))
+					if typeof(parsed_kept) == TYPE_ARRAY:
+						tourney_state["players"] = parsed_kept
+					tourney_state_updated.emit(tourney_state)
+				room_chat_updated.emit(kind, msgs)
+				room_moderation_updated.emit(kind, get_room_moderation_state(kind))
+			if callback.is_valid():
+				callback.call(ok)
+		)
+		if p_http.request(_build_doc_patch_url(doc_id, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false)
+	)
+	if http.request(doc_url, _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false)
+
+func host_invite_friend_to_room(room_kind: String, friend_dict: Dictionary, callback: Callable = Callable()) -> void:
+	var info = _get_active_room_doc_info(room_kind)
+	if info.is_empty() or not bool(info.get("is_host", false)):
+		if callback.is_valid():
+			callback.call(false, GameData.tr_text("Only the host can invite.", "Solo el anfitrión puede invitar."))
+		return
+	var kind: String = info["kind"]
+	var doc_id: String = info["doc_id"]
+	var doc_url: String = info["url"]
+	var f_email = str(friend_dict.get("email", "")).strip_edges()
+	var f_alias = str(friend_dict.get("alias", "")).strip_edges()
+	if f_email.is_empty() and f_alias.is_empty():
+		if callback.is_valid():
+			callback.call(false, "Invalid friend")
+		return
+
+	var http = HTTPRequest.new()
+	http.timeout = 6.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		if code != 200:
+			if callback.is_valid(): callback.call(false, "HTTP %d" % code)
+			return
+		var parsed = JSON.parse_string(b.get_string_from_utf8())
+		if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("fields"):
+			if callback.is_valid(): callback.call(false, "Invalid doc")
+			return
+		var d = _firestore_fields_to_dict(parsed["fields"])
+		var inv_em = _parse_string_array_json(d.get("invited_emails_json", "[]"))
+		var inv_al = _parse_string_array_json(d.get("invited_aliases_json", "[]"))
+		var kicked = _parse_string_array_json(d.get("kicked_users_json", "[]"))
+		if not f_email.is_empty() and not is_user_in_list("", f_email, inv_em):
+			inv_em.append(f_email.to_lower())
+		if not f_alias.is_empty() and not is_user_in_list(f_alias, "", inv_al):
+			inv_al.append(f_alias)
+		# If re-inviting a previously kicked friend, remove them from kicked_users
+		var next_kicked: Array = []
+		for k in kicked:
+			var kl = _normalize_user_key(str(k))
+			if kl != _normalize_user_key(f_email) and kl != _normalize_user_key(f_alias):
+				next_kicked.append(k)
+		var now_u = _now_unix()
+		var upd = {
+			"invited_emails_json": JSON.stringify(inv_em),
+			"invited_aliases_json": JSON.stringify(inv_al),
+			"kicked_users_json": JSON.stringify(next_kicked),
+			"target_friend_email": f_email,
+			"target_friend_alias": f_alias,
+			"updated_unix": now_u
+		}
+		var p_http = HTTPRequest.new()
+		p_http.timeout = 6.0
+		add_child(p_http)
+		p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+			p_http.queue_free()
+			var ok = (c2 >= 200 and c2 < 300)
+			if ok:
+				if kind == "PVP":
+					room_invited_emails = inv_em
+					room_invited_aliases = inv_al
+					room_kicked_users = next_kicked
+				elif kind == "COOP":
+					coop_state["invited_emails"] = inv_em
+					coop_state["invited_aliases"] = inv_al
+					coop_state["kicked_users"] = next_kicked
+				elif kind == "TOURNEY":
+					tourney_state["invited_emails"] = inv_em
+					tourney_state["invited_aliases"] = inv_al
+					tourney_state["kicked_users"] = next_kicked
+				room_moderation_updated.emit(kind, get_room_moderation_state(kind))
+			if callback.is_valid():
+				var lbl_n = f_alias if not f_alias.is_empty() else f_email
+				callback.call(ok, (GameData.tr_text("📩 Invite sent to %s!", "📩 ¡Invitación enviada a %s!") % lbl_n) if ok else "Error")
+		)
+		if p_http.request(_build_doc_patch_url(doc_id, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+			p_http.queue_free()
+			if callback.is_valid(): callback.call(false, "Network error")
+	)
+	if http.request(doc_url, _get_nocache_headers(), HTTPClient.METHOD_GET) != OK:
+		http.queue_free()
+		if callback.is_valid(): callback.call(false, "Network error")
+
+func host_set_room_privacy(room_kind: String, make_private: bool, callback: Callable = Callable()) -> void:
+	var info = _get_active_room_doc_info(room_kind)
+	if info.is_empty() or not bool(info.get("is_host", false)):
+		if callback.is_valid():
+			callback.call(false)
+		return
+	var kind: String = info["kind"]
+	var doc_id: String = info["doc_id"]
+	var upd = {
+		"is_private": make_private,
+		"updated_unix": _now_unix()
+	}
+	var p_http = HTTPRequest.new()
+	p_http.timeout = 6.0
+	add_child(p_http)
+	p_http.request_completed.connect(func(_r2: int, c2: int, _h2: PackedStringArray, _b2: PackedByteArray):
+		p_http.queue_free()
+		var ok = (c2 >= 200 and c2 < 300)
+		if ok:
+			if kind == "PVP":
+				room_is_private = make_private
+			elif kind == "COOP":
+				coop_state["is_private"] = make_private
+			elif kind == "TOURNEY":
+				tourney_state["is_private"] = make_private
+			room_moderation_updated.emit(kind, get_room_moderation_state(kind))
+		if callback.is_valid():
+			callback.call(ok)
+	)
+	if p_http.request(_build_doc_patch_url(doc_id, upd), _get_nocache_headers(true), HTTPClient.METHOD_PATCH, JSON.stringify({"fields": _dict_to_firestore_fields(upd)})) != OK:
+		p_http.queue_free()
+		if callback.is_valid():
+			callback.call(false)
+
+func _extract_room_unix(doc: Dictionary, d: Dictionary) -> int:
+	var u = int(d.get("updated_unix", 0))
+	if u > 0:
+		return u
+	var c = int(d.get("created_unix", 0))
+	if c > 0:
+		return c
+	var update_time = str(doc.get("updateTime", "")).strip_edges()
+	if not update_time.is_empty():
+		var iso = update_time.split(".")[0].trim_suffix("Z")
+		var pu = Time.get_unix_time_from_datetime_string(iso)
+		if pu > 0:
+			return int(pu)
+	return 0
+
+func fetch_all_active_rooms(callback: Callable) -> void:
+	var list_url = "%s?key=%s&pageSize=100" % [BASE_ROOMS_URL, CloudSync.API_KEY]
+	var http = HTTPRequest.new()
+	http.timeout = 8.0
+	add_child(http)
+	http.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, b: PackedByteArray):
+		http.queue_free()
+		var rooms: Array = []
+		var ok = (code >= 200 and code < 300)
+		if ok:
+			var parsed = JSON.parse_string(b.get_string_from_utf8())
+			var now_u = _now_unix()
+			var my_al = GameData.profile_name if GameData else ""
+			var my_em = GameData.profile_email if GameData else ""
+			const MAX_ROOM_AGE_SEC: int = 1200
+			if typeof(parsed) == TYPE_DICTIONARY and parsed.has("documents"):
+				for doc in parsed.get("documents", []):
+					if typeof(doc) != TYPE_DICTIONARY or not doc.has("fields"):
+						continue
+					var doc_name = str(doc.get("name", ""))
+					var doc_id = doc_name.get_file()
+					var d = _firestore_fields_to_dict(doc["fields"])
+					if bool(d.get("is_tourney_submatch", false)):
+						continue
+					var u_time = _extract_room_unix(doc, d)
+					if u_time <= 0 or (now_u - u_time) > MAX_ROOM_AGE_SEC:
+						continue
+					var st = str(d.get("status", ""))
+					var is_priv = bool(d.get("is_private", false))
+					var inv_em = _parse_string_array_json(d.get("invited_emails_json", "[]"))
+					var inv_al = _parse_string_array_json(d.get("invited_aliases_json", "[]"))
+					var kicked = _parse_string_array_json(d.get("kicked_users_json", "[]"))
+					var t_em = str(d.get("target_friend_email", ""))
+					var t_al = str(d.get("target_friend_alias", ""))
+
+					var entry: Dictionary = {}
+					if doc_id.begins_with("TRN_") or str(d.get("room_type", "")) == "TOURNEY":
+						if not (st in ["TOURNEY_LOBBY", "TOURNEY_ACTIVE"]):
+							continue
+						var t_code = str(d.get("tourney_code", doc_id.trim_prefix("TRN_"))).strip_edges().to_upper()
+						if t_code.length() != 4:
+							continue
+						var raw_pl = JSON.parse_string(str(d.get("players_json", "[]")))
+						var p_cnt = raw_pl.size() if typeof(raw_pl) == TYPE_ARRAY else 1
+						var h_name = str(d.get("owner_name", d.get("host_name", "Host")))
+						var h_email = str(d.get("host_email", ""))
+						var open_slot = (st == "TOURNEY_LOBBY" and p_cnt < GameData.ONLINE_TOURNEY_MAX_PLAYERS)
+						entry = {
+							"doc_id": doc_id,
+							"code": t_code,
+							"room_type": "TOURNEY",
+							"mode_label_en": "🏆 Online Tourney (8P)",
+							"mode_label_es": "🏆 Torneo Online (8J)",
+							"host_name": h_name,
+							"host_email": h_email,
+							"is_private": is_priv,
+							"status": st,
+							"players_count": p_cnt,
+							"max_players": GameData.ONLINE_TOURNEY_MAX_PLAYERS,
+							"has_open_slot": open_slot,
+							"adventure_id": "",
+							"difficulty": "",
+							"updated_unix": u_time
+						}
+					elif doc_id.begins_with("COOP-") or str(d.get("room_type", "")) == "COOP":
+						if st in ["CLOSED", "COOP_VICTORY"] or bool(d.get("host_left", false)):
+							continue
+						if not (st in ["COOP_CAMP", "COOP_BATTLE"]):
+							continue
+						var c_code = str(d.get("code", doc_id.trim_prefix("COOP-"))).strip_edges().to_upper()
+						if c_code.length() < 3:
+							continue
+						var g_name = str(d.get("guest_name", "")).strip_edges()
+						var p_cnt = 1 + (0 if g_name.is_empty() else 1)
+						var adv_id = str(d.get("adventure_id", "team_rocket"))
+						var diff_id = GameData.normalize_difficulty(str(d.get("difficulty", "NORMAL")))
+						var adv_en = "Team Rocket Raid" if adv_id == "team_rocket" else "Duo League"
+						var adv_es = "Asalto Team Rocket" if adv_id == "team_rocket" else "Liga de Dúos"
+						var d_en = GameData.get_difficulty_label(diff_id, false)
+						var d_es = GameData.get_difficulty_label(diff_id, true)
+						var h_name = str(d.get("host_name", "Host"))
+						var h_email = str(d.get("host_email", ""))
+						var open_slot = (st == "COOP_CAMP" and g_name.is_empty())
+						entry = {
+							"doc_id": doc_id,
+							"code": c_code,
+							"room_type": "COOP",
+							"mode_label_en": "🤝 Co-op 2v2 • %s (%s)" % [adv_en, d_en],
+							"mode_label_es": "🤝 Co-op 2v2 • %s (%s)" % [adv_es, d_es],
+							"host_name": h_name,
+							"host_email": h_email,
+							"is_private": is_priv,
+							"status": st,
+							"players_count": p_cnt,
+							"max_players": 2,
+							"has_open_slot": open_slot,
+							"adventure_id": adv_id,
+							"difficulty": diff_id,
+							"updated_unix": u_time
+						}
+					else:
+						if not (st in ["WAITING", "GUEST_JOINED", "READY", "IN_BATTLE"]):
+							continue
+						var r_code = str(d.get("room_code", doc_id)).strip_edges().to_upper()
+						if r_code.length() != 4:
+							continue
+						var g_name = str(d.get("guest_name", "")).strip_edges()
+						var p_cnt = 1 + (0 if g_name.is_empty() else 1)
+						var h_name = str(d.get("host_name", "Host"))
+						var h_email = str(d.get("host_email", ""))
+						var open_slot = (st == "WAITING" and g_name.is_empty())
+						entry = {
+							"doc_id": doc_id,
+							"code": r_code,
+							"room_type": "PVP",
+							"mode_label_en": "⚔️ PvP 1v1 Duel",
+							"mode_label_es": "⚔️ Duelo PvP 1v1",
+							"host_name": h_name,
+							"host_email": h_email,
+							"is_private": is_priv,
+							"status": st,
+							"players_count": p_cnt,
+							"max_players": 2,
+							"has_open_slot": open_slot,
+							"adventure_id": "",
+							"difficulty": "",
+							"updated_unix": u_time
+						}
+
+					if entry.is_empty():
+						continue
+					var jcheck = can_user_join_room(
+						is_priv,
+						str(entry["host_email"]),
+						str(entry["host_name"]),
+						inv_em,
+						inv_al,
+						t_em,
+						t_al,
+						kicked,
+						my_al,
+						my_em
+					)
+					var my_em_l = _normalize_user_key(my_em)
+					var my_al_l = _normalize_user_key(my_al)
+					var h_em_l = _normalize_user_key(str(entry["host_email"]))
+					var h_al_l = _normalize_user_key(str(entry["host_name"]))
+					var is_mine = (not my_em_l.is_empty() and my_em_l == h_em_l) \
+						or (my_em_l.is_empty() and h_em_l.is_empty() and not my_al_l.is_empty() and my_al_l != "trainer" and my_al_l == h_al_l)
+					var is_invited_me = is_priv and (not is_mine) and bool(jcheck.get("allowed", false))
+					entry["is_mine"] = is_mine
+					entry["is_invited_me"] = is_invited_me
+					entry["is_kicked_me"] = (str(jcheck.get("reason_code", "")) == "KICKED")
+					entry["can_join"] = bool(entry["has_open_slot"]) and bool(jcheck.get("allowed", false)) and (not is_mine)
+					entry["join_reason_en"] = str(jcheck.get("reason_en", ""))
+					entry["join_reason_es"] = str(jcheck.get("reason_es", ""))
+					rooms.append(entry)
+
+			rooms.sort_custom(func(a: Dictionary, b2: Dictionary):
+				var a_pri = (3 if bool(a.get("is_invited_me", false)) else (2 if bool(a.get("can_join", false)) else 1))
+				var b_pri = (3 if bool(b2.get("is_invited_me", false)) else (2 if bool(b2.get("can_join", false)) else 1))
+				if a_pri != b_pri:
+					return a_pri > b_pri
+				return int(a.get("updated_unix", 0)) > int(b2.get("updated_unix", 0))
+			)
+		if callback.is_valid():
+			callback.call(ok, rooms)
+	)
+	var err = http.request(list_url, _get_nocache_headers(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		if callback.is_valid():
+			callback.call(false, [])
