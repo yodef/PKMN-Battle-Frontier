@@ -60,7 +60,8 @@ func get_boss_diamond_rewards_for_damage(damage: int) -> int:
 	# Base de 20 diamantes por llegar al boss y empezar a minar,
 	# escalando progresivamente hasta un máximo de 50 diamantes (a los 750+ de daño)
 	var bonus = int(float(damage) / 25.0)
-	return clampi(20 + bonus, 20, 50)
+	var base_d = clampi(20 + bonus, 20, 50)
+	return GameData.scale_reward_by_difficulty(base_d, GameData.get_effective_battle_difficulty(), false)
 
 func register_boss_damage(dmg: int) -> void:
 	if dmg <= 0:
@@ -925,14 +926,10 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	
 	var stage_lbl = Label.new()
 	var lvl_num = int(pkmn.level) if ("level" in pkmn) else 1
-	var nat_key = str(pkmn.nature) if ("nature" in pkmn) else "neutral"
-	var lvl_part = ""
-	if lvl_num > 1 or nat_key != "neutral":
-		var nat_disp = GameData.get_nature_display_name(nat_key)
-		lvl_part = " • Lv.%d (%s)" % [lvl_num, nat_disp]
-	stage_lbl.text = "• %s%s" % [pkmn.stage, lvl_part]
+	var upg_badge = GameData.format_pokemon_upgrade_badge(pkmn, false)
+	stage_lbl.text = "• %s • %s" % [pkmn.stage, upg_badge]
 	stage_lbl.add_theme_font_size_override("font_size", 11)
-	stage_lbl.add_theme_color_override("font_color", Color("#ffd54f") if lvl_num > 1 else Color(0.7, 0.8, 0.9))
+	stage_lbl.add_theme_color_override("font_color", Color("#ffd54f") if lvl_num > 1 else Color(0.75, 0.88, 0.98))
 	name_row.add_child(stage_lbl)
 	
 	# HP & Energy & Attack & Defense & Speed
@@ -2085,6 +2082,27 @@ func start_new_game() -> void:
 		else:
 			battle_title_lbl.text = "Quick Battle (%d vs %d)" % [player_team.size(), enemy_team.size()]
 		
+	# Aplicar Dificultad de IA a todo el equipo rival (Naturalezas, Niveles de Upgrade, Objetos y Pociones)
+	if not GameData.is_tutorial_mode and not GameData.is_pvp_mode and not GameData.is_online_pvp and not GameData.is_online_tourney_mode:
+		var b_diff = GameData.get_effective_battle_difficulty()
+		var has_boss_or_final := false
+		for e_i in range(enemy_team.size()):
+			var e_inst = enemy_team[e_i]
+			if not e_inst:
+				continue
+			var is_ace_flag = bool(e_inst.is_gym_leader_ace) or bool(e_inst.is_elite_four_ace) or (e_inst.foil_type in ["gym_leader_ace", "elite_four_ace", "boss"])
+			var is_final_flag = bool(e_inst.is_elite_four_ace) or (e_inst.foil_type == "boss") or (GameData.campaign_submode == "TOURNAMENT" and GameData.campaign_match_number == GameData.TOURNAMENT_TOTAL_MATCHES and e_i == enemy_team.size() - 1) or (GameData.campaign_submode == "CHAMPIONSHIP" and GameData.championship_match_number >= 5)
+			if is_ace_flag or is_final_flag:
+				has_boss_or_final = true
+			GameData.apply_difficulty_to_enemy_instance(e_inst, b_diff, is_ace_flag, is_final_flag)
+		if b_diff == GameData.DIFFICULTY_EASY:
+			enemy_super_potions = 0
+		elif b_diff == GameData.DIFFICULTY_HARD and has_boss_or_final:
+			enemy_super_potions = maxi(enemy_super_potions, 2 if (GameData.campaign_submode in ["CHAMPIONSHIP", "PSYCHIC_DUEL", "CELESTIAL_FLIGHT", "PRIMAL_CALL"] or GameData.campaign_match_number == GameData.TOURNAMENT_TOTAL_MATCHES) else 1)
+		if battle_title_lbl and b_diff != GameData.DIFFICULTY_NORMAL:
+			var d_tag = "🟢 FÁCIL" if (b_diff == GameData.DIFFICULTY_EASY and GameData.is_spanish()) else ("🟢 EASY" if b_diff == GameData.DIFFICULTY_EASY else ("🔴 DIFÍCIL" if GameData.is_spanish() else "🔴 HARD"))
+			battle_title_lbl.text = "%s · %s" % [battle_title_lbl.text, d_tag]
+
 	# Seleccionar el primer Pokémon vivo del jugador
 	active_player_idx = 0
 	for i in range(player_team.size()):
@@ -3721,8 +3739,12 @@ func execute_enemy_ai() -> void:
 		)
 		return
 	
-	# Super Potion de Líder Giovanni / Rival / Boss:
-	if enemy_super_potions > 0 and e.current_hp > 0 and (e.max_hp - e.current_hp) >= 30:
+	var ai_diff = GameData.get_effective_battle_difficulty()
+	var is_ai_easy = (ai_diff == GameData.DIFFICULTY_EASY)
+	var is_ai_hard = (ai_diff == GameData.DIFFICULTY_HARD)
+
+	# Super Potion de Líder Giovanni / Rival / Boss (desactivada en Fácil):
+	if not is_ai_easy and enemy_super_potions > 0 and e.current_hp > 0 and (e.max_hp - e.current_hp) >= (25 if is_ai_hard else 30):
 		enemy_super_potions -= 1
 		var healed = min(60, e.max_hp - e.current_hp)
 		e.current_hp += healed
@@ -3765,18 +3787,19 @@ func execute_enemy_ai() -> void:
 			if m_now_dmg >= p.current_hp:
 				active_can_ko_now = true
 
-	# Cambio táctico por desventaja elemental O cuando el activo no puede hacer daño significativo (ej. bloqueado/absorbido/resistido)
+	# Cambio táctico por desventaja elemental O cuando el activo no puede hacer daño significativo
+	var switch_cd = 1 if is_ai_hard else 2
 	var can_tactical_switch = (
 		not GameData.is_pvp_mode
 		and not GameData.is_online_pvp
 		and e.is_constricted_dmg == 0
-		and (last_enemy_switch_round < 0 or (round_number - last_enemy_switch_round) >= 2)
+		and (last_enemy_switch_round < 0 or (round_number - last_enemy_switch_round) >= switch_cd)
 		and not active_can_ko_now
 	)
 	if can_tactical_switch:
-		var is_disadvantaged = is_pokemon_at_elemental_disadvantage(e, p)
+		var is_disadvantaged = (not is_ai_easy) and is_pokemon_at_elemental_disadvantage(e, p)
 		var is_blocked_or_ineffective = (active_max_potential_dmg <= 0)
-		var all_dmg_resisted = true
+		var all_dmg_resisted = not is_ai_easy
 		var has_any_dmg_move = false
 		for m in e.moves:
 			if m and m.base_damage > 0:
@@ -3873,8 +3896,20 @@ func execute_enemy_ai() -> void:
 	var chosen_move = null
 	var chosen_spend: int = 0
 
+	# En dificultad Fácil, la IA comete errores tácticos (~38% de las veces elige un movimiento usable al azar)
+	if is_ai_easy and (m1_usable or m2_usable) and randf() < 0.38:
+		var easy_opts: Array = []
+		if m1_usable: easy_opts.append([move1, spend1])
+		if m2_usable: easy_opts.append([move2, spend2])
+		if not easy_opts.is_empty():
+			var pick = easy_opts[randi() % easy_opts.size()]
+			chosen_move = pick[0]
+			chosen_spend = int(pick[1])
+
 	# Prioridad 1: KO inmediato disponible
-	if m2_usable and pred2 >= p.current_hp and pred2 > 0:
+	if chosen_move != null:
+		pass
+	elif m2_usable and pred2 >= p.current_hp and pred2 > 0:
 		chosen_move = move2
 		chosen_spend = spend2
 	elif m1_usable and pred1 >= p.current_hp and pred1 > 0:
@@ -5446,7 +5481,9 @@ func perform_attack(attacker, defender, move, boosted: bool, energy_to_spend: in
 			if attacker.current_exp >= req:
 				exp_log_str = " [color=#FFD700](EXP MAX)[/color]"
 			else:
-				exp_gained = min(effective_damage, req - attacker.current_exp)
+				var exp_mult = GameData.get_difficulty_exp_multiplier()
+				var scaled_exp_raw = max(1, int(round(float(effective_damage) * exp_mult)))
+				exp_gained = min(scaled_exp_raw, req - attacker.current_exp)
 				attacker.current_exp += exp_gained
 				var is_now_max = (attacker.current_exp >= req)
 				exp_log_str = " [color=#64B5F6](+%d EXP%s)[/color]" % [
@@ -5597,8 +5634,9 @@ func process_defeated_enemies() -> void:
 			if not GameData.is_tutorial_mode:
 				GameData.record_campaign_pkmn_defeated()
 			var drop = GameData.calculate_pkmn_defeat_reward(e.rarity, e.stage)
-			var g_drop = int(drop.get("gold", 0))
-			var d_drop = int(drop.get("diamonds", 0))
+			var b_diff_drop = GameData.get_effective_battle_difficulty()
+			var g_drop = GameData.scale_reward_by_difficulty(int(drop.get("gold", 0)), b_diff_drop, false)
+			var d_drop = GameData.scale_reward_by_difficulty(int(drop.get("diamonds", 0)), b_diff_drop, true)
 			if g_drop > 0:
 				GameData.add_daily_mission_progress("earn_gold", g_drop)
 			combat_earned_gold += g_drop
@@ -5830,10 +5868,15 @@ func check_team_defeat() -> bool:
 func _resolve_battle_victory() -> void:
 	is_battle_over = true
 	is_victory = true
+	var win_diff = GameData.get_effective_battle_difficulty()
+	var is_ranked_win = (win_diff != GameData.DIFFICULTY_EASY)
 	GameData.stats_battles_total += 1
-	GameData.stats_battles_won += 1
+	if is_ranked_win:
+		GameData.stats_battles_won += 1
+		if win_diff == GameData.DIFFICULTY_HARD and not GameData.is_tutorial_mode and not GameData.is_pvp_mode and not GameData.is_online_pvp:
+			GameData.stats_hard_wins += 1
 	if not GameData.is_tutorial_mode:
-		if GameData.is_campaign_mode and not _used_item_in_this_battle:
+		if GameData.is_campaign_mode and not _used_item_in_this_battle and is_ranked_win:
 			GameData.record_campaign_no_item_win()
 		GameData.check_all_achievements()
 	if GameData.is_tutorial_mode and not GameData.is_campaign_mode:
@@ -5917,8 +5960,8 @@ func _resolve_battle_victory() -> void:
 			var total_m = _CoopData.get_total_matches(adv_id)
 			var is_es_c = GameData.is_spanish()
 			var m_info = _CoopData.get_match_info(adv_id, m_num, is_es_c, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
-			var stage_gold = int(m_info.get("reward_gold", 20))
-			var stage_diamonds = int(m_info.get("reward_diamonds", 2))
+			var stage_gold = GameData.scale_reward_by_difficulty(int(m_info.get("reward_gold", 20)), win_diff, false)
+			var stage_diamonds = GameData.scale_reward_by_difficulty(int(m_info.get("reward_diamonds", 2)), win_diff, false)
 			var total_g = combat_earned_gold + stage_gold
 			var total_d = combat_earned_diamonds + stage_diamonds
 			GameData.coop_gold += total_g
@@ -5992,7 +6035,20 @@ func _resolve_battle_victory() -> void:
 			
 			if cur_stage >= total_stages:
 				# Final boss cleared! (Brock in Ep I, Misty in Ep II, etc.)
-				var bonus_diamonds = GameData.complete_adventure_episode(ep_id)
+				var raw_bonus_d = GameData.complete_adventure_episode(ep_id)
+				var bonus_diamonds = raw_bonus_d
+				if raw_bonus_d > 0:
+					var scaled_bonus = GameData.scale_reward_by_difficulty(raw_bonus_d, win_diff, false)
+					var diff_delta = scaled_bonus - raw_bonus_d
+					if diff_delta != 0:
+						GameData.player_diamonds = maxi(0, GameData.player_diamonds + diff_delta)
+						GameData.diamonds_changed.emit(GameData.player_diamonds)
+					bonus_diamonds = scaled_bonus
+				var mastery_bonus_d = GameData.record_episode_difficulty_clear(ep_id, win_diff)
+				if mastery_bonus_d > 0:
+					loot_details += ("\n👑 ¡BONO DE MAESTRÍA (%s): +💎 %d Diamantes!" if is_es else "\n👑 MASTERY CLEAR BONUS (%s): +💎 %d Diamonds!") % [GameData.get_difficulty_display_name(win_diff), mastery_bonus_d]
+				elif win_diff != GameData.DIFFICULTY_NORMAL:
+					loot_details += "\n🎚️ " + GameData.get_difficulty_badge_short(win_diff)
 				var badge_str = stage_info.get("badge_name_es" if is_es else "badge_name", stage_info.get("badge_name", "Medalla" if is_es else "Badge"))
 				var ep_info = GameData.get_adventure_episode_info(ep_id)
 				var next_ep_id = ep_id + 1
@@ -6277,7 +6333,7 @@ func _resolve_battle_victory() -> void:
 			if combat_earned_diamonds > 0:
 				GameData.player_diamonds += combat_earned_diamonds
 			GameData.complete_lake_of_rage()
-			var lake_diamonds = GameData.LAKE_OF_RAGE_REWARD_DIAMONDS
+			var lake_diamonds = GameData.scale_reward_by_difficulty(GameData.LAKE_OF_RAGE_REWARD_DIAMONDS, win_diff, false)
 			GameData.player_diamonds += lake_diamonds
 			GameData.save_profile()
 			show_game_over(
@@ -6294,10 +6350,15 @@ func _resolve_battle_victory() -> void:
 				var was_first_clear = not GameData.psychic_duel_first_clear_claimed
 				GameData.complete_psychic_duel()
 				if was_first_clear:
+					var scaled_pd_d = GameData.scale_reward_by_difficulty(GameData.PSYCHIC_DUEL_REWARD_DIAMONDS, win_diff, false)
+					var pd_delta = scaled_pd_d - GameData.PSYCHIC_DUEL_REWARD_DIAMONDS
+					if pd_delta != 0:
+						GameData.player_diamonds = maxi(0, GameData.player_diamonds + pd_delta)
+						GameData.save_profile()
 					show_game_over(
 						"🔮 ¡DUELO CONTRA LOS PSÍQUICOS SUPERADO!",
 						"¡Has derrotado a Mewtwo Enfurecido y conquistado las 3 rondas del evento!\n\n👑 ¡RECOMPENSAS DE PRIMERA VICTORIA!\n💎 +%d Diamantes (Total: %d)\n🥄 Cuchara Torcida (Twisted Spoon): El PKMN que lleva este objeto provoca +2 DMG con cualquier Move Psíquico.\n\n¡Ambos premios han sido añadidos a tu colección e inventario!" % [
-							GameData.PSYCHIC_DUEL_REWARD_DIAMONDS,
+							scaled_pd_d,
 							GameData.player_diamonds
 						]
 					)
@@ -6349,10 +6410,15 @@ func _resolve_battle_victory() -> void:
 				var was_first_clear = not GameData.celestial_flight_first_clear_claimed
 				GameData.complete_celestial_flight()
 				if was_first_clear:
+					var scaled_cf_d = GameData.scale_reward_by_difficulty(GameData.CELESTIAL_FLIGHT_REWARD_DIAMONDS, win_diff, false)
+					var cf_delta = scaled_cf_d - GameData.CELESTIAL_FLIGHT_REWARD_DIAMONDS
+					if cf_delta != 0:
+						GameData.player_diamonds = maxi(0, GameData.player_diamonds + cf_delta)
+						GameData.save_profile()
 					show_game_over(
 						"🪽 ¡EL VUELO CELESTIAL SUPERADO!",
 						"¡Has derrotado a los Señores Celestiales Lugia y Ho-Oh y conquistado las 3 rondas del evento!\n\n👑 ¡RECOMPENSAS DE PRIMERA VICTORIA!\n💎 +%d Diamantes (Total: %d)\n⚡ Garra Rápida (Quick Claw): El PKMN que lleva este objeto tiene 25%% de probabilidad de actuar primero sin importar su Velocidad.\n\n¡Ambos premios han sido añadidos a tu colección e inventario!" % [
-							GameData.CELESTIAL_FLIGHT_REWARD_DIAMONDS,
+							scaled_cf_d,
 							GameData.player_diamonds
 						]
 					)
@@ -6404,10 +6470,15 @@ func _resolve_battle_victory() -> void:
 				var was_first_clear = not GameData.primal_call_first_clear_claimed
 				GameData.complete_primal_call()
 				if was_first_clear:
+					var scaled_pc_d = GameData.scale_reward_by_difficulty(GameData.PRIMAL_CALL_REWARD_DIAMONDS, win_diff, false)
+					var pc_delta = scaled_pc_d - GameData.PRIMAL_CALL_REWARD_DIAMONDS
+					if pc_delta != 0:
+						GameData.player_diamonds = maxi(0, GameData.player_diamonds + pc_delta)
+						GameData.save_profile()
 					show_game_over(
 						"🌋 ¡LLAMADO PRIMIGENIO SUPERADO!",
 						"¡Has derrotado a Rayquaza y Deoxys y conquistado las 4 rondas del evento!\n\n👑 ¡RECOMPENSAS DE PRIMERA VICTORIA!\n💎 +%d Diamantes (Total: %d)\n👓 Lentes Especiales (Wise Glasses): El PKMN que lleva este objeto aumenta +1 DMG en cualquier Move que utilice.\n\n¡Ambos premios han sido añadidos a tu colección e inventario!" % [
-							GameData.PRIMAL_CALL_REWARD_DIAMONDS,
+							scaled_pc_d,
 							GameData.player_diamonds
 						]
 					)
@@ -6451,13 +6522,16 @@ func _resolve_battle_victory() -> void:
 				)
 		elif GameData.campaign_submode == "CHAMPIONSHIP":
 			var cur_match = GameData.championship_match_number
-			var phase_diamonds = GameData.CHAMPIONSHIP_DIAMOND_REWARDS[cur_match - 1]
+			var phase_diamonds = GameData.scale_reward_by_difficulty(GameData.CHAMPIONSHIP_DIAMOND_REWARDS[cur_match - 1], win_diff, false)
 			GameData.player_diamonds += phase_diamonds
 			combat_earned_gold = 0
 			
 			if cur_match >= 5:
 				var was_first_clear = not GameData.championship_first_clear_claimed
-				GameData.record_championship_victory(player_team)
+				if is_ranked_win:
+					GameData.record_championship_victory(player_team)
+				else:
+					GameData.championship_first_clear_claimed = true
 				GameData.reset_championship_league(false)
 				GameData.championship_player_team_state.clear()
 				GameData.save_profile()
@@ -6502,8 +6576,8 @@ func _resolve_battle_victory() -> void:
 			var base_gold = 0
 			var milestone_diamonds = 0
 			if not already_claimed:
-				base_gold = int(match_info.get("reward_gold", 0))
-				milestone_diamonds = int(match_info.get("reward_diamonds", 0))
+				base_gold = GameData.scale_reward_by_difficulty(int(match_info.get("reward_gold", 0)), win_diff, false)
+				milestone_diamonds = GameData.scale_reward_by_difficulty(int(match_info.get("reward_diamonds", 0)), win_diff, false)
 				GameData.claim_tournament_match_reward_today(current_match)
 				
 			var total_gold_won = combat_earned_gold + base_gold
@@ -6536,8 +6610,9 @@ func _resolve_battle_victory() -> void:
 			if GameData.campaign_match_number > GameData.TOURNAMENT_TOTAL_MATCHES:
 				var champ_won = GameData.get_active_stadium_champion()
 				var champ_disp = str(champ_won.get("name_es" if is_es else "name_en", "Campeón de la Liga" if is_es else "League Champion"))
-				GameData.stats_tournaments_won += 1
-				GameData.record_stadium_tournament_completed()
+				if is_ranked_win:
+					GameData.stats_tournaments_won += 1
+					GameData.record_stadium_tournament_completed()
 				GameData.save_profile()
 				show_game_over(
 					"👑 ¡CAMPEÓN DEL POKÉMON STADIUM!" if is_es else "👑 POKÉMON STADIUM CHAMPION!",
@@ -8766,10 +8841,12 @@ func update_ui() -> void:
 			
 	var active_p_peek = get_active_player()
 	var e_pas = _format_passive_display(active_e, active_p_peek)
+	var e_held = " | 🎒 %s" % GameData.get_item_display_name(active_e.held_item) if ("held_item" in active_e and active_e.held_item != "") else ""
+	var e_nat_txt = GameData.format_pokemon_upgrade_badge(active_e, false)
 	enemy_type_icon.texture = GameData.get_type_icon_texture(active_e.type)
-	var e_lvl_tag = " Lv.%d" % active_e.level if ("level" in active_e and int(active_e.level) > 1) else ""
+	var e_lvl_tag = " Lv.%d" % maxi(1, int(active_e.level)) if ("level" in active_e) else ""
 	enemy_name_lbl.text = "%s%s (SPD: %d)" % [active_e.name, e_lvl_tag, get_pokemon_effective_speed(active_e, active_p_peek)]
-	enemy_type_lbl.text = "%s: %s%s" % [GameData.tr_text("Type", "Tipo"), active_e.type, e_pas]
+	enemy_type_lbl.text = "%s · %s%s%s" % [active_e.type, e_nat_txt, e_pas, e_held]
 	enemy_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_e.type))
 	
 	enemy_bench_lbl.text = ("👥 " + GameData.tr_text("RIVAL'S BENCH:", "BANCA RIVAL:")) if not enemy_benched_idx.is_empty() else ("👥 " + GameData.tr_text("RIVAL'S BENCH: (Empty)", "BANCA RIVAL: (Vacía)"))
@@ -8804,13 +8881,15 @@ func update_ui() -> void:
 			
 	var p_pas = _format_passive_display(active_p, active_e)
 	var p_held = " | 🎒 %s" % GameData.get_item_display_name(active_p.held_item) if ("held_item" in active_p and active_p.held_item != "") else ""
+	var p_nat_txt = GameData.format_pokemon_upgrade_badge(active_p, false)
+	var p_lvl_tag = " Lv.%d" % maxi(1, int(active_p.level)) if ("level" in active_p) else ""
 	player_type_icon.texture = GameData.get_type_icon_texture(active_p.type)
 	var coop_owner_lbl = ""
 	if _is_coop_battle():
 		var is_mine_a = (str(active_p.get_meta("owner_role", "HOST")) == OnlineManager.coop_my_role)
 		coop_owner_lbl = (" [%s]" % (GameData.tr_text("You", "Tú") if is_mine_a else _get_active_coop_owner_name()))
-	player_name_lbl.text = "%s%s (SPD: %d)" % [active_p.name, coop_owner_lbl, get_pokemon_effective_speed(active_p, active_e)]
-	player_type_lbl.text = "%s: %s%s%s" % [GameData.tr_text("Type", "Tipo"), active_p.type, p_pas, p_held]
+	player_name_lbl.text = "%s%s%s (SPD: %d)" % [active_p.name, p_lvl_tag, coop_owner_lbl, get_pokemon_effective_speed(active_p, active_e)]
+	player_type_lbl.text = "%s · %s%s%s" % [active_p.type, p_nat_txt, p_pas, p_held]
 	player_type_lbl.add_theme_color_override("font_color", GameData.get_type_primary_color(active_p.type))
 	
 	var is_p2 = (not is_player_turn and GameData.is_pvp_mode)

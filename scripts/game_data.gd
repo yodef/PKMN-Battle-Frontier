@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.6"
+const GAME_VERSION: String = "v0.9.7"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -1002,6 +1002,152 @@ var tutorial_rival_id: int = -1
 var tutorial_rival_stage1_id: int = -1
 var tutorial_combat_phase: int = 1
 var seen_onboarding_tips: Dictionary = {}
+
+# ==============================================================================
+#  AI DIFFICULTY SYSTEM (EASY 50% / NORMAL 100% / HARD 150%)
+# ==============================================================================
+signal difficulty_changed(new_difficulty: String)
+
+const DIFFICULTY_EASY: String = "EASY"
+const DIFFICULTY_NORMAL: String = "NORMAL"
+const DIFFICULTY_HARD: String = "HARD"
+const DIFFICULTY_ORDER: Array[String] = ["EASY", "NORMAL", "HARD"]
+
+var selected_difficulty: String = "NORMAL"
+var active_run_difficulty: String = "NORMAL"
+var adventure_episode_best_difficulty: Dictionary = {} # { str(ep_id): "EASY" | "NORMAL" | "HARD" }
+var stats_hard_wins: int = 0
+
+func normalize_difficulty(diff: String) -> String:
+	var u = diff.strip_edges().to_upper()
+	if u == "EASY" or u == "FACIL" or u == "FÁCIL":
+		return DIFFICULTY_EASY
+	if u == "HARD" or u == "DIFICIL" or u == "DIFÍCIL" or u == "MASTER":
+		return DIFFICULTY_HARD
+	return DIFFICULTY_NORMAL
+
+func set_selected_difficulty(diff: String, persist: bool = true) -> void:
+	var clean = normalize_difficulty(diff)
+	if selected_difficulty != clean:
+		selected_difficulty = clean
+		difficulty_changed.emit(selected_difficulty)
+		if persist:
+			save_profile(true, false)
+
+func lock_active_run_difficulty(diff: String = "") -> void:
+	active_run_difficulty = normalize_difficulty(diff if not diff.is_empty() else selected_difficulty)
+
+func get_effective_battle_difficulty() -> String:
+	if is_tutorial_mode or is_pvp_mode or is_online_pvp:
+		return DIFFICULTY_NORMAL
+	if is_campaign_mode or is_online_coop_mode:
+		return normalize_difficulty(active_run_difficulty)
+	return normalize_difficulty(selected_difficulty)
+
+func get_difficulty_reward_multiplier(diff: String = "") -> float:
+	var d = normalize_difficulty(diff if not diff.is_empty() else get_effective_battle_difficulty())
+	match d:
+		DIFFICULTY_EASY: return 0.50
+		DIFFICULTY_HARD: return 1.50
+		_: return 1.00
+
+func scale_reward_by_difficulty(base_amount: int, diff: String = "", allow_zero_on_easy: bool = false) -> int:
+	if base_amount <= 0:
+		return 0
+	var d = normalize_difficulty(diff if not diff.is_empty() else get_effective_battle_difficulty())
+	match d:
+		DIFFICULTY_EASY:
+			if allow_zero_on_easy:
+				return 0
+			return maxi(1, int(floor(float(base_amount) * 0.50)))
+		DIFFICULTY_HARD:
+			return maxi(base_amount + 1, int(ceil(float(base_amount) * 1.50)))
+		_:
+			return base_amount
+
+func get_difficulty_exp_multiplier(diff: String = "") -> float:
+	var d = normalize_difficulty(diff if not diff.is_empty() else get_effective_battle_difficulty())
+	return 1.25 if d == DIFFICULTY_HARD else 1.00
+
+func get_difficulty_display_name(diff: String = "") -> String:
+	var d = normalize_difficulty(diff if not diff.is_empty() else selected_difficulty)
+	var is_es = (settings_language == "es")
+	match d:
+		DIFFICULTY_EASY: return "🟢 Fácil" if is_es else "🟢 Easy"
+		DIFFICULTY_HARD: return "🔴 Difícil" if is_es else "🔴 Hard"
+		_: return "🟡 Normal"
+
+func get_difficulty_badge_short(diff: String = "") -> String:
+	var d = normalize_difficulty(diff if not diff.is_empty() else get_effective_battle_difficulty())
+	var is_es = (settings_language == "es")
+	match d:
+		DIFFICULTY_EASY: return "🟢 FÁCIL (50%)" if is_es else "🟢 EASY (50%)"
+		DIFFICULTY_HARD: return "🔴 DIFÍCIL (150%)" if is_es else "🔴 HARD (150%)"
+		_: return "🟡 NORMAL (100%)"
+
+func get_difficulty_color(diff: String = "") -> Color:
+	var d = normalize_difficulty(diff if not diff.is_empty() else selected_difficulty)
+	match d:
+		DIFFICULTY_EASY: return Color("#4ADE80")
+		DIFFICULTY_HARD: return Color("#F87171")
+		_: return Color("#FACC15")
+
+func get_difficulty_summary_text(diff: String = "") -> String:
+	var d = normalize_difficulty(diff if not diff.is_empty() else selected_difficulty)
+	var is_es = (settings_language == "es")
+	match d:
+		DIFFICULTY_EASY:
+			return (
+				"🟢 Fácil: IA casual · Naturaleza neutra · 50% Oro/💎 de fase (0 💎 de combate, no cuenta para Ranking)."
+				if is_es else
+				"🟢 Easy: Casual AI · Neutral natures · 50% Gold/💎 rewards (0 combat bonus 💎, unranked)."
+			)
+		DIFFICULTY_HARD:
+			return (
+				"🔴 Difícil: IA Master · Naturaleza óptima + Mejoras Lv.3–10 · 150% recompensas +25% EXP y sello 👑."
+				if is_es else
+				"🔴 Hard: Master AI · Optimal natures + Lv.3–10 Upgrades · 150% rewards, +25% EXP & 👑 Master badge."
+			)
+		_:
+			return (
+				"🟡 Normal: IA táctica estándar · Naturalezas al azar · 100% recompensas y Ranking."
+				if is_es else
+				"🟡 Normal: Standard tactical AI · Random natures · 100% rewards & Ranking."
+			)
+
+func get_episode_best_difficulty(ep_id: int) -> String:
+	var k = str(ep_id)
+	if adventure_episode_best_difficulty.has(k):
+		return normalize_difficulty(str(adventure_episode_best_difficulty[k]))
+	if ep_id in adventure_completed_episodes:
+		return DIFFICULTY_NORMAL
+	return ""
+
+func _diff_rank(diff: String) -> int:
+	match normalize_difficulty(diff):
+		DIFFICULTY_EASY: return 1
+		DIFFICULTY_NORMAL: return 2
+		DIFFICULTY_HARD: return 3
+	return 0
+
+## Records episode clear difficulty and returns any first-time Mastery Diamond bonus
+## (NORMAL upgrade from EASY = +3💎; first HARD Master clear = +6💎).
+func record_episode_difficulty_clear(ep_id: int, diff: String) -> int:
+	var clean = normalize_difficulty(diff)
+	var prev = get_episode_best_difficulty(ep_id)
+	var prev_rank = _diff_rank(prev) if not prev.is_empty() else 0
+	var new_rank = _diff_rank(clean)
+	var bonus_diamonds: int = 0
+	if new_rank > prev_rank:
+		adventure_episode_best_difficulty[str(ep_id)] = clean
+		if prev_rank == 1 and new_rank >= 2:
+			bonus_diamonds += 3
+		if new_rank == 3:
+			bonus_diamonds += 6
+		if bonus_diamonds > 0:
+			player_diamonds += bonus_diamonds
+			diamonds_changed.emit(player_diamonds)
+	return bonus_diamonds
 
 func has_seen_tip(tip_key: String) -> bool:
 	return bool(seen_onboarding_tips.get(tip_key, false))
@@ -3387,6 +3533,88 @@ func pick_random_nature_key() -> String:
 	if keys.is_empty():
 		return "neutral"
 	return str(keys[randi() % keys.size()])
+
+## Picks the optimal competitive Nature for a given Pokémon based on its base stats.
+func pick_optimal_nature_key(pkmn_id: int) -> String:
+	if not pokemon_catalog.has(pkmn_id):
+		return "adamant"
+	var d = pokemon_catalog[pkmn_id]
+	var hp_s = float(int(d.get("hp", 60))) / 95.0
+	var atk_s = float(int(d.get("attack", 30))) / 45.0
+	var def_s = float(int(d.get("defense", 30))) / 45.0
+	var spd_s = float(int(d.get("speed", 30))) / 45.0
+	# Fast attacker: boost ATK or SPD depending on dominance, drop DEF
+	if atk_s >= def_s and atk_s >= hp_s:
+		if spd_s >= 0.85:
+			return "adamant" if atk_s >= spd_s else "timid"
+		return "brave" # Slow heavy hitter: +ATK / -SPD
+	if spd_s >= atk_s and spd_s >= def_s and spd_s >= hp_s:
+		return "timid" # Fast sweeper: +SPD / -DEF
+	if def_s >= hp_s:
+		return "relaxed" if spd_s < 0.80 else "bold" # Tank: +DEF
+	return "careful" if spd_s < 0.80 else "calm" # Bulky wall: +HP
+
+## Applies difficulty-scaled Level, Nature, and (on Hard Aces/Bosses) Held Item to an AI enemy instance.
+func apply_difficulty_to_enemy_instance(inst: PokemonData, diff: String = "", is_ace: bool = false, is_final_or_champion: bool = false) -> void:
+	if not inst or not pokemon_catalog.has(inst.id):
+		return
+	var d = normalize_difficulty(diff if not diff.is_empty() else get_effective_battle_difficulty())
+	var max_lvl = get_card_max_level(inst.id)
+	var is_special_boss = (inst.id in ALL_BOSS_IDS)
+	var custom_hp_preserved = inst.max_hp
+	var target_lvl = maxi(1, int(inst.level))
+	var target_nat = "neutral"
+
+	match d:
+		DIFFICULTY_EASY:
+			target_lvl = 1
+			target_nat = "neutral"
+			inst.held_item = ""
+		DIFFICULTY_NORMAL:
+			target_lvl = clampi(target_lvl, 1, max_lvl)
+			target_nat = inst.nature if (inst.nature != "" and inst.nature != "neutral" and NATURES.has(inst.nature)) else pick_random_nature_key()
+		DIFFICULTY_HARD:
+			target_nat = pick_optimal_nature_key(inst.id)
+			if is_final_or_champion:
+				target_lvl = max_lvl
+			elif is_ace:
+				target_lvl = clampi(maxi(target_lvl + 3, 6), 1, max_lvl)
+			else:
+				target_lvl = clampi(maxi(target_lvl + 2, 3), 1, max_lvl)
+			if (is_ace or is_final_or_champion) and inst.held_item.is_empty():
+				if target_nat in ["timid", "jolly", "naive"]:
+					inst.held_item = "quick_claw"
+				elif target_nat in ["relaxed", "bold", "careful", "calm", "gentle", "impish"]:
+					inst.held_item = "leftovers"
+				else:
+					inst.held_item = "wise_glasses"
+
+	if is_special_boss:
+		# Preserve custom boss HP pools (Crystal Onix / Enraged Mewtwo / Lugia / etc.) while still scaling ATK/DEF/SPD/Nature
+		apply_upgrade_level_to_instance(inst, target_lvl, target_nat)
+		if custom_hp_preserved > inst.max_hp:
+			inst.max_hp = custom_hp_preserved
+			inst.current_hp = custom_hp_preserved
+	else:
+		apply_upgrade_level_to_instance(inst, target_lvl, target_nat)
+
+## Formats visible Lv + Nature tag for combat UI (compact=true for 2v2 / narrow headers).
+func format_pokemon_upgrade_badge(inst: PokemonData, compact: bool = false) -> String:
+	if not inst:
+		return ""
+	var lvl = maxi(1, int(inst.level))
+	var nat_key = str(inst.nature).strip_edges().to_lower()
+	var nat_name = get_nature_display_name(nat_key)
+	var nd = get_nature_data(nat_key)
+	var inc = str(nd.get("increased", "")).to_upper()
+	var dec = str(nd.get("decreased", "")).to_upper()
+	if compact:
+		return "Lv.%d · %s" % [lvl, nat_name]
+	if inc.is_empty() or dec.is_empty():
+		return "Lv.%d · 🍃 %s" % [lvl, nat_name]
+	var inc_short = "ATK" if inc == "ATTACK" else ("DEF" if inc == "DEFENSE" else ("SPD" if inc == "SPEED" else inc))
+	var dec_short = "ATK" if dec == "ATTACK" else ("DEF" if dec == "DEFENSE" else ("SPD" if dec == "SPEED" else dec))
+	return "Lv.%d · 🍃 %s (+%s/-%s)" % [lvl, nat_name, inc_short, dec_short]
 
 func apply_upgrade_level_to_instance(inst: PokemonData, target_level: int, nature_key: String = "") -> void:
 	if not inst or not pokemon_catalog.has(inst.id):
@@ -8612,6 +8840,10 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_super_effective_hits = 0
 	stats_coop_battles_won = 0
 	stats_coop_clears = 0
+	stats_hard_wins = 0
+	selected_difficulty = DIFFICULTY_NORMAL
+	active_run_difficulty = DIFFICULTY_NORMAL
+	adventure_episode_best_difficulty.clear()
 	player_diamonds = 25
 	player_rare_candies = 0
 	set_active_campaign_gold(20)
@@ -8745,7 +8977,8 @@ func get_save_dict() -> Dictionary:
 			"online_tourney_battles": stats_online_tourney_battles,
 			"super_effective_hits": stats_super_effective_hits,
 			"coop_battles_won": stats_coop_battles_won,
-			"coop_clears": stats_coop_clears
+			"coop_clears": stats_coop_clears,
+			"hard_wins": stats_hard_wins
 		},
 		"economy": {
 			"diamonds": player_diamonds,
@@ -8774,6 +9007,8 @@ func get_save_dict() -> Dictionary:
 			"tutorial_rival_stage1_id": tutorial_rival_stage1_id,
 			"tutorial_combat_phase": tutorial_combat_phase,
 			"seen_onboarding_tips": seen_onboarding_tips.duplicate(),
+			"selected_difficulty": selected_difficulty,
+			"active_run_difficulty": active_run_difficulty,
 			"tournament_rewards_last_date": tournament_rewards_last_date,
 			"tournament_claimed_matches_today": tournament_claimed_matches_today.duplicate(),
 			"current_tournament_champion_key": current_tournament_champion_key,
@@ -8786,6 +9021,7 @@ func get_save_dict() -> Dictionary:
 			"inventory": adventure_inventory.duplicate(true),
 			"team_state": adventure_player_team_state.duplicate(true),
 			"completed_episodes": adventure_completed_episodes.duplicate(),
+			"episode_best_difficulty": adventure_episode_best_difficulty.duplicate(),
 			"unlocked_episodes": adventure_unlocked_episodes.duplicate(),
 			"ep5_selected_route": adventure_ep5_selected_route,
 			"ep5_cleared_routes": adventure_ep5_cleared_routes.duplicate(),
@@ -8956,6 +9192,7 @@ func apply_save_dict(data: Dictionary) -> bool:
 	stats_super_effective_hits = maxi(stats_super_effective_hits, int(st.get("super_effective_hits", 0)))
 	stats_coop_battles_won = maxi(stats_coop_battles_won, int(st.get("coop_battles_won", 0)))
 	stats_coop_clears = maxi(stats_coop_clears, int(st.get("coop_clears", 0)))
+	stats_hard_wins = maxi(stats_hard_wins, int(st.get("hard_wins", 0)))
 	
 	# Cargar economía directa de la partida (sin sobreescribir ni resetear si el jugador tiene 0)
 	var econ = data.get("economy", {})
@@ -9063,6 +9300,17 @@ func apply_save_dict(data: Dictionary) -> bool:
 	adventure_completed_episodes.clear()
 	for c in raw_comp:
 		adventure_completed_episodes.append(int(c))
+	var raw_best_d = adv.get("episode_best_difficulty", {})
+	if typeof(raw_best_d) == TYPE_DICTIONARY:
+		for bk in raw_best_d.keys():
+			var nv = normalize_difficulty(str(raw_best_d[bk]))
+			var cur = str(adventure_episode_best_difficulty.get(str(bk), ""))
+			if cur.is_empty() or _diff_rank(nv) > _diff_rank(cur):
+				adventure_episode_best_difficulty[str(bk)] = nv
+	if camp.has("selected_difficulty"):
+		selected_difficulty = normalize_difficulty(str(camp.get("selected_difficulty", "NORMAL")))
+	if camp.has("active_run_difficulty"):
+		active_run_difficulty = normalize_difficulty(str(camp.get("active_run_difficulty", "NORMAL")))
 	var raw_unl = adv.get("unlocked_episodes", [1])
 	adventure_unlocked_episodes.clear()
 	for u in raw_unl:
@@ -9426,6 +9674,10 @@ func erase_profile() -> void:
 	stats_super_effective_hits = 0
 	stats_coop_battles_won = 0
 	stats_coop_clears = 0
+	stats_hard_wins = 0
+	selected_difficulty = DIFFICULTY_NORMAL
+	active_run_difficulty = DIFFICULTY_NORMAL
+	adventure_episode_best_difficulty.clear()
 	player_diamonds = 0
 	player_rare_candies = 0
 	player_mints = 0
@@ -9583,6 +9835,7 @@ func compute_frontier_score(entry: Dictionary) -> int:
 	var coop_bw = int(entry.get("coop_battles_won", 0))
 	var b_won = int(entry.get("battles_won", 0))
 	var achs = int(entry.get("achievements_count", 0))
+	var hard_w = int(entry.get("hard_wins", 0))
 	return (
 		pokedex_cnt * 4
 		+ leg_cnt * 25
@@ -9596,6 +9849,7 @@ func compute_frontier_score(entry: Dictionary) -> int:
 		+ coop_bw * 10
 		+ b_won * 3
 		+ achs * 30
+		+ hard_w * 15
 	)
 
 func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: String = "") -> Dictionary:
@@ -9691,6 +9945,7 @@ func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: Str
 		"coop_battles_won": coop_bw,
 		"achievements_count": ach_cnt,
 		"no_item_wins": no_item_w,
+		"hard_wins": maxi(0, int(st.get("hard_wins", 0))),
 		"last_active_unix": int(prof.get("last_active_unix", 0))
 	}
 	entry["frontier_score"] = compute_frontier_score(entry)

@@ -708,6 +708,65 @@ func _test_6_scenes_and_cards(gd) -> void:
 				pk_root.queue_free()
 				await process_frame
 
+		# Verify 3-Tier AI Difficulty System (scaling, optimal nature, enemy upgrades, Mastery save, selector UI)
+		var snap_diff = gd.selected_difficulty
+		var snap_run_diff = gd.active_run_difficulty
+		var snap_best_eps = gd.adventure_episode_best_difficulty.duplicate(true)
+		var snap_hard_w = gd.stats_hard_wins
+		if gd.scale_reward_by_difficulty(100, gd.DIFFICULTY_EASY) != 50:
+			_fail("SCENES", "Easy reward scaling expected 50 for 100")
+		if gd.scale_reward_by_difficulty(100, gd.DIFFICULTY_NORMAL) != 100:
+			_fail("SCENES", "Normal reward scaling expected 100 for 100")
+		if gd.scale_reward_by_difficulty(100, gd.DIFFICULTY_HARD) != 150:
+			_fail("SCENES", "Hard reward scaling expected 150 for 100")
+		if gd.scale_reward_by_difficulty(5, gd.DIFFICULTY_EASY, true) != 0:
+			_fail("SCENES", "Easy zero_on_easy scaling expected 0")
+		var test_id: int = int(gd.pokemon_catalog[0]["id"])
+		var opt_nat: String = gd.pick_optimal_nature_key(test_id)
+		if opt_nat == "" or opt_nat == "neutral" or not gd.NATURES.has(opt_nat):
+			_fail("SCENES", "pick_optimal_nature_key() returned invalid nature: %s" % opt_nat)
+		var e_easy = gd.create_pokemon_instance(test_id)
+		var e_hard = gd.create_pokemon_instance(test_id)
+		if e_easy and e_hard:
+			gd.apply_difficulty_to_enemy_instance(e_easy, gd.DIFFICULTY_EASY, false, false)
+			if e_easy.nature != "neutral" or e_easy.level != 1:
+				_fail("SCENES", "Easy enemy expected neutral Lv.1, got %s Lv.%d" % [e_easy.nature, e_easy.level])
+			gd.apply_difficulty_to_enemy_instance(e_hard, gd.DIFFICULTY_HARD, true, true)
+			if e_hard.nature != opt_nat or e_hard.level < 5 or e_hard.held_item == "":
+				_fail("SCENES", "Hard champion ace expected optimal nature, Lv>=5, and held item; got %s Lv.%d item=%s" % [e_hard.nature, e_hard.level, e_hard.held_item])
+			var badge_str = gd.format_pokemon_upgrade_badge(e_hard, false)
+			if not badge_str.contains("Lv.") or not badge_str.contains("🍃"):
+				_fail("SCENES", "format_pokemon_upgrade_badge() missing Lv. or Nature: %s" % badge_str)
+		var snap_dia_diff = gd.player_diamonds
+		gd.adventure_episode_best_difficulty.erase("999")
+		var m_easy: int = gd.record_episode_difficulty_clear(999, gd.DIFFICULTY_EASY)
+		var m_norm: int = gd.record_episode_difficulty_clear(999, gd.DIFFICULTY_NORMAL)
+		var m_hard: int = gd.record_episode_difficulty_clear(999, gd.DIFFICULTY_HARD)
+		if m_easy != 0 or m_norm != 3 or m_hard != 6:
+			_fail("SCENES", "Mastery episode diamond bonuses unexpected: easy=%d norm=%d hard=%d" % [m_easy, m_norm, m_hard])
+		var diff_save = gd.get_save_dict()
+		if str(diff_save.get("adventure", {}).get("episode_best_difficulty", {}).get("999", "")) != gd.DIFFICULTY_HARD:
+			_fail("SCENES", "episode_best_difficulty missing from get_save_dict().adventure")
+		if not diff_save.get("campaign", {}).has("selected_difficulty") or not diff_save.get("campaign", {}).has("active_run_difficulty"):
+			_fail("SCENES", "selected_difficulty / active_run_difficulty missing from get_save_dict().campaign")
+		gd.player_diamonds = snap_dia_diff
+		for lock_flag in [false, true]:
+			var ds_res: Dictionary = uistyle_s.build_difficulty_selector(lock_flag, gd.DIFFICULTY_HARD)
+			var ds_root: Control = ds_res.get("root", null)
+			var ds_ref: Callable = ds_res.get("refresh", Callable())
+			if not ds_root or not ds_ref.is_valid():
+				_fail("SCENES", "UIStyle.build_difficulty_selector(%s) invalid" % str(lock_flag))
+			else:
+				root.add_child(ds_root)
+				await process_frame
+				ds_ref.call()
+				ds_root.queue_free()
+				await process_frame
+		gd.selected_difficulty = snap_diff
+		gd.active_run_difficulty = snap_run_diff
+		gd.adventure_episode_best_difficulty = snap_best_eps
+		gd.stats_hard_wins = snap_hard_w
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")

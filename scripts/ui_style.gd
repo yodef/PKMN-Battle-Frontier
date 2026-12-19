@@ -259,3 +259,91 @@ static func build_gba_frame_picker(compact: bool = false, on_selected: Callable 
 
 	refresh_fn.call()
 	return {"root": panel, "refresh": refresh_fn}
+
+## Builds a compact 3-option AI Difficulty Selector (🟢 Easy 50% / 🟡 Normal 100% / 🔴 Hard 150%).
+## When locked=true, displays the active run's locked difficulty so players cannot exploit mid-run switches.
+static func build_difficulty_selector(locked: bool = false, locked_diff: String = "", on_change: Callable = Callable()) -> Dictionary:
+	var box := PanelContainer.new()
+	box.name = "DifficultySelectorCard"
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_stylebox_override("panel", flat(Color(0.05, 0.08, 0.14, 0.94), Color("#334155"), 8, 1, 10, 8))
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 5)
+	box.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", Color("#FFE066"))
+	vb.add_child(hdr)
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 6)
+	vb.add_child(row)
+
+	var btns: Dictionary = {}
+	var specs: Array[Dictionary] = [
+		{"key": "EASY",   "en": "🟢 Easy\n50%",   "es": "🟢 Fácil\n50%",   "base": Color("#1E7A48"), "hi": Color("#4ADE80")},
+		{"key": "NORMAL", "en": "🟡 Normal\n100%", "es": "🟡 Normal\n100%", "base": Color("#9A6B12"), "hi": Color("#FACC15")},
+		{"key": "HARD",   "en": "🔴 Hard\n150%",  "es": "🔴 Difícil\n150%","base": Color("#962626"), "hi": Color("#F87171")}
+	]
+	var state := {"locked": locked, "locked_diff": locked_diff}
+
+	var desc_lbl := Label.new()
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	desc_lbl.add_theme_font_size_override("font_size", 10)
+	desc_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
+
+	var refresh_fn: Callable
+	refresh_fn = func(new_locked: Variant = null, new_locked_diff: String = "") -> void:
+		if new_locked != null:
+			state["locked"] = bool(new_locked)
+		if not new_locked_diff.is_empty():
+			state["locked_diff"] = new_locked_diff
+		var is_es: bool = GameData.is_spanish()
+		var is_locked: bool = bool(state["locked"])
+		var cur: String = GameData.normalize_difficulty(str(state["locked_diff"]) if (is_locked and not str(state["locked_diff"]).is_empty()) else GameData.selected_difficulty)
+		if is_locked:
+			hdr.text = ("🔒 DIFICULTAD DE ESTA RUN (BLOQUEADA)" if is_es else "🔒 ACTIVE RUN DIFFICULTY (LOCKED)")
+		else:
+			hdr.text = ("🎚️ DIFICULTAD DE IA Y RECOMPENSAS" if is_es else "🎚️ AI DIFFICULTY & REWARDS")
+		for sp in specs:
+			var k: String = str(sp["key"])
+			var b: Button = btns[k]
+			b.text = str(sp["es" if is_es else "en"])
+			b.disabled = is_locked
+			var is_sel: bool = (k == cur)
+			if is_sel:
+				GameData.apply_gba_button_style(b, sp["base"], sp["hi"])
+				b.modulate = Color(1.0, 1.0, 1.0, 1.0)
+			else:
+				GameData.apply_gba_button_style(b, Color("#1E293B"), Color("#475569"))
+				b.modulate = Color(0.70, 0.75, 0.82, 0.72 if is_locked else 0.90)
+		desc_lbl.text = GameData.get_difficulty_summary_text(cur)
+		desc_lbl.add_theme_color_override("font_color", GameData.get_difficulty_color(cur).lightened(0.25))
+
+	for sp in specs:
+		var k: String = str(sp["key"])
+		var b := Button.new()
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 38)
+		b.add_theme_font_size_override("font_size", 10)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func():
+			if bool(state["locked"]):
+				return
+			GameData.set_selected_difficulty(k, true)
+			GameData.play_combat_sfx("hit_normal")
+			refresh_fn.call()
+			if on_change.is_valid():
+				on_change.call(k)
+		)
+		row.add_child(b)
+		btns[k] = b
+
+	vb.add_child(desc_lbl)
+	refresh_fn.call()
+	return {"root": box, "refresh": refresh_fn}

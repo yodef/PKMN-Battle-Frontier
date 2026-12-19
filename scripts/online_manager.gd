@@ -2063,6 +2063,7 @@ func create_coop_room(adv_id: String, host_name: String, host_team_state: Array,
 		"boss_legendary_id": GameData.coop_boss_legendary_id,
 		"duo_champion_key": GameData.coop_duo_champion_key,
 		"ace_nature": GameData.coop_ace_nature,
+		"difficulty": GameData.active_run_difficulty,
 		"host_name": host_name,
 		"shared_inventory_json": JSON.stringify(GameData.coop_inventory),
 		"host_team_json": JSON.stringify(host_team_state),
@@ -2203,6 +2204,8 @@ func _parse_coop_doc(fields: Dictionary) -> Dictionary:
 	var si = JSON.parse_string(str(d.get("shared_inventory_json", "{}")))
 	d["host_team"] = ht if typeof(ht) == TYPE_ARRAY else []
 	d["guest_team"] = gt if typeof(gt) == TYPE_ARRAY else []
+	if d.has("difficulty") and not str(d["difficulty"]).strip_edges().is_empty():
+		GameData.active_run_difficulty = GameData.normalize_difficulty(str(d["difficulty"]))
 	d["shared_inventory"] = si if typeof(si) == TYPE_DICTIONARY else {}
 	return d
 

@@ -174,6 +174,12 @@ func _build_ui() -> void:
 	)
 	_lobby_box.add_child(_adv_duo_btn)
 
+	var diff_res = _UIStyle.build_difficulty_selector(false)
+	var diff_node: Control = diff_res["root"]
+	diff_node.name = "CoopLobbyDiffSelector"
+	set_meta("lobby_diff_refresh", diff_res["refresh"])
+	_lobby_box.add_child(diff_node)
+
 	var btn_edit_team := Button.new()
 	btn_edit_team.name = "BtnEditTeam"
 	btn_edit_team.custom_minimum_size = Vector2(0, 38)
@@ -251,6 +257,12 @@ func _build_ui() -> void:
 	_camp_track = _TrackScript.new()
 	_camp_box.add_child(_camp_track)
 
+	var camp_diff_lbl := Label.new()
+	camp_diff_lbl.name = "CoopCampDiffLbl"
+	camp_diff_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	camp_diff_lbl.add_theme_font_size_override("font_size", 11)
+	_camp_box.add_child(camp_diff_lbl)
+
 	var next_panel := PanelContainer.new()
 	next_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.11, 0.08, 0.16, 0.96), Color("#A855F7"), 8, 1, 8, 6))
 	_camp_box.add_child(next_panel)
@@ -314,6 +326,9 @@ func refresh_ui() -> void:
 		_adv_banner_tex.texture = load(b_img)
 
 	if not in_room:
+		var l_ref = get_meta("lobby_diff_refresh", Callable())
+		if l_ref is Callable and l_ref.is_valid():
+			l_ref.call()
 		var team_names: Array[String] = []
 		for p in GameData.coop_my_team_state:
 			team_names.append(str(p.get("name", "PKMN")))
@@ -363,6 +378,13 @@ func _refresh_camp_ui() -> void:
 	if _camp_track and _camp_track.has_method("set_campaign_progress"):
 		_camp_track.set_campaign_progress(total_m, min(cur_m, total_m), completed, adv_id == "team_rocket")
 
+	var camp_diff_lbl = _camp_box.find_child("CoopCampDiffLbl", true, false) as Label
+	if camp_diff_lbl:
+		var r_diff = GameData.normalize_difficulty(GameData.active_run_difficulty)
+		var r_badge = GameData.get_difficulty_badge_short(r_diff)
+		camp_diff_lbl.text = ("🔒 Dificultad de la Sala: %s" if is_es else "🔒 Room Difficulty: %s") % r_badge
+		camp_diff_lbl.add_theme_color_override("font_color", GameData.get_difficulty_color(r_diff))
+
 	var btn_copy = _camp_box.find_child("BtnCopyCode", true, false) as Button
 	if btn_copy:
 		btn_copy.text = "📋 Copiar" if is_es else "📋 Copy"
@@ -373,9 +395,11 @@ func _refresh_camp_ui() -> void:
 		)
 	else:
 		var m_info = _CoopData.get_match_info(adv_id, cur_m, is_es, GameData.coop_boss_legendary_id, GameData.coop_duo_champion_key, GameData)
+		var scaled_g = GameData.scale_reward_by_difficulty(int(m_info.get("reward_gold", 0)), GameData.active_run_difficulty, false)
+		var scaled_d = GameData.scale_reward_by_difficulty(int(m_info.get("reward_diamonds", 0)), GameData.active_run_difficulty, false)
 		_camp_next_lbl.text = "[color=#FACC15][b]⚔️ %s %d/%d — %s[/b][/color]\n[color=#CBD5E1]%s • 💰 +%d G  |  💎 +%d[/color]" % [
 			"Combate" if is_es else "Battle", cur_m, total_m, str(m_info.get("title", "")),
-			str(m_info.get("phase", "")), int(m_info.get("reward_gold", 0)), int(m_info.get("reward_diamonds", 0))
+			str(m_info.get("phase", "")), scaled_g, scaled_d
 		]
 
 	# My team cards
@@ -623,6 +647,7 @@ func _on_create_room_pressed() -> void:
 		request_team_edit.emit()
 		return
 	var saved_team = GameData.coop_my_team_state.duplicate(true)
+	GameData.lock_active_run_difficulty()
 	GameData.reset_coop_run_state(selected_adv_id)
 	GameData.coop_my_team_state = saved_team
 	_my_ready = false

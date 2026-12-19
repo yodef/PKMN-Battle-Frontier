@@ -1645,8 +1645,27 @@ func _on_campaign_pressed() -> void:
 	update_campaign_hub_ui()
 	campaign_hub_modal.visible = true
 
+var _hub_diff_selector_refresh: Callable = Callable()
+var _team_diff_selector_node: Control = null
+var _team_diff_selector_refresh: Callable = Callable()
+
 func update_campaign_hub_ui() -> void:
 	var is_sp = GameData.is_spanish()
+	var hub_box = campaign_hub_modal.get_node_or_null("Box")
+	if hub_box and hub_box.get_node_or_null("HubDifficultySelector") == null:
+		var d_res = UIStyle.build_difficulty_selector(false, "", func(_k: String):
+			if _team_diff_selector_refresh.is_valid():
+				_team_diff_selector_refresh.call()
+		)
+		var d_node: Control = d_res["root"]
+		d_node.name = "HubDifficultySelector"
+		_hub_diff_selector_refresh = d_res["refresh"]
+		var modes_sc = hub_box.get_node_or_null("ModesScroll")
+		hub_box.add_child(d_node)
+		if modes_sc:
+			hub_box.move_child(d_node, modes_sc.get_index())
+	if _hub_diff_selector_refresh.is_valid():
+		_hub_diff_selector_refresh.call()
 	var hub_badge = campaign_hub_modal.get_node_or_null("Box/HubWalletBadge")
 	if hub_badge:
 		hub_badge.text = "💰 %d G   |   💎 %d" % [GameData.campaign_gold, GameData.player_diamonds]
@@ -1779,7 +1798,15 @@ func update_adventure_episodes_ui() -> void:
 		if rew_lbl:
 			var tot_st = GameData.get_adventure_episode_total_stages_all_routes(i)
 			var tot_dia = GameData.get_adventure_episode_total_diamonds(i)
-			rew_lbl.text = ("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]
+			var best_d = GameData.get_episode_best_difficulty(i)
+			var best_tag = ""
+			if best_d == GameData.DIFFICULTY_HARD:
+				best_tag = "  •  👑 MASTER"
+			elif best_d == GameData.DIFFICULTY_NORMAL:
+				best_tag = "  •  🟡 Normal"
+			elif best_d == GameData.DIFFICULTY_EASY:
+				best_tag = "  •  🟢 Fácil" if is_sp else "  •  🟢 Easy"
+			rew_lbl.text = (("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]) + best_tag
 
 	var ep_badge = adventure_episodes_modal.get_node_or_null("Box/EpisodesWalletBadge")
 	if ep_badge:
@@ -3599,7 +3626,15 @@ func _refresh_johto_episodes_ui() -> void:
 		if card_rew:
 			var tot_st = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
 			var tot_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
-			card_rew.text = ("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]
+			var best_d = GameData.get_episode_best_difficulty(ep_id)
+			var best_tag = ""
+			if best_d == GameData.DIFFICULTY_HARD:
+				best_tag = "  •  👑 MASTER"
+			elif best_d == GameData.DIFFICULTY_NORMAL:
+				best_tag = "  •  🟡 Normal"
+			elif best_d == GameData.DIFFICULTY_EASY:
+				best_tag = "  •  🟢 Fácil" if is_sp else "  •  🟢 Easy"
+			card_rew.text = (("⚔️ %d Combates  •  💎 %d" if is_sp else "⚔️ %d Battles  •  💎 %d") % [tot_st, tot_dia]) + best_tag
 		
 		if not is_unlocked:
 			panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
@@ -4372,7 +4407,15 @@ func _refresh_hoenn_episodes_ui() -> void:
 		lbl_desc.visible = false
 		var total_st = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
 		var total_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
-		lbl_rewards.text = ("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [total_st, total_dia]
+		var best_d_h = GameData.get_episode_best_difficulty(ep_id)
+		var best_tag_h = ""
+		if best_d_h == GameData.DIFFICULTY_HARD:
+			best_tag_h = "  •  👑 MASTER"
+		elif best_d_h == GameData.DIFFICULTY_NORMAL:
+			best_tag_h = "  •  🟡 Normal"
+		elif best_d_h == GameData.DIFFICULTY_EASY:
+			best_tag_h = "  •  🟢 Fácil" if is_es else "  •  🟢 Easy"
+		lbl_rewards.text = (("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [total_st, total_dia]) + best_tag_h
 		
 		if not is_unlocked:
 			panel.modulate = Color(0.7, 0.7, 0.75, 0.8)
@@ -5039,7 +5082,15 @@ func _refresh_sinnoh_episodes_ui() -> void:
 		
 		var tot_combates = GameData.get_adventure_episode_total_stages_all_routes(ep_id)
 		var tot_dia = GameData.get_adventure_episode_total_diamonds(ep_id)
-		lbl_rewards.text = ("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [tot_combates, tot_dia]
+		var best_d_s = GameData.get_episode_best_difficulty(ep_id)
+		var best_tag_s = ""
+		if best_d_s == GameData.DIFFICULTY_HARD:
+			best_tag_s = "  •  👑 MASTER"
+		elif best_d_s == GameData.DIFFICULTY_NORMAL:
+			best_tag_s = "  •  🟡 Normal"
+		elif best_d_s == GameData.DIFFICULTY_EASY:
+			best_tag_s = "  •  🟢 Fácil" if is_es else "  •  🟢 Easy"
+		lbl_rewards.text = (("⚔️ %d Combates  •  💎 %d" if is_es else "⚔️ %d Battles  •  💎 %d") % [tot_combates, tot_dia]) + best_tag_s
 		
 		var is_unlocked = GameData.is_adventure_episode_unlocked(ep_id)
 		var is_completed = GameData.is_adventure_episode_completed(ep_id)
@@ -6028,6 +6079,19 @@ func update_campaign_ui() -> void:
 	campaign_gold_lbl.text = "💰 %d G  |  💎 %d" % [cur_gold, GameData.player_diamonds]
 	if camp_shop_gold_lbl:
 		camp_shop_gold_lbl.text = "💰 %d G  |  💎 %d" % [cur_gold, GameData.player_diamonds]
+	if campaign_gold_lbl and campaign_gold_lbl.get_parent():
+		var c_parent = campaign_gold_lbl.get_parent()
+		var d_lbl: Label = c_parent.get_node_or_null("CampLockedDiffLbl")
+		if not d_lbl:
+			d_lbl = Label.new()
+			d_lbl.name = "CampLockedDiffLbl"
+			d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			d_lbl.add_theme_font_size_override("font_size", 11)
+			c_parent.add_child(d_lbl)
+			c_parent.move_child(d_lbl, campaign_gold_lbl.get_index() + 1)
+		var r_diff = GameData.normalize_difficulty(GameData.active_run_difficulty)
+		d_lbl.text = ("🔒 Dificultad de esta run: %s" if GameData.is_spanish() else "🔒 Active Run Difficulty: %s") % GameData.get_difficulty_badge_short(r_diff)
+		d_lbl.add_theme_color_override("font_color", GameData.get_difficulty_color(r_diff))
 	var potions = cur_inv.get("potion", 0)
 	var super_potions = cur_inv.get("super_potion", 0)
 	var hyper_potions = cur_inv.get("hyper_potion", 0)
@@ -9539,6 +9603,16 @@ func _setup_team_select_pvp_controls() -> void:
 	var tab_idx = team_select_tabs.get_index()
 	box.add_child(qb_mode_row)
 	box.move_child(qb_mode_row, tab_idx)
+	if _team_diff_selector_node == null:
+		var td_res = UIStyle.build_difficulty_selector(false, "", func(_k: String):
+			if _hub_diff_selector_refresh.is_valid():
+				_hub_diff_selector_refresh.call()
+		)
+		_team_diff_selector_node = td_res["root"]
+		_team_diff_selector_node.name = "TeamDifficultySelector"
+		_team_diff_selector_refresh = td_res["refresh"]
+		box.add_child(_team_diff_selector_node)
+		box.move_child(_team_diff_selector_node, qb_mode_row.get_index() + 1)
 	_update_qb_mode_buttons_style()
 
 func _set_quick_battle_mode(mode: String) -> void:
@@ -9548,6 +9622,10 @@ func _set_quick_battle_mode(mode: String) -> void:
 	GameData.is_pvp_mode = (mode == "PVP")
 	GameData.is_online_pvp = false
 	_update_qb_mode_buttons_style()
+	if _team_diff_selector_node:
+		_team_diff_selector_node.visible = (team_select_mode == "QUICK_BATTLE" and qb_selected_mode == "AI")
+	if _team_diff_selector_refresh.is_valid():
+		_team_diff_selector_refresh.call()
 	update_team_select_ui()
 
 func _update_qb_mode_buttons_style() -> void:
@@ -9590,6 +9668,10 @@ func _on_quick_battle_pressed() -> void:
 	if qb_mode_row:
 		qb_mode_row.visible = true
 		_update_qb_mode_buttons_style()
+	if _team_diff_selector_node:
+		_team_diff_selector_node.visible = (qb_selected_mode == "AI")
+	if _team_diff_selector_refresh.is_valid():
+		_team_diff_selector_refresh.call()
 	
 	team_select_title.text = "⚔️ TEAM SELECTION"
 	team_select_tabs.visible = true
@@ -10319,6 +10401,11 @@ func update_team_select_ui() -> void:
 	elif team_select_mode == "CAMPAIGN":
 		if qb_mode_row:
 			qb_mode_row.visible = false
+		_setup_team_select_pvp_controls()
+		if _team_diff_selector_node:
+			_team_diff_selector_node.visible = true
+		if _team_diff_selector_refresh.is_valid():
+			_team_diff_selector_refresh.call()
 		if GameData.campaign_submode == "ADVENTURE":
 			team_select_title.text = "🗺️ ADVENTURE TEAM"
 			var ep_roman = {
@@ -10657,6 +10744,7 @@ func _on_start_battle_pressed() -> void:
 	if team_select_mode == "CAMPAIGN":
 		if selected_player_ids.is_empty():
 			return
+		GameData.lock_active_run_difficulty()
 		if GameData.campaign_submode == "LAKE_OF_RAGE":
 			for pid in selected_player_ids:
 				if not GameData.is_pokemon_unlocked(pid) or pid in [GameData.CRYSTAL_ONIX_ID, GameData.RED_GYARADOS_BOSS_ID]:
@@ -11137,6 +11225,8 @@ func _open_team_select_for_online() -> void:
 	btn_random_enemy.visible = false
 	if qb_mode_row:
 		qb_mode_row.visible = false
+	if _team_diff_selector_node:
+		_team_diff_selector_node.visible = false
 	current_team_tab = "PLAYER"
 	build_team_select_cards_grid()
 	update_team_select_ui()
@@ -20524,6 +20614,8 @@ func _open_team_select_for_online_coop() -> void:
 	btn_random_enemy.visible = false
 	if qb_mode_row:
 		qb_mode_row.visible = false
+	if _team_diff_selector_node:
+		_team_diff_selector_node.visible = false
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
 	update_team_select_ui()
@@ -20566,6 +20658,8 @@ func _open_team_select_for_online_tourney() -> void:
 	btn_random_enemy.visible = false
 	if qb_mode_row:
 		qb_mode_row.visible = false
+	if _team_diff_selector_node:
+		_team_diff_selector_node.visible = false
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
 	update_team_select_ui()

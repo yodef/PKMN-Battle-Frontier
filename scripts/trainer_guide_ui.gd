@@ -212,7 +212,12 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"• Cada consumible tiene su propio máximo por run:\n" +
 					"  🧪 [b]10 Pociones[/b] · 🧴 [b]5 Súper Pociones[/b] · 💖 [b]3 Híper Pociones[/b]\n" +
 					"  💛 [b]5 Revivir[/b] · 💊 [b]5 Remedios[/b] · ⚡ [b]5 Éteres[/b]\n" +
-					"• Los [b]Objetos Clave equipables[/b] (Restos, Garra Rápida, Repartir EXP, etc.) se conservan permanentemente."
+					"• Los [b]Objetos Clave equipables[/b] (Restos, Garra Rápida, Repartir EXP, etc.) se conservan permanentemente.\n\n" +
+					"[color=#F87171][b]🎚️ Niveles de Dificultad IA (Bloqueo por Run)[/b][/color]\n" +
+					"• Elige dificultad antes de iniciar cualquier modo contra IA (Aventura, Stadium, Campeonato, Eventos, Duelo Rápido o Co-op 2v2):\n" +
+					"• [b]🟢 Fácil (50% Recompensas):[/b] IA más relajada sin Súper Pociones, rivales Lv.1 con Naturaleza Neutra. Sin 💎 extra por KO ni ranking competitivo.\n" +
+					"• [b]🟡 Normal (100% Recompensas):[/b] Experiencia clásica y competitiva con Naturalezas al azar y recompensas completas.\n" +
+					"• [b]🔴 Difícil / Master (150% Recompensas):[/b] IA táctica máxima, equipos rivales con [b]Naturaleza Óptima[/b], niveles de mejora visibles en combate ([b]Lv.X[/b]) y objetos equipados en Ases/Jefes. Otorga [b]+25% EXP[/b], bono de [b]👑 Master Clear[/b] en episodios y [b]+15 pts[/b] de Frontier por victoria."
 				)
 			return (
 				"[color=gold][b]⛺ Camps & 3-Stop Item Shop[/b][/color]\n" +
@@ -225,7 +230,12 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"• Each consumable has its own cap per run:\n" +
 				"  🧪 [b]10 Potions[/b] · 🧴 [b]5 Super Potions[/b] · 💖 [b]3 Hyper Potions[/b]\n" +
 				"  💛 [b]5 Revives[/b] · 💊 [b]5 Remedies[/b] · ⚡ [b]5 Ethers[/b]\n" +
-				"• Permanent [b]Held Key Items[/b] (Leftovers, Quick Claw, Exp. Share, etc.) stay unlocked forever."
+				"• Permanent [b]Held Key Items[/b] (Leftovers, Quick Claw, Exp. Share, etc.) stay unlocked forever.\n\n" +
+				"[color=#F87171][b]🎚️ AI Difficulty Tiers (Locked Per Run)[/b][/color]\n" +
+				"• Pick a difficulty before starting any AI mode (Adventure, Stadium, Championship, Special Events, Quick Battle VS AI, or Co-op 2v2):\n" +
+				"• [b]🟢 Easy (50% Rewards):[/b] Relaxed AI without Super Potions, Lv.1 Neutral-Nature rivals. No KO bonus 💎 and unranked.\n" +
+				"• [b]🟡 Normal (100% Rewards):[/b] Classic competitive balance with random AI Natures and full ranked rewards.\n" +
+				"• [b]🔴 Hard / Master (150% Rewards):[/b] Peak tactical AI, [b]Optimal Competitive Natures[/b], upgraded enemy levels shown in battle ([b]Lv.X[/b]), and held items on Aces/Bosses. Grants [b]+25% EXP[/b], [b]👑 Master Clear[/b] episode bonuses, and [b]+15[/b] Frontier Score per win."
 			)
 		"online":
 			if is_es:

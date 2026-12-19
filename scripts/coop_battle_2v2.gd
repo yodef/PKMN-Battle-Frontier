@@ -886,8 +886,16 @@ func _start_coop_battle() -> void:
 	trainer_names["E2"] = str(duo_data["enemy_b"]["name"])
 	teams["E1"] = _instantiate_enemy_team(duo_data["enemy_a"])
 	teams["E2"] = _instantiate_enemy_team(duo_data["enemy_b"])
-	enemy_super_potions["E1"] = 1 if (m_num >= total_m - 1) else 0
-	enemy_super_potions["E2"] = 1 if (m_num == total_m and not teams["E2"].is_empty()) else 0
+	var c_diff_pot = GameData.get_effective_battle_difficulty()
+	if c_diff_pot == GameData.DIFFICULTY_EASY:
+		enemy_super_potions["E1"] = 0
+		enemy_super_potions["E2"] = 0
+	elif c_diff_pot == GameData.DIFFICULTY_HARD:
+		enemy_super_potions["E1"] = 2 if (m_num >= total_m - 1) else 1
+		enemy_super_potions["E2"] = 2 if (m_num == total_m and not teams["E2"].is_empty()) else (1 if (m_num >= total_m - 1 and not teams["E2"].is_empty()) else 0)
+	else:
+		enemy_super_potions["E1"] = 1 if (m_num >= total_m - 1) else 0
+		enemy_super_potions["E2"] = 1 if (m_num == total_m and not teams["E2"].is_empty()) else 0
 
 	for sk in ["P1", "P2", "E1", "E2"]:
 		active_idx[sk] = _find_first_alive(sk)
@@ -933,23 +941,29 @@ func _instantiate_enemy_team(cfg: Dictionary) -> Array:
 		var inst = GameData.create_pokemon_instance(int(eid), false)
 		if inst:
 			res.append(inst)
+	var c_diff = GameData.get_effective_battle_difficulty()
 	var ace_i: int = int(cfg.get("ace_idx", -1))
 	var ace_lvl: int = int(cfg.get("ace_level", 1))
 	var ace_foil: String = str(cfg.get("ace_foil", ""))
 	var hp_mult: float = float(cfg.get("boss_hp_mult", 1.0))
-	if ace_i >= 0 and ace_i < res.size():
-		var ace = res[ace_i]
-		if ace_lvl > 1:
-			GameData.apply_upgrade_level_to_instance(ace, ace_lvl, GameData.coop_ace_nature)
-		if ace_foil != "":
-			ace.foil_type = ace_foil
-			if ace_foil == "gym_leader_ace":
-				ace.is_gym_leader_ace = true
-			elif ace_foil == "champion_ace" or ace_foil == "elite_four_ace":
-				ace.is_elite_four_ace = true
-		if hp_mult > 1.0:
-			ace.max_hp = int(round(float(ace.max_hp) * hp_mult))
-			ace.current_hp = ace.max_hp
+	for i in range(res.size()):
+		var inst = res[i]
+		var is_ace = (i == ace_i)
+		var is_final = is_ace and (ace_foil in ["champion_ace", "elite_four_ace", "boss"] or hp_mult > 1.0)
+		if is_ace:
+			if ace_lvl > 1:
+				inst.level = ace_lvl
+				inst.nature = GameData.coop_ace_nature
+			if ace_foil != "":
+				inst.foil_type = ace_foil
+				if ace_foil == "gym_leader_ace":
+					inst.is_gym_leader_ace = true
+				elif ace_foil == "champion_ace" or ace_foil == "elite_four_ace":
+					inst.is_elite_four_ace = true
+		GameData.apply_difficulty_to_enemy_instance(inst, c_diff, is_ace, is_final)
+		if is_ace and hp_mult > 1.0:
+			inst.max_hp = int(round(float(inst.max_hp) * hp_mult))
+			inst.current_hp = inst.max_hp
 	return res
 
 # ==============================================================================
@@ -1594,8 +1608,9 @@ func _handle_ko_replacement(slot_key: String) -> void:
 		if not defeated_enemy_keys.has(ko_key):
 			defeated_enemy_keys[ko_key] = true
 			var drop = GameData.calculate_pkmn_defeat_reward(cur.rarity, cur.stage)
-			var gd_val = int(drop.get("gold", 0))
-			var dm_val = int(drop.get("diamonds", 0))
+			var c_diff_d = GameData.get_effective_battle_difficulty()
+			var gd_val = GameData.scale_reward_by_difficulty(int(drop.get("gold", 0)), c_diff_d, false)
+			var dm_val = GameData.scale_reward_by_difficulty(int(drop.get("diamonds", 0)), c_diff_d, true)
 			combat_earned_gold += gd_val
 			combat_earned_diamonds += dm_val
 			var my_act = _get_alive_active(my_slot)
@@ -1882,7 +1897,11 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 	var rng_seed = int(Time.get_ticks_usec() ^ (round_number * 2654435761) ^ (_action_counter * 40503))
 	seed(rng_seed)
 
-	if int(enemy_super_potions.get(e_slot, 0)) > 0 and (e.max_hp - e.current_hp) >= 35:
+	var ai_diff = GameData.get_effective_battle_difficulty()
+	var is_ai_easy = (ai_diff == GameData.DIFFICULTY_EASY)
+	var is_ai_hard = (ai_diff == GameData.DIFFICULTY_HARD)
+
+	if not is_ai_easy and int(enemy_super_potions.get(e_slot, 0)) > 0 and (e.max_hp - e.current_hp) >= (25 if is_ai_hard else 35):
 		enemy_super_potions[e_slot] = int(enemy_super_potions[e_slot]) - 1
 		var healed = min(60, e.max_hp - e.current_hp)
 		e.current_hp += healed
@@ -1916,6 +1935,7 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 	var best_mi: int = -1
 	var best_tgt: String = targets[0]
 	var best_spend: int = 0
+	var valid_opts: Array = []
 
 	for mi in range(e.moves.size()):
 		var mv = e.moves[mi]
@@ -1925,6 +1945,7 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 		for t_sk in targets:
 			var def = _get_alive_active(t_sk)
 			if not def: continue
+			valid_opts.append([mi, t_sk, spend])
 			var sc: float = 0.0
 			if mv.base_damage > 0:
 				var pred = _predict_damage(e, def, mv, spend)
@@ -1941,6 +1962,13 @@ func _run_enemy_ai_turn(e_slot: String) -> void:
 				best_mi = mi
 				best_tgt = t_sk
 				best_spend = spend
+
+	if is_ai_easy and not valid_opts.is_empty() and randf() < 0.38:
+		var rpick = valid_opts[randi() % valid_opts.size()]
+		best_mi = int(rpick[0])
+		best_tgt = str(rpick[1])
+		best_spend = int(rpick[2])
+		best_score = maxf(best_score, 1.0)
 
 	if best_mi == -1 or (best_score <= 0.0 and e.current_energy < e.max_energy):
 		var rec = min(e.recover_amount, e.max_energy - e.current_energy)
@@ -2063,8 +2091,9 @@ func _apply_full_sync(sync: Dictionary) -> void:
 			if ep and ep.current_hp <= 0 and not defeated_enemy_keys.has(ko_key):
 				defeated_enemy_keys[ko_key] = true
 				var drop = GameData.calculate_pkmn_defeat_reward(ep.rarity, ep.stage)
-				combat_earned_gold += int(drop.get("gold", 0))
-				combat_earned_diamonds += int(drop.get("diamonds", 0))
+				var c_diff_r = GameData.get_effective_battle_difficulty()
+				combat_earned_gold += GameData.scale_reward_by_difficulty(int(drop.get("gold", 0)), c_diff_r, false)
+				combat_earned_diamonds += GameData.scale_reward_by_difficulty(int(drop.get("diamonds", 0)), c_diff_r, true)
 				var my_act = _get_alive_active(my_slot)
 				if my_act:
 					var req = my_act.get_required_exp()
@@ -2204,11 +2233,16 @@ func _finish_battle(won: bool) -> void:
 	var m_info = _CoopData.get_match_info(adv_id, m_num, is_es, GameData.coop_boss_legendary_id, "", GameData)
 
 	GameData.stats_battles_total += 1
+	var win_diff = GameData.get_effective_battle_difficulty()
+	var is_ranked_win = (win_diff != GameData.DIFFICULTY_EASY)
 	if won:
-		GameData.stats_battles_won += 1
-		GameData.stats_coop_battles_won += 1
-		var s_gold = int(m_info.get("reward_gold", 20))
-		var s_diam = int(m_info.get("reward_diamonds", 2))
+		if is_ranked_win:
+			GameData.stats_battles_won += 1
+			GameData.stats_coop_battles_won += 1
+			if win_diff == GameData.DIFFICULTY_HARD:
+				GameData.stats_hard_wins += 1
+		var s_gold = GameData.scale_reward_by_difficulty(int(m_info.get("reward_gold", 20)), win_diff, false)
+		var s_diam = GameData.scale_reward_by_difficulty(int(m_info.get("reward_diamonds", 2)), win_diff, false)
 		var total_g = combat_earned_gold + s_gold
 		var total_d = combat_earned_diamonds + s_diam
 		GameData.add_active_campaign_gold(total_g)
@@ -2216,15 +2250,17 @@ func _finish_battle(won: bool) -> void:
 		var is_final = (m_num >= total_m)
 		if is_final:
 			GameData.coop_run_completed = true
-			GameData.stats_coop_clears += 1
+			if is_ranked_win:
+				GameData.stats_coop_clears += 1
 		OnlineManager.finish_coop_battle_to_camp(true, GameData.coop_my_team_state, total_m)
 		GameData.online_coop_return_to_camp = true
 		GameData.save_profile()
 		var hdr = ("👑 ¡CAMPAÑA CO-OP 2v2 COMPLETADA!" if is_es else "👑 CO-OP 2v2 CAMPAIGN CONQUERED!") if is_final else (("🤝 ¡COMBATE 2v2 (%d/%d) SUPERADO!" if is_es else "🤝 CO-OP 2v2 BATTLE (%d/%d) CLEARED!") % [m_num, total_m])
+		var diff_line = "\n🎚️ " + GameData.get_difficulty_badge_short(win_diff)
 		var body = (
-			"¡Victoria cooperativa contra %s!\n💰 Recompensa completa: +%dG (Oro total: %dG)\n💎 Diamantes: +%d💎 (Total: %d💎)\n\nRegresen al Campamento para curar, evolucionar y marcar Listo." if is_es else
-			"Co-op victory over %s!\n💰 Full Reward: +%dG (Total Gold: %dG)\n💎 Diamonds: +%d💎 (Total: %d💎)\n\nReturn to Camp to heal, evolve, and Ready Up."
-		) % [str(m_info.get("title", "")), total_g, GameData.get_active_campaign_gold(), total_d, GameData.player_diamonds]
+			"¡Victoria cooperativa contra %s!%s\n💰 Recompensa: +%dG (Oro total: %dG)\n💎 Diamantes: +%d💎 (Total: %d💎)\n\nRegresen al Campamento para curar, evolucionar y marcar Listo." if is_es else
+			"Co-op victory over %s!%s\n💰 Reward: +%dG (Total Gold: %dG)\n💎 Diamonds: +%d💎 (Total: %d💎)\n\nReturn to Camp to heal, evolve, and Ready Up."
+		) % [str(m_info.get("title", "")), diff_line, total_g, GameData.get_active_campaign_gold(), total_d, GameData.player_diamonds]
 		_show_game_over(hdr, body, "⛺ Volver al Campamento Co-op" if is_es else "⛺ Return to Co-op Camp")
 	else:
 		GameData.add_active_campaign_gold(combat_earned_gold)
@@ -2307,11 +2343,12 @@ func _update_ui() -> void:
 			var sfx = ui["status_fx"]
 			if sfx and sfx.has_method("update_statuses"):
 				sfx.update_statuses(pk)
-			var lvl_tag = " Lv.%d" % pk.level if ("level" in pk and int(pk.level) > 1) else ""
+			var lvl_tag = " Lv.%d" % maxi(1, int(pk.level)) if ("level" in pk) else ""
 			(ui["name_lbl"] as Label).text = "%s%s • %d" % [pk.name, lvl_tag, _effective_speed(pk)]
 			(ui["type_ico"] as TextureRect).texture = GameData.get_type_icon_texture(pk.type)
 			var tlbl: Label = ui["type_lbl"]
-			tlbl.text = pk.type
+			var nat_short = GameData.get_nature_display_name(str(pk.nature) if ("nature" in pk) else "neutral")
+			tlbl.text = "%s · 🍃 %s" % [pk.type, nat_short]
 			tlbl.add_theme_color_override("font_color", GameData.get_type_primary_color(pk.type))
 
 			_apply_hp_bar_style(ui["hp_bar"], pk.current_hp, pk.max_hp)
