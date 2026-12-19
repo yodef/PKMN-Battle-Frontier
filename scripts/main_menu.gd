@@ -39,6 +39,8 @@ const AssembledCardScript = preload("res://scripts/assembled_card.gd")
 @onready var btn_team_sort_alpha: Button = $TeamSelectModal/Box/SortBar/BtnSortAlpha
 @onready var btn_team_sort_rarity: Button = $TeamSelectModal/Box/SortBar/BtnSortRarity
 @onready var btn_team_sort_evo: Button = $TeamSelectModal/Box/SortBar/BtnSortEvo
+var btn_team_sort_level: Button = null
+var btn_col_sort_level: Button = null
 @onready var team_grid_cards: Container = $TeamSelectModal/Box/ScrollContainer/GridMargin/GridCards
 @onready var btn_start_battle: Button = $TeamSelectModal/Box/Actions/BtnStartBattle
 @onready var btn_clear_team: Button = $TeamSelectModal/Box/Actions/TeamActionsRow/BtnClearTeam
@@ -1572,6 +1574,30 @@ func get_sorted_cards(cards: Array, mode: String) -> Array:
 					return num_a < num_b
 				return int(a.get("id", 0)) < int(b.get("id", 0))
 			)
+		"LEVEL":
+			result.sort_custom(func(a, b):
+				var id_a = int(a.get("id", 0))
+				var id_b = int(b.get("id", 0))
+				var lvl_a = GameData.get_pokemon_line_level(id_a)
+				var lvl_b = GameData.get_pokemon_line_level(id_b)
+				if lvl_a != lvl_b:
+					return lvl_a > lvl_b
+				var owned_a = GameData.is_pokemon_unlocked(id_a)
+				var owned_b = GameData.is_pokemon_unlocked(id_b)
+				if owned_a != owned_b:
+					return owned_a and not owned_b
+				var rar_a = str(a.get("rarity", GameData.pokemon_catalog.get(id_a, {}).get("rarity", "Common")))
+				var rar_b = str(b.get("rarity", GameData.pokemon_catalog.get(id_b, {}).get("rarity", "Common")))
+				var r_a = GameData.get_rarity_sort_rank(rar_a)
+				var r_b = GameData.get_rarity_sort_rank(rar_b)
+				if r_a != r_b:
+					return r_a < r_b
+				var num_a = int(a.get("pokedex_num", 0))
+				var num_b = int(b.get("pokedex_num", 0))
+				if num_a != num_b:
+					return num_a < num_b
+				return id_a < id_b
+			)
 		"TIER":
 			result.sort_custom(func(a, b):
 				var tier_rank_map = {"S+": 0, "S": 1, "A": 2, "B": 3, "C": 4, "D": 5}
@@ -1600,6 +1626,10 @@ func update_collection_sort_buttons_ui() -> void:
 	if btn_col_sort_rarity:
 		btn_col_sort_rarity.button_pressed = (collection_sort_mode == "RARITY")
 		btn_col_sort_rarity.modulate = Color(1.2, 1.2, 0.4) if collection_sort_mode == "RARITY" else Color(0.8, 0.8, 0.8)
+	if btn_col_sort_level:
+		btn_col_sort_level.text = "⏫ Nvl" if GameData.is_spanish() else "⏫ Lv."
+		btn_col_sort_level.button_pressed = (collection_sort_mode == "LEVEL")
+		btn_col_sort_level.modulate = Color(1.2, 1.2, 0.4) if collection_sort_mode == "LEVEL" else Color(0.8, 0.8, 0.8)
 	if btn_col_sort_owned:
 		btn_col_sort_owned.button_pressed = (collection_sort_mode == "OWNED")
 		btn_col_sort_owned.modulate = Color(1.2, 1.2, 0.4) if collection_sort_mode == "OWNED" else Color(0.8, 0.8, 0.8)
@@ -1621,6 +1651,10 @@ func update_team_sort_buttons_ui() -> void:
 	if btn_team_sort_rarity:
 		btn_team_sort_rarity.button_pressed = (team_sort_mode == "RARITY")
 		btn_team_sort_rarity.modulate = Color(1.2, 1.2, 0.4) if team_sort_mode == "RARITY" else Color(0.8, 0.8, 0.8)
+	if btn_team_sort_level:
+		btn_team_sort_level.text = "⏫ Nvl" if GameData.is_spanish() else "⏫ Lv."
+		btn_team_sort_level.button_pressed = (team_sort_mode == "LEVEL")
+		btn_team_sort_level.modulate = Color(1.2, 1.2, 0.4) if team_sort_mode == "LEVEL" else Color(0.8, 0.8, 0.8)
 	btn_team_sort_id.modulate = Color(1.2, 1.2, 0.4) if team_sort_mode == "ID" else Color(0.8, 0.8, 0.8)
 	btn_team_sort_dex.modulate = Color(1.2, 1.2, 0.4) if team_sort_mode == "DEX" else Color(0.8, 0.8, 0.8)
 	btn_team_sort_alpha.modulate = Color(1.2, 1.2, 0.4) if team_sort_mode == "NAME" else Color(0.8, 0.8, 0.8)
@@ -10183,6 +10217,28 @@ func _setup_team_select_filters() -> void:
 	var sort_bar = team_select_modal.get_node_or_null("Box/SortBar")
 	if box == null or sort_bar == null:
 		return
+	# Agregar botón "Sort by Level" y compactar SortBar para que no desborde en móvil
+	if btn_team_sort_level == null:
+		sort_bar.add_theme_constant_override("separation", 4)
+		var slbl = sort_bar.get_node_or_null("SortLbl") as Label
+		if slbl:
+			slbl.text = "⇅"
+		btn_team_sort_level = Button.new()
+		btn_team_sort_level.name = "BtnSortLevel"
+		btn_team_sort_level.toggle_mode = true
+		btn_team_sort_level.focus_mode = Control.FOCUS_NONE
+		btn_team_sort_level.text = "⏫ Nvl" if GameData.is_spanish() else "⏫ Lv."
+		btn_team_sort_level.pressed.connect(func(): _on_team_sort_pressed("LEVEL"))
+		sort_bar.add_child(btn_team_sort_level)
+		if btn_team_sort_evo and btn_team_sort_evo.get_parent() == sort_bar:
+			sort_bar.move_child(btn_team_sort_level, btn_team_sort_evo.get_index())
+		for ch in sort_bar.get_children():
+			if ch is Button:
+				ch.custom_minimum_size = Vector2(0, 28)
+				ch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ch.clip_text = true
+				ch.add_theme_font_size_override("font_size", 11)
+		update_team_sort_buttons_ui()
 	team_filters_box = VBoxContainer.new()
 	team_filters_box.name = "TeamFiltersBox"
 	team_filters_box.add_theme_constant_override("separation", 4)
@@ -14898,6 +14954,27 @@ func _setup_collection_filters() -> void:
 	collection_grid_view.add_child(collection_filter_panel)
 	var sort_node = collection_grid_view.get_node_or_null("SortBar")
 	if sort_node:
+		if btn_col_sort_level == null:
+			sort_node.add_theme_constant_override("separation", 4)
+			var c_slbl = sort_node.get_node_or_null("SortLbl") as Label
+			if c_slbl:
+				c_slbl.text = "⇅"
+			btn_col_sort_level = Button.new()
+			btn_col_sort_level.name = "BtnColSortLevel"
+			btn_col_sort_level.toggle_mode = true
+			btn_col_sort_level.focus_mode = Control.FOCUS_NONE
+			btn_col_sort_level.text = "⏫ Nvl" if GameData.is_spanish() else "⏫ Lv."
+			btn_col_sort_level.pressed.connect(func(): _on_col_sort_pressed("LEVEL"))
+			sort_node.add_child(btn_col_sort_level)
+			if btn_col_sort_owned and btn_col_sort_owned.get_parent() == sort_node:
+				sort_node.move_child(btn_col_sort_level, btn_col_sort_owned.get_index())
+			for ch in sort_node.get_children():
+				if ch is Button:
+					ch.custom_minimum_size = Vector2(0, 28)
+					ch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					ch.clip_text = true
+					ch.add_theme_font_size_override("font_size", 11)
+			update_collection_sort_buttons_ui()
 		collection_grid_view.move_child(collection_filter_panel, sort_node.get_index() + 1)
 
 func _style_filter_option(opt: OptionButton) -> void:
@@ -15800,20 +15877,22 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 	lvl_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lvl_row.add_child(lvl_lbl)
 	
-	var req_copies = GameData.get_card_level_up_required_copies(cid, lvl)
-	var avail_copies = GameData.get_line_extra_copies_count(cid)
-	var copy_id = GameData.get_available_upgrade_copy_id(cid)
+	var copy_req = GameData.get_card_level_up_copy_requirement(cid, lvl)
+	var req_copies: int = int(copy_req.get("required_copies", 0))
+	var avail_copies: int = int(copy_req.get("available_copies", 0))
+	var can_satisfy_copies: bool = bool(copy_req.get("can_satisfy", true))
+	var stage_lbl_txt: String = str(copy_req.get("stage_target_label_es" if is_es else "stage_target_label_en", "PKMN"))
 	
 	if lvl < max_lvl:
 		var next_cost = GameData.get_card_level_up_cost(lvl, cid)
 		var btn_lvl = Button.new()
 		if req_copies > 0:
-			btn_lvl.text = ("⏫ Lv.%d (%dG + 1🃏)" if is_es else "⏫ Lv.%d (%dG + 1🃏)") % [lvl + 1, next_cost]
+			btn_lvl.text = "⏫ Lv.%d (%dG + %d🃏)" % [lvl + 1, next_cost, req_copies]
 		else:
 			btn_lvl.text = ("⏫ Subir a Lv. %d (%d G)" if is_es else "⏫ Level Up to Lv. %d (%d G)") % [lvl + 1, next_cost]
 		btn_lvl.custom_minimum_size = Vector2(148, 30)
 		btn_lvl.add_theme_font_size_override("font_size", 10)
-		var has_copies = (req_copies <= 0) or (copy_id >= 0)
+		var has_copies = (req_copies <= 0) or can_satisfy_copies
 		var can_afford = (cur_gold >= next_cost) and has_copies
 		btn_lvl.disabled = not can_afford
 		if can_afford:
@@ -15843,23 +15922,30 @@ func _setup_detail_card_upgrade_panel(cid: int, card: Dictionary, is_unlocked: b
 		var copy_info_lbl = Label.new()
 		copy_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		copy_info_lbl.add_theme_font_size_override("font_size", 9)
+		var roadmap_txt = GameData.get_card_upgrade_roadmap_text(cid, is_es)
 		if req_copies > 0:
-			if copy_id >= 0:
-				var c_name_use = str(GameData.pokemon_catalog.get(copy_id, {}).get("name", "PKMN"))
-				copy_info_lbl.text = ("🃏 Requiere 1 copia extra para Lv.%d — usará 1 copia de %s (extras: %d)" if is_es else "🃏 Requires 1 extra copy for Lv.%d — will use 1 copy of %s (extras: %d)") % [lvl + 1, c_name_use, avail_copies]
+			if can_satisfy_copies:
+				copy_info_lbl.text = ("🃏 Requiere %d× %s para Lv.%d (copias extra disponibles: %d)" if is_es else "🃏 Requires %d× %s for Lv.%d (available extra copies: %d)") % [req_copies, stage_lbl_txt, lvl + 1, avail_copies]
 				copy_info_lbl.add_theme_color_override("font_color", Color(0.45, 0.95, 0.65))
 			else:
-				copy_info_lbl.text = ("🔒 Necesitas 1 copia repetida de esta carta o su línea evolutiva para subir a Lv.%d (extras: 0)" if is_es else "🔒 Needs 1 duplicate copy of this card or evolution line to reach Lv.%d (extras: 0)") % (lvl + 1)
+				copy_info_lbl.text = ("🔒 Necesitas %d× copias extra de %s para subir a Lv.%d (tienes: %d)" if is_es else "🔒 Needs %d× extra copies of %s to reach Lv.%d (have: %d)") % [req_copies, stage_lbl_txt, lvl + 1, avail_copies]
 				copy_info_lbl.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 		else:
-			if GameData.is_card_excluded_from_hidden_shop(cid):
+			if GameData.is_unique_event_card(cid):
 				copy_info_lbl.text = "🌟 Carta de evento único (Máx. Lv.%d · no requiere copias extra)." % max_lvl if is_es else "🌟 Unique event card (Max Lv.%d · no extra copies required)." % max_lvl
 			elif is_leg:
-				copy_info_lbl.text = ("🌟 Legendario (Máx. Lv.%d) · Requiere 1 copia extra en Lv.4 (extras: %d)" if is_es else "🌟 Legendary (Max Lv.%d) · Requires 1 extra copy at Lv.4 (extras: %d)") % [max_lvl, avail_copies]
+				copy_info_lbl.text = ("🌟 Legendario (Máx. Lv.%d) · %s" if is_es else "🌟 Legendary (Max Lv.%d) · %s") % [max_lvl, roadmap_txt]
 			else:
-				copy_info_lbl.text = ("🃏 Copias extra requeridas en: Lv.4, Lv.7 y Lv.10 (extras disponibles: %d)" if is_es else "🃏 Extra copy required at: Lv.4, Lv.7 & Lv.10 (available extras: %d)") % avail_copies
+				copy_info_lbl.text = ("🗺️ Copias por fase: %s" if is_es else "🗺️ Stage copy milestones: %s") % roadmap_txt
 			copy_info_lbl.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
 		vbox.add_child(copy_info_lbl)
+		if req_copies > 0 and not roadmap_txt.is_empty():
+			var rm_lbl = Label.new()
+			rm_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rm_lbl.add_theme_font_size_override("font_size", 9)
+			rm_lbl.add_theme_color_override("font_color", Color(0.65, 0.76, 0.88))
+			rm_lbl.text = ("🗺️ Ruta: %s" if is_es else "🗺️ Roadmap: %s") % roadmap_txt
+			vbox.add_child(rm_lbl)
 	
 	# Nature Row
 	var nat_row = HBoxContainer.new()

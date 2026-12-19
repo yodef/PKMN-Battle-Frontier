@@ -525,33 +525,61 @@ func _test_6_scenes_and_cards(gd) -> void:
 		if bool(buy_res.get("success", true)):
 			_fail("SCENES", "buy_card_from_hidden_shop must reject Boss/Event ID %d" % boss_id)
 
-	var norm_id := 0 # Bulbasaur (Normal, max Lv.10, copies at Lv.3->4, 6->7, 9->10)
-	var leg_id := 165 # Mewtwo (Legendary, max Lv.5, copy only at Lv.3->4)
+	var norm_id := 0 # Bulbasaur (Initial/Common -> Ivysaur Rare -> Venusaur Epic, max Lv.10)
+	var leg_id := 165 # Mewtwo (Legendary, max Lv.5, 1 copy at Lv.3->4)
 	if gd.get_card_max_level(norm_id) != 10 or gd.get_card_max_level(leg_id) != 5:
 		_fail("SCENES", "Card max level mismatch (expected normal=10, legendary=5)")
-	if gd.get_card_level_up_required_copies(norm_id, 3) != 1 or gd.get_card_level_up_required_copies(norm_id, 6) != 1 or gd.get_card_level_up_required_copies(norm_id, 9) != 1 or gd.get_card_level_up_required_copies(norm_id, 2) != 0:
-		_fail("SCENES", "Normal card copy milestone schedule mismatch")
+	var req3 = gd.get_card_level_up_copy_requirement(norm_id, 3)
+	var req6 = gd.get_card_level_up_copy_requirement(norm_id, 6)
+	var req9 = gd.get_card_level_up_copy_requirement(norm_id, 9)
+	if int(req3.get("required_copies", 0)) != 3 or int(req3.get("stage_depth", -1)) != 0:
+		_fail("SCENES", "Lv.3->4 Bulbasaur expected 3x Basic (depth 0), got: %s" % str(req3))
+	if int(req6.get("required_copies", 0)) != 1 or int(req6.get("stage_depth", -1)) != 1:
+		_fail("SCENES", "Lv.6->7 Bulbasaur line expected 1x Stage 1 (depth 1), got: %s" % str(req6))
+	if int(req9.get("required_copies", 0)) != 1 or int(req9.get("stage_depth", -1)) != 2:
+		_fail("SCENES", "Lv.9->10 Bulbasaur line expected 1x Stage 2 (depth 2), got: %s" % str(req9))
+	if gd.get_card_level_up_required_copies(norm_id, 2) != 0:
+		_fail("SCENES", "Lv.2->3 must require 0 copies")
 	if gd.get_card_level_up_required_copies(leg_id, 3) != 1 or gd.get_card_level_up_required_copies(leg_id, 4) != 0 or gd.get_card_level_up_required_copies(leg_id, 5) != 0:
 		_fail("SCENES", "Legendary card copy milestone schedule mismatch")
 	if gd.get_card_level_up_required_copies(gd.RED_GYARADOS_CARD_ID, 3) != 0:
 		_fail("SCENES", "Unique event card Red Gyarados must not require duplicate copies")
+	var rm_chk = gd.get_card_upgrade_roadmap_text(norm_id, true)
+	if not rm_chk.contains("Lv.4:") or not rm_chk.contains("Lv.7:") or not rm_chk.contains("Lv.10:"):
+		_fail("SCENES", "Upgrade roadmap text incomplete: %s" % rm_chk)
 
-	# Test live upgrade copy consumption (snapshot & restore so profile stays clean)
+	# Test live stage-gated multi-copy upgrade consumption (snapshot & restore so profile stays clean)
 	var snap_gold = gd.get_active_campaign_gold()
 	var snap_upg = gd.player_line_upgrades.duplicate(true)
 	var snap_stocks = gd.player_card_stocks.duplicate(true)
 	var root_norm = gd.get_root_pokemon_id(norm_id)
-	gd.set_active_campaign_gold(5000)
+	gd.set_active_campaign_gold(15000)
 	gd.player_line_upgrades[str(root_norm)] = {"level": 3, "nature": "neutral"}
 	for mid in gd.get_pokemon_line_member_ids(norm_id):
 		gd.player_card_stocks[mid] = 1
+	# Only 2 extra Bulbasaurs (stock=3) should fail when 3 extra copies are required
+	gd.player_card_stocks[norm_id] = 3
 	var fail_u = gd.upgrade_pokemon_line_level(norm_id)
 	if bool(fail_u.get("success", true)) or str(fail_u.get("error", "")) != "NOT_ENOUGH_COPIES":
-		_fail("SCENES", "Expected NOT_ENOUGH_COPIES for Lv.3->4 without duplicate, got: %s" % str(fail_u))
-	gd.player_card_stocks[norm_id] = 2
+		_fail("SCENES", "Expected NOT_ENOUGH_COPIES for Lv.3->4 with only 2 extras (need 3), got: %s" % str(fail_u))
+	# 3 extra Bulbasaurs (stock=4) succeeds and leaves stock=1
+	gd.player_card_stocks[norm_id] = 4
 	var ok_u = gd.upgrade_pokemon_line_level(norm_id)
 	if not bool(ok_u.get("success", false)) or int(ok_u.get("new_level", 0)) != 4 or gd.get_card_stock(norm_id) != 1:
-		_fail("SCENES", "Expected Lv.3->4 upgrade to succeed and consume 1 copy (stock 2->1), got: %s" % str(ok_u))
+		_fail("SCENES", "Expected Lv.3->4 upgrade to consume 3 copies (stock 4->1), got: %s" % str(ok_u))
+	# At Lv.6->7, extra Basic copies must NOT satisfy Stage 1 requirement!
+	gd.player_line_upgrades[str(root_norm)] = {"level": 6, "nature": "neutral"}
+	gd.player_card_stocks[norm_id] = 10
+	var fail_s1 = gd.upgrade_pokemon_line_level(norm_id)
+	if bool(fail_s1.get("success", true)) or str(fail_s1.get("error", "")) != "NOT_ENOUGH_COPIES":
+		_fail("SCENES", "Expected Basic copies to NOT satisfy Lv.6->7 Stage 1 requirement, got: %s" % str(fail_s1))
+	var s1_ids: Array = req6.get("stage_ids", [])
+	if not s1_ids.is_empty():
+		var s1_id: int = int(s1_ids[0])
+		gd.player_card_stocks[s1_id] = 2
+		var ok_s1 = gd.upgrade_pokemon_line_level(norm_id)
+		if not bool(ok_s1.get("success", false)) or int(ok_s1.get("new_level", 0)) != 7 or gd.get_card_stock(s1_id) != 1:
+			_fail("SCENES", "Expected Stage 1 extra copy to satisfy Lv.6->7 (stock 2->1), got: %s" % str(ok_s1))
 	gd.set_active_campaign_gold(snap_gold)
 	gd.player_line_upgrades = snap_upg
 	gd.player_card_stocks = snap_stocks
@@ -766,6 +794,63 @@ func _test_6_scenes_and_cards(gd) -> void:
 		gd.active_run_difficulty = snap_run_diff
 		gd.adventure_episode_best_difficulty = snap_best_eps
 		gd.stats_hard_wins = snap_hard_w
+
+		# Verify 8-Category Leaderboard (Mastery, PvP, Power, 30d Active filter) & Level Sort
+		var lb8_script = load("res://scripts/leaderboard_ui.gd")
+		if not lb8_script:
+			_fail("SCENES", "Failed to load res://scripts/leaderboard_ui.gd")
+		else:
+			var lb8_ui = lb8_script.new()
+			root.add_child(lb8_ui)
+			await process_frame
+			var now_u = int(Time.get_unix_time_from_system())
+			lb8_ui._all_entries.assign([
+				{
+					"trainer_alias": "MasterPro", "avatar": "red", "is_self": true,
+					"frontier_score": 2500, "master_episodes": 12, "hard_wins": 40, "no_item_wins": 8,
+					"pvp_wins": 15, "pvp_total": 20, "pvp_win_rate_x10": 750, "tournaments_won": 2,
+					"battles_won": 80, "battles_total": 100, "win_rate_x10": 800,
+					"stadium_wins": 5, "championships_won": 3, "episodes_cleared": 28,
+					"maxed_lines": 6, "upgrade_levels": 45, "legendary_count": 4, "pokedex_count": 210,
+					"coop_clears": 3, "coop_battles_won": 22, "achievements_count": 14,
+					"last_active_unix": now_u
+				},
+				{
+					"trainer_alias": "OldVeteran", "avatar": "leaf", "is_self": false,
+					"frontier_score": 1800, "master_episodes": 2, "hard_wins": 5, "no_item_wins": 1,
+					"pvp_wins": 4, "pvp_total": 10, "pvp_win_rate_x10": 400, "tournaments_won": 0,
+					"battles_won": 40, "battles_total": 60, "win_rate_x10": 667,
+					"stadium_wins": 2, "championships_won": 1, "episodes_cleared": 15,
+					"maxed_lines": 2, "upgrade_levels": 18, "legendary_count": 2, "pokedex_count": 120,
+					"coop_clears": 1, "coop_battles_won": 6, "achievements_count": 8,
+					"last_active_unix": now_u - (60 * 24 * 3600)
+				}
+			])
+			if lb8_ui.CATEGORIES.size() != 8:
+				_fail("SCENES", "Expected 8 Leaderboard categories, got %d" % lb8_ui.CATEGORIES.size())
+			for cat in lb8_ui.CATEGORIES:
+				lb8_ui._active_cat = str(cat["id"])
+				lb8_ui._active_30d_only = false
+				lb8_ui._render_entries()
+				await process_frame
+				if lb8_ui._list_box.get_child_count() != 2:
+					_fail("SCENES", "Leaderboard cat '%s' All-Time expected 2 rows, got %d" % [cat["id"], lb8_ui._list_box.get_child_count()])
+				lb8_ui._active_30d_only = true
+				lb8_ui._render_entries()
+				await process_frame
+				if lb8_ui._list_box.get_child_count() != 1:
+					_fail("SCENES", "Leaderboard cat '%s' Active 30d expected 1 row, got %d" % [cat["id"], lb8_ui._list_box.get_child_count()])
+			lb8_ui.queue_free()
+			await process_frame
+
+		var sample_save = gd.get_save_dict()
+		sample_save["stats"]["hard_wins"] = 7
+		sample_save["stats"]["pvp_wins"] = 5
+		sample_save["stats"]["pvp_total"] = 8
+		sample_save["adventure"]["episode_best_difficulty"] = {"1": "HARD", "2": "NORMAL", "3": "HARD"}
+		var lb_ex = gd.extract_leaderboard_entry_from_save_dict(sample_save, "qa_doc")
+		if int(lb_ex.get("master_episodes", -1)) != 2 or int(lb_ex.get("pvp_wins", -1)) != 5 or int(lb_ex.get("hard_wins", -1)) != 7:
+			_fail("SCENES", "extract_leaderboard_entry_from_save_dict() unexpected Mastery/PvP values: %s" % str(lb_ex))
 
 	if errors.size() == before:
 		passed_suites += 1

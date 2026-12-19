@@ -1017,6 +1017,8 @@ var selected_difficulty: String = "NORMAL"
 var active_run_difficulty: String = "NORMAL"
 var adventure_episode_best_difficulty: Dictionary = {} # { str(ep_id): "EASY" | "NORMAL" | "HARD" }
 var stats_hard_wins: int = 0
+var stats_pvp_wins: int = 0
+var stats_pvp_total: int = 0
 
 func normalize_difficulty(diff: String) -> String:
 	var u = diff.strip_edges().to_upper()
@@ -3448,14 +3450,135 @@ func is_unique_event_card(pkmn_id: int) -> bool:
 	var reg_low = str(d.get("region", "")).strip_edges().to_lower()
 	return (r_low in ["boss", "jefe", "special"]) or (s_low in ["boss", "jefe"]) or (reg_low == "special")
 
-func get_card_level_up_required_copies(pkmn_id: int, current_level: int) -> int:
-	var max_lvl = get_card_max_level(pkmn_id)
+func get_pokemon_line_stage_buckets(pkmn_id: int) -> Dictionary:
+	var chain = get_full_evolution_chain(pkmn_id)
+	var buckets: Dictionary = {} # depth (int) -> Array[int]
+	var max_depth: int = 0
+	var queue: Array = []
+	var r = chain.get("root", {})
+	if typeof(r) == TYPE_DICTIONARY and not r.is_empty():
+		queue.append({"node": r, "depth": 0})
+	while not queue.is_empty():
+		var item: Dictionary = queue.pop_front()
+		var node = item.get("node", {})
+		var depth: int = int(item.get("depth", 0))
+		if typeof(node) == TYPE_DICTIONARY:
+			var nid = int(node.get("id", -1))
+			if nid >= 0:
+				if not buckets.has(depth):
+					buckets[depth] = []
+				var arr: Array = buckets[depth]
+				if not (nid in arr):
+					arr.append(nid)
+				if depth > max_depth:
+					max_depth = depth
+			var chs = node.get("children", [])
+			if typeof(chs) == TYPE_ARRAY:
+				for ch in chs:
+					queue.append({"node": ch, "depth": depth + 1})
+	if buckets.is_empty() and pkmn_id >= 0:
+		buckets[0] = [pkmn_id]
+		max_depth = 0
+	return {"buckets": buckets, "max_depth": max_depth}
+
+func get_upgrade_copy_count_for_rarity(rarity_str: String, stage_depth: int = 0) -> int:
+	var r = rarity_str.strip_edges().to_lower()
+	if r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]:
+		return 1
+	if r in ["epic", "epica", "epico", "sr", "super rare"]:
+		return 1
+	if r in ["rare", "rara", "raro", "r"]:
+		return 2 if stage_depth <= 0 else 1
+	if r in ["uncommon", "poco común", "poco comun"]:
+		return 2
+	return 3 # Common / Initial
+
+func _format_stage_target_label(stage_ids: Array, is_es: bool = false) -> String:
+	var names: Array[String] = []
+	for sid in stage_ids:
+		var nm = str(pokemon_catalog.get(int(sid), {}).get("name", "")).strip_edges()
+		if nm != "" and not (nm in names):
+			names.append(nm)
+	if names.is_empty():
+		return "PKMN"
+	if names.size() <= 2:
+		return " / ".join(names)
+	var extra_n = names.size() - 2
+	return "%s / %s (+%d %s)" % [names[0], names[1], extra_n, "evol." if is_es else "evols"]
+
+func get_card_level_up_copy_requirement(pkmn_id: int, current_level: int) -> Dictionary:
+	var root_id = get_root_pokemon_id(pkmn_id)
+	var max_lvl = get_card_max_level(root_id)
+	var empty_res := {
+		"required_copies": 0,
+		"available_copies": 0,
+		"stage_depth": 0,
+		"stage_ids": [],
+		"stage_names": [],
+		"stage_target_label_en": "",
+		"stage_target_label_es": "",
+		"can_satisfy": true
+	}
 	if current_level < 1 or current_level >= max_lvl:
-		return 0
+		return empty_res
 	# Unique event/boss reward cards cannot be pulled as duplicates, so they never require extra copies
-	if is_unique_event_card(pkmn_id):
-		return 0
-	return 1 if (current_level in LEVEL_UP_COPY_REQUIRED_AT) else 0
+	if is_unique_event_card(root_id) or is_unique_event_card(pkmn_id):
+		return empty_res
+	var tier_idx = LEVEL_UP_COPY_REQUIRED_AT.find(current_level)
+	if tier_idx < 0:
+		return empty_res
+
+	var sb = get_pokemon_line_stage_buckets(root_id)
+	var buckets: Dictionary = sb.get("buckets", {})
+	var max_depth: int = int(sb.get("max_depth", 0))
+	var eff_depth: int = mini(tier_idx, max_depth)
+	var stage_ids: Array = buckets.get(eff_depth, [root_id])
+	if stage_ids.is_empty():
+		stage_ids = [root_id]
+
+	var req_copies: int = 99
+	var avail_copies: int = 0
+	var stage_names: Array[String] = []
+	for sid_v in stage_ids:
+		var sid: int = int(sid_v)
+		var cat = pokemon_catalog.get(sid, {})
+		var rar = str(cat.get("rarity", "Common"))
+		req_copies = mini(req_copies, get_upgrade_copy_count_for_rarity(rar, eff_depth))
+		avail_copies += maxi(0, get_card_stock(sid) - 1)
+		var nm = str(cat.get("name", "")).strip_edges()
+		if nm != "" and not (nm in stage_names):
+			stage_names.append(nm)
+	if req_copies == 99:
+		req_copies = 1
+
+	return {
+		"required_copies": req_copies,
+		"available_copies": avail_copies,
+		"stage_depth": eff_depth,
+		"stage_ids": stage_ids.duplicate(),
+		"stage_names": stage_names,
+		"stage_target_label_en": _format_stage_target_label(stage_ids, false),
+		"stage_target_label_es": _format_stage_target_label(stage_ids, true),
+		"can_satisfy": avail_copies >= req_copies
+	}
+
+func get_card_level_up_required_copies(pkmn_id: int, current_level: int) -> int:
+	return int(get_card_level_up_copy_requirement(pkmn_id, current_level).get("required_copies", 0))
+
+func get_card_upgrade_roadmap_text(pkmn_id: int, is_es: bool = false) -> String:
+	var root_id = get_root_pokemon_id(pkmn_id)
+	if is_unique_event_card(root_id) or is_unique_event_card(pkmn_id):
+		return ""
+	var max_lvl = get_card_max_level(root_id)
+	var parts: Array[String] = []
+	for ml in LEVEL_UP_COPY_REQUIRED_AT:
+		if ml < max_lvl:
+			var req = get_card_level_up_copy_requirement(root_id, ml)
+			var cnt = int(req.get("required_copies", 0))
+			if cnt > 0:
+				var lbl = str(req.get("stage_target_label_es" if is_es else "stage_target_label_en", "PKMN"))
+				parts.append("Lv.%d: %d× %s" % [ml + 1, cnt, lbl])
+	return " · ".join(parts)
 
 func get_pokemon_line_member_ids(pkmn_id: int) -> Array[int]:
 	var chain = get_full_evolution_chain(pkmn_id)
@@ -3478,11 +3601,19 @@ func get_pokemon_line_member_ids(pkmn_id: int) -> Array[int]:
 		ids.append(pkmn_id)
 	return ids
 
-func get_available_upgrade_copy_id(pkmn_id: int) -> int:
-	# Prefer an extra copy of the currently viewed card first (never drops stock below 1)
+func get_available_upgrade_copy_id(pkmn_id: int, current_level: int = -1) -> int:
+	if current_level >= 1:
+		var req = get_card_level_up_copy_requirement(pkmn_id, current_level)
+		var s_ids: Array = req.get("stage_ids", [])
+		if pkmn_id in s_ids and get_card_stock(pkmn_id) >= 2:
+			return pkmn_id
+		for mid_v in s_ids:
+			var mid: int = int(mid_v)
+			if get_card_stock(mid) >= 2:
+				return mid
+		return -1
 	if get_card_stock(pkmn_id) >= 2:
 		return pkmn_id
-	# Otherwise allow any extra copy within the same evolution line (Basic -> Stage 1 -> Stage 2)
 	for mid in get_pokemon_line_member_ids(pkmn_id):
 		if get_card_stock(mid) >= 2:
 			return mid
@@ -3730,24 +3861,51 @@ func upgrade_pokemon_line_level(pkmn_id: int) -> Dictionary:
 	var cur_gold = get_active_campaign_gold()
 	if cur_gold < cost:
 		return {"success": false, "error": "NOT_ENOUGH_GOLD", "cost": cost, "current_gold": cur_gold}
-	var req_copies = get_card_level_up_required_copies(root_id, cur_lvl)
-	var copy_id = -1
-	var copy_name = ""
-	if req_copies > 0:
-		copy_id = get_available_upgrade_copy_id(pkmn_id)
-		if copy_id < 0:
-			return {
-				"success": false,
-				"error": "NOT_ENOUGH_COPIES",
-				"required_copies": req_copies,
-				"available_copies": get_line_extra_copies_count(pkmn_id)
-			}
-		copy_name = str(pokemon_catalog.get(copy_id, {}).get("name", "PKMN"))
+	var copy_req = get_card_level_up_copy_requirement(pkmn_id, cur_lvl)
+	var req_copies: int = int(copy_req.get("required_copies", 0))
+	var avail_copies: int = int(copy_req.get("available_copies", 0))
+	var stage_ids: Array = copy_req.get("stage_ids", [])
+	if req_copies > 0 and avail_copies < req_copies:
+		return {
+			"success": false,
+			"error": "NOT_ENOUGH_COPIES",
+			"required_copies": req_copies,
+			"available_copies": avail_copies,
+			"stage_ids": stage_ids,
+			"stage_target_label_en": str(copy_req.get("stage_target_label_en", "")),
+			"stage_target_label_es": str(copy_req.get("stage_target_label_es", ""))
+		}
 
 	add_active_campaign_gold(-cost)
-	if copy_id >= 0:
-		player_card_stocks[copy_id] = maxi(1, get_card_stock(copy_id) - 1)
+	var consumed_ids: Array[int] = []
+	var consumed_names: Array[String] = []
+	if req_copies > 0:
+		var remaining: int = req_copies
+		# Build priority list: currently viewed card first (if in required stage), then stage members sorted by highest extra stock
+		var order_ids: Array[int] = []
+		if pkmn_id in stage_ids:
+			order_ids.append(pkmn_id)
+		var others: Array[int] = []
+		for sid_v in stage_ids:
+			var sid: int = int(sid_v)
+			if not (sid in order_ids):
+				others.append(sid)
+		others.sort_custom(func(a, b): return get_card_stock(a) > get_card_stock(b))
+		order_ids.append_array(others)
+		for mid in order_ids:
+			if remaining <= 0:
+				break
+			var extra = maxi(0, get_card_stock(mid) - 1)
+			var take = mini(remaining, extra)
+			if take > 0:
+				player_card_stocks[mid] = maxi(1, get_card_stock(mid) - take)
+				remaining -= take
+				for _t in range(take):
+					consumed_ids.append(mid)
+				var nm = str(pokemon_catalog.get(mid, {}).get("name", "PKMN"))
+				consumed_names.append("%d× %s" % [take, nm])
 		card_stocks_changed.emit()
+
 	var entry = player_line_upgrades.get(str(root_id), {"level": 1, "nature": "neutral"}).duplicate()
 	entry["level"] = cur_lvl + 1
 	player_line_upgrades[str(root_id)] = entry
@@ -3759,8 +3917,9 @@ func upgrade_pokemon_line_level(pkmn_id: int) -> Dictionary:
 		"max_level": max_lvl,
 		"cost": cost,
 		"root_id": root_id,
-		"consumed_copy_id": copy_id,
-		"consumed_copy_name": copy_name
+		"consumed_copy_id": consumed_ids[0] if not consumed_ids.is_empty() else -1,
+		"consumed_copy_ids": consumed_ids,
+		"consumed_copy_name": ", ".join(consumed_names)
 	}
 
 func set_pokemon_line_nature(pkmn_id: int, new_nature: String, consume_mint: bool = true) -> Dictionary:
@@ -8841,6 +9000,8 @@ func create_new_profile(p_name: String = "Trainer", provider: String = "Guest", 
 	stats_coop_battles_won = 0
 	stats_coop_clears = 0
 	stats_hard_wins = 0
+	stats_pvp_wins = 0
+	stats_pvp_total = 0
 	selected_difficulty = DIFFICULTY_NORMAL
 	active_run_difficulty = DIFFICULTY_NORMAL
 	adventure_episode_best_difficulty.clear()
@@ -8978,7 +9139,9 @@ func get_save_dict() -> Dictionary:
 			"super_effective_hits": stats_super_effective_hits,
 			"coop_battles_won": stats_coop_battles_won,
 			"coop_clears": stats_coop_clears,
-			"hard_wins": stats_hard_wins
+			"hard_wins": stats_hard_wins,
+			"pvp_wins": stats_pvp_wins,
+			"pvp_total": stats_pvp_total
 		},
 		"economy": {
 			"diamonds": player_diamonds,
@@ -9193,6 +9356,8 @@ func apply_save_dict(data: Dictionary) -> bool:
 	stats_coop_battles_won = maxi(stats_coop_battles_won, int(st.get("coop_battles_won", 0)))
 	stats_coop_clears = maxi(stats_coop_clears, int(st.get("coop_clears", 0)))
 	stats_hard_wins = maxi(stats_hard_wins, int(st.get("hard_wins", 0)))
+	stats_pvp_wins = maxi(stats_pvp_wins, int(st.get("pvp_wins", 0)))
+	stats_pvp_total = maxi(stats_pvp_total, maxi(stats_pvp_wins, int(st.get("pvp_total", 0))))
 	
 	# Cargar economía directa de la partida (sin sobreescribir ni resetear si el jugador tiene 0)
 	var econ = data.get("economy", {})
@@ -9675,6 +9840,8 @@ func erase_profile() -> void:
 	stats_coop_battles_won = 0
 	stats_coop_clears = 0
 	stats_hard_wins = 0
+	stats_pvp_wins = 0
+	stats_pvp_total = 0
 	selected_difficulty = DIFFICULTY_NORMAL
 	active_run_difficulty = DIFFICULTY_NORMAL
 	adventure_episode_best_difficulty.clear()
@@ -9836,12 +10003,15 @@ func compute_frontier_score(entry: Dictionary) -> int:
 	var b_won = int(entry.get("battles_won", 0))
 	var achs = int(entry.get("achievements_count", 0))
 	var hard_w = int(entry.get("hard_wins", 0))
+	var master_eps = int(entry.get("master_episodes", 0))
+	var pvp_w = int(entry.get("pvp_wins", 0))
 	return (
 		pokedex_cnt * 4
 		+ leg_cnt * 25
 		+ maxed_lines * 40
 		+ upgrade_lvls * 5
 		+ eps * 35
+		+ master_eps * 35
 		+ stadium * 60
 		+ champs * 80
 		+ tourneys * 100
@@ -9850,6 +10020,7 @@ func compute_frontier_score(entry: Dictionary) -> int:
 		+ b_won * 3
 		+ achs * 30
 		+ hard_w * 15
+		+ pvp_w * 8
 	)
 
 func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: String = "") -> Dictionary:
@@ -9909,12 +10080,22 @@ func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: Str
 			seen_eps[int(ep)] = true
 		eps_cnt = seen_eps.size()
 
+	var master_eps = 0
+	var best_diff_map = adv.get("episode_best_difficulty", {})
+	if best_diff_map is Dictionary:
+		for bk in best_diff_map.keys():
+			if normalize_difficulty(str(best_diff_map[bk])) == DIFFICULTY_HARD:
+				master_eps += 1
+
 	var unl_ach = ach.get("unlocked", [])
 	var ach_cnt = unl_ach.size() if unl_ach is Array else 0
 
 	var b_won = maxi(0, int(st.get("battles_won", 0)))
 	var b_tot = maxi(b_won, int(st.get("battles_total", 0)))
 	var wr_x10 = int(round((float(b_won) / float(b_tot)) * 1000.0)) if b_tot > 0 else 0
+	var pvp_w = maxi(0, int(st.get("pvp_wins", 0)))
+	var pvp_t = maxi(pvp_w, int(st.get("pvp_total", 0)))
+	var pvp_wr_x10 = int(round((float(pvp_w) / float(pvp_t)) * 1000.0)) if pvp_t > 0 else 0
 	var hof = champ.get("hall_of_fame", [])
 	var hof_cnt = hof.size() if hof is Array else 0
 	var champs_won = maxi(int(st.get("championships_won", 0)), hof_cnt)
@@ -9940,12 +10121,16 @@ func extract_leaderboard_entry_from_save_dict(save_dict: Dictionary, doc_id: Str
 		"stadium_wins": stadium_w,
 		"championships_won": champs_won,
 		"episodes_cleared": eps_cnt,
+		"master_episodes": master_eps,
 		"tournaments_won": tourneys_w,
 		"coop_clears": coop_cl,
 		"coop_battles_won": coop_bw,
 		"achievements_count": ach_cnt,
 		"no_item_wins": no_item_w,
 		"hard_wins": maxi(0, int(st.get("hard_wins", 0))),
+		"pvp_wins": pvp_w,
+		"pvp_total": pvp_t,
+		"pvp_win_rate_x10": pvp_wr_x10,
 		"last_active_unix": int(prof.get("last_active_unix", 0))
 	}
 	entry["frontier_score"] = compute_frontier_score(entry)

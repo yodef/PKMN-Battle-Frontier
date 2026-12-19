@@ -5871,8 +5871,12 @@ func _resolve_battle_victory() -> void:
 	var win_diff = GameData.get_effective_battle_difficulty()
 	var is_ranked_win = (win_diff != GameData.DIFFICULTY_EASY)
 	GameData.stats_battles_total += 1
+	if GameData.is_online_pvp:
+		GameData.stats_pvp_total += 1
 	if is_ranked_win:
 		GameData.stats_battles_won += 1
+		if GameData.is_online_pvp:
+			GameData.stats_pvp_wins += 1
 		if win_diff == GameData.DIFFICULTY_HARD and not GameData.is_tutorial_mode and not GameData.is_pvp_mode and not GameData.is_online_pvp:
 			GameData.stats_hard_wins += 1
 	if not GameData.is_tutorial_mode:
@@ -6700,6 +6704,8 @@ func _resolve_battle_defeat(is_double_ko: bool = false) -> void:
 	is_battle_over = true
 	is_victory = false
 	GameData.stats_battles_total += 1
+	if GameData.is_online_pvp:
+		GameData.stats_pvp_total += 1
 	if not GameData.is_tutorial_mode:
 		GameData.check_all_achievements()
 		GameData.save_profile()
@@ -8315,6 +8321,9 @@ func _on_online_opponent_surrender() -> void:
 	GameData.online_return_to_rematch_lobby = false
 	OnlineManager.stop_polling()
 	GameData.stats_battles_total += 1
+	if GameData.is_online_pvp:
+		GameData.stats_pvp_total += 1
+		GameData.stats_pvp_wins += 1
 	GameData.stats_battles_won += 1
 	GameData.check_all_achievements()
 	GameData.save_profile()

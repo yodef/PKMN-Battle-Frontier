@@ -392,11 +392,16 @@ func save_profile_to_cloud(account_key: String, save_dict: Dictionary, callback:
 			"stadium_wins": { "integerValue": int(lb_entry.get("stadium_wins", 0)) },
 			"championships_won": { "integerValue": int(lb_entry.get("championships_won", 0)) },
 			"episodes_cleared": { "integerValue": int(lb_entry.get("episodes_cleared", 0)) },
+			"master_episodes": { "integerValue": int(lb_entry.get("master_episodes", 0)) },
 			"tournaments_won": { "integerValue": int(lb_entry.get("tournaments_won", 0)) },
 			"coop_clears": { "integerValue": int(lb_entry.get("coop_clears", 0)) },
 			"coop_battles_won": { "integerValue": int(lb_entry.get("coop_battles_won", 0)) },
 			"achievements_count": { "integerValue": int(lb_entry.get("achievements_count", 0)) },
 			"no_item_wins": { "integerValue": int(lb_entry.get("no_item_wins", 0)) },
+			"hard_wins": { "integerValue": int(lb_entry.get("hard_wins", 0)) },
+			"pvp_wins": { "integerValue": int(lb_entry.get("pvp_wins", 0)) },
+			"pvp_total": { "integerValue": int(lb_entry.get("pvp_total", 0)) },
+			"pvp_win_rate_x10": { "integerValue": int(lb_entry.get("pvp_win_rate_x10", 0)) },
 			"save_json": { "stringValue": json_str },
 			"updated_at": { "stringValue": now_iso },
 			"last_activity_at": { "stringValue": now_iso },
@@ -940,6 +945,9 @@ func _parse_trainer_doc_to_leaderboard_entry(doc: Dictionary) -> Dictionary:
 		var b_won = _fs_int(fields, "battles_won", 0)
 		var b_tot = maxi(b_won, _fs_int(fields, "battles_total", 0))
 		var wr_x10 = _fs_int(fields, "win_rate_x10", int(round((float(b_won) / float(b_tot)) * 1000.0)) if b_tot > 0 else 0)
+		var pvp_w = _fs_int(fields, "pvp_wins", 0)
+		var pvp_t = maxi(pvp_w, _fs_int(fields, "pvp_total", 0))
+		var pvp_wr_x10 = _fs_int(fields, "pvp_win_rate_x10", int(round((float(pvp_w) / float(pvp_t)) * 1000.0)) if pvp_t > 0 else 0)
 		var e := {
 			"doc_id": doc_id,
 			"trainer_alias": alias,
@@ -956,11 +964,16 @@ func _parse_trainer_doc_to_leaderboard_entry(doc: Dictionary) -> Dictionary:
 			"stadium_wins": _fs_int(fields, "stadium_wins", 0),
 			"championships_won": _fs_int(fields, "championships_won", 0),
 			"episodes_cleared": _fs_int(fields, "episodes_cleared", 0),
+			"master_episodes": _fs_int(fields, "master_episodes", 0),
 			"tournaments_won": _fs_int(fields, "tournaments_won", 0),
 			"coop_clears": _fs_int(fields, "coop_clears", 0),
 			"coop_battles_won": _fs_int(fields, "coop_battles_won", 0),
 			"achievements_count": _fs_int(fields, "achievements_count", 0),
 			"no_item_wins": _fs_int(fields, "no_item_wins", 0),
+			"hard_wins": _fs_int(fields, "hard_wins", 0),
+			"pvp_wins": pvp_w,
+			"pvp_total": pvp_t,
+			"pvp_win_rate_x10": pvp_wr_x10,
 			"last_active_unix": _fs_int(fields, "last_active_unix", 0),
 			"is_self": false
 		}

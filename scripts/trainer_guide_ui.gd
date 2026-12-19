@@ -182,7 +182,7 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				return (
 					"[color=gold][b]⏫ Mejoras de Carta y Copias Repetidas[/b][/color]\n" +
 					"• Abre cualquier carta desbloqueada en tu [b]📖 Pokédex[/b] para subir su nivel con Oro (G). ¡La mejora se comparte con [b]toda su línea evolutiva[/b]!\n" +
-					"• [b]Cartas Normales (Lv. 1–10):[/b] requieren [b]1 copia repetida[/b] de la carta o su línea evolutiva en los saltos [b]Lv. 3→4, Lv. 6→7 y Lv. 9→10[/b] (3 copias en total).\n" +
+					"• [b]Cartas Normales (Lv. 1–10):[/b] los saltos [b]Lv. 3→4, Lv. 6→7 y Lv. 9→10[/b] piden copias repetidas de cada fase de la cadena ([b]Básico → Fase 1 → Fase 2[/b]; en líneas de 2 fases, Fase 1 se repite en Lv. 7 y 10). La cantidad depende de la rareza de esa fase: [b]Common 3× · Uncommon 2× · Rare 2× (Básico) / 1× (Evol.) · Epic/Legendary 1×[/b].\n" +
 					"• [b]Cartas Legendarias (Lv. 1–5):[/b] tienen tope en Lv. 5, así que solo requieren [b]1 copia repetida en Lv. 3→4[/b] (eventos únicos como Red Gyarados no requieren copias).\n" +
 					"• [b]Stock seguro:[/b] mejorar o reciclar nunca baja tu carta por debajo de [b]x1[/b].\n\n" +
 					"[color=#4ADE80][b]🍃 Naturalezas y Mentas (500 G)[/b][/color]\n" +
@@ -192,7 +192,7 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 			return (
 				"[color=gold][b]⏫ Card Upgrades & Duplicate Copies[/b][/color]\n" +
 				"• Open any unlocked card in your [b]📖 Pokédex[/b] to level it up with Gold (G). Upgrades are shared across the [b]entire evolution line[/b]!\n" +
-				"• [b]Normal Cards (Lv. 1–10):[/b] require [b]1 extra duplicate copy[/b] from the card or its evolution line at [b]Lv. 3→4, Lv. 6→7, and Lv. 9→10[/b] (3 copies total).\n" +
+				"• [b]Normal Cards (Lv. 1–10):[/b] breakthroughs at [b]Lv. 3→4, Lv. 6→7, and Lv. 9→10[/b] require duplicate copies from each stage in the chain ([b]Basic → Stage 1 → Stage 2[/b]; on 2-stage lines, Stage 1 is used for Lv. 7 & 10). Quantity scales by that stage's rarity: [b]Common 3× · Uncommon 2× · Rare 2× (Basic) / 1× (Evo) · Epic/Legendary 1×[/b].\n" +
 				"• [b]Legendary Cards (Lv. 1–5):[/b] cap at Lv. 5, so they only require [b]1 extra copy at Lv. 3→4[/b] (unique event rewards like Red Gyarados need 0 extra copies).\n" +
 				"• [b]Safe Stock:[/b] Upgrading or recycling never drops any card below [b]x1[/b].\n\n" +
 				"[color=#4ADE80][b]🍃 Natures & Mints (500 G)[/b][/color]\n" +
@@ -247,7 +247,7 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"• Incluye [b]Invasión Team Rocket (6 combates + Jefe Legendario Lv.10)[/b] y [b]Liga de Dúos (9 combates)[/b], con recompensas completas para ambos.\n\n" +
 					"[color=#38BDF8][b]🌐 PvP, Torneos, Ranking y Comunidad[/b][/color]\n" +
 					"• [b]PvP 1v1 y Torneos de 8 Jugadores:[/b] crea o únete por código o invita amigos.\n" +
-					"• [b]👑 Ranking (Leaderboard):[/b] compite Global o Solo Amigos en 5 categorías (Frontier, Combates, Stadium, Pokédex y Co-op 2v2).\n" +
+					"• [b]👑 Ranking (Leaderboard):[/b] compite Global o Solo Amigos — Histórico o Activos (30 días) — en [b]8 categorías[/b] (Frontier, Maestría Difícil, PvP, Combates, Stadium, Mejoras, Pokédex y Co-op 2v2).\n" +
 					"• [b]💬 Discord:[/b] usa el botón de Discord en el Lobby para organizar duelos, dúos Co-op y compartir equipos."
 				)
 			return (
@@ -258,7 +258,7 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"• Play [b]Team Rocket Raid (6 battles + Lv.10 Legendary Boss)[/b] or [b]Duo League (9 battles)[/b] with full rewards for both players.\n\n" +
 				"[color=#38BDF8][b]🌐 PvP, Tourneys, Leaderboard & Community[/b][/color]\n" +
 				"• [b]Online 1v1 & 8-Player Tourneys:[/b] host or join by room code or challenge friends.\n" +
-				"• [b]👑 Leaderboard:[/b] compete Global or Friends-Only across 5 categories (Frontier, Battles, Stadium, Pokédex & Co-op 2v2).\n" +
+				"• [b]👑 Leaderboard:[/b] compete Global or Friends-Only — All-Time or Active (30d) — across [b]8 categories[/b] (Frontier, Hard Mastery, PvP, Battles, Stadium, Power, Pokédex & Co-op 2v2).\n" +
 				"• [b]💬 Discord:[/b] tap the Discord button in the Lobby to find teammates, tournaments, and share strategies."
 			)
 		_: # combat

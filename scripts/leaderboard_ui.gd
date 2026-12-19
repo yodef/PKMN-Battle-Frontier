@@ -2,15 +2,20 @@ extends Control
 class_name LeaderboardUI
 
 # ==============================================================================
-#  BATTLE FRONTIER LEADERBOARD MODAL (GBA THEME — 5 CATEGORIES + GLOBAL/FRIENDS)
+#  BATTLE FRONTIER LEADERBOARD MODAL (GBA THEME — 8 CATEGORIES + GLOBAL/FRIENDS + 30D ACTIVE)
 # ==============================================================================
 
 const _UIStyle = preload("res://scripts/ui_style.gd")
 
+const ACTIVE_WINDOW_SECONDS: int = 30 * 24 * 3600
+
 const CATEGORIES: Array[Dictionary] = [
 	{"id": "frontier", "icon": "🌟", "en": "Frontier",  "es": "Frontier"},
+	{"id": "mastery",  "icon": "👑", "en": "Mastery",   "es": "Maestría"},
+	{"id": "pvp",      "icon": "🌐", "en": "PvP",       "es": "PvP"},
 	{"id": "combat",   "icon": "⚔️", "en": "Battles",   "es": "Combates"},
 	{"id": "stadium",  "icon": "🏟️", "en": "Stadium",   "es": "Stadium"},
+	{"id": "power",    "icon": "⏫", "en": "Power",     "es": "Mejoras"},
 	{"id": "pokedex",  "icon": "📖", "en": "Pokédex",   "es": "Pokédex"},
 	{"id": "coop",     "icon": "🤝", "en": "Co-op 2v2", "es": "Co-op 2v2"}
 ]
@@ -21,6 +26,8 @@ var _subtitle_lbl: Label
 var _btn_refresh: Button
 var _btn_global: Button
 var _btn_friends: Button
+var _btn_all_time: Button
+var _btn_active_30d: Button
 var _tab_buttons: Dictionary = {}
 var _list_box: VBoxContainer
 var _status_lbl: Label
@@ -30,6 +37,7 @@ var _my_rank_box: HBoxContainer
 var _all_entries: Array[Dictionary] = []
 var _active_cat: String = "frontier"
 var _friends_only: bool = false
+var _active_30d_only: bool = false
 var _is_loading: bool = false
 
 func _ready() -> void:
@@ -113,7 +121,7 @@ func _build_ui() -> void:
 
 	_btn_friends = Button.new()
 	_btn_friends.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_friends.custom_minimum_size = Vector2(0, 30)
+	_btn_friends.custom_minimum_size = Vector2(0, 28)
 	_btn_friends.add_theme_font_size_override("font_size", 11)
 	_btn_friends.pressed.connect(func():
 		_friends_only = true
@@ -121,7 +129,32 @@ func _build_ui() -> void:
 	)
 	scope_row.add_child(_btn_friends)
 
-	# 3. 5 Category Tabs (2 clean rows on portrait: 3 on top, 2 below)
+	# 2b. Timeframe Switch (All-Time vs Active 30d)
+	var time_row := HBoxContainer.new()
+	time_row.add_theme_constant_override("separation", 6)
+	root_vb.add_child(time_row)
+
+	_btn_all_time = Button.new()
+	_btn_all_time.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_all_time.custom_minimum_size = Vector2(0, 26)
+	_btn_all_time.add_theme_font_size_override("font_size", 10)
+	_btn_all_time.pressed.connect(func():
+		_active_30d_only = false
+		_render_entries()
+	)
+	time_row.add_child(_btn_all_time)
+
+	_btn_active_30d = Button.new()
+	_btn_active_30d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_active_30d.custom_minimum_size = Vector2(0, 26)
+	_btn_active_30d.add_theme_font_size_override("font_size", 10)
+	_btn_active_30d.pressed.connect(func():
+		_active_30d_only = true
+		_render_entries()
+	)
+	time_row.add_child(_btn_active_30d)
+
+	# 3. 8 Category Tabs (2 clean rows of 4 on portrait)
 	var tabs_vb := VBoxContainer.new()
 	tabs_vb.add_theme_constant_override("separation", 4)
 	root_vb.add_child(tabs_vb)
@@ -138,14 +171,15 @@ func _build_ui() -> void:
 		var cid: String = cat["id"]
 		var tb := Button.new()
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 30)
+		tb.custom_minimum_size = Vector2(0, 28)
+		tb.clip_text = true
 		tb.add_theme_font_size_override("font_size", 10)
 		tb.pressed.connect(func():
 			_active_cat = cid
 			_render_entries()
 		)
 		_tab_buttons[cid] = tb
-		if i < 3:
+		if i < 4:
 			row1.add_child(tb)
 		else:
 			row2.add_child(tb)
@@ -192,6 +226,10 @@ func _refresh_labels() -> void:
 	_title_lbl.text = "👑 RANKING BATTLE FRONTIER" if is_es else "👑 BATTLE FRONTIER LEADERBOARD"
 	_btn_global.text = "🌍 Global"
 	_btn_friends.text = "👥 Solo Amigos" if is_es else "👥 Friends Only"
+	if _btn_all_time:
+		_btn_all_time.text = "🏛️ Histórico" if is_es else "🏛️ All-Time"
+	if _btn_active_30d:
+		_btn_active_30d.text = "🗓️ Activos (30d)" if is_es else "🗓️ Active (30d)"
 	for cat in CATEGORIES:
 		var cid: String = cat["id"]
 		if _tab_buttons.has(cid):
@@ -204,6 +242,14 @@ func _update_button_styles() -> void:
 	else:
 		GameData.apply_gba_button_style(_btn_global, Color("#245E8A"), Color("#60B8F8"))
 		GameData.apply_gba_button_style(_btn_friends, Color("#1E293B"), Color("#475569"))
+
+	if _btn_all_time and _btn_active_30d:
+		if _active_30d_only:
+			GameData.apply_gba_button_style(_btn_all_time, Color("#1E293B"), Color("#475569"))
+			GameData.apply_gba_button_style(_btn_active_30d, Color("#6D28D9"), Color("#C084FC"))
+		else:
+			GameData.apply_gba_button_style(_btn_all_time, Color("#334155"), Color("#94A3B8"))
+			GameData.apply_gba_button_style(_btn_active_30d, Color("#1E293B"), Color("#475569"))
 
 	for cat in CATEGORIES:
 		var cid: String = cat["id"]
@@ -258,6 +304,18 @@ func _is_friend_entry(e: Dictionary) -> bool:
 
 func _category_sort_key(e: Dictionary, cat_id: String) -> Array:
 	match cat_id:
+		"mastery":
+			var me = int(e.get("master_episodes", 0))
+			var hw = int(e.get("hard_wins", 0))
+			var ni = int(e.get("no_item_wins", 0))
+			var m_pts = me * 100 + hw * 15 + ni * 10
+			return [m_pts, me, hw, ni]
+		"pvp":
+			var tw = int(e.get("tournaments_won", 0))
+			var pw = int(e.get("pvp_wins", 0))
+			var pwr = int(e.get("pvp_win_rate_x10", 0)) if int(e.get("pvp_total", 0)) >= 5 else 0
+			var pvp_pts = tw * 100 + pw * 12
+			return [pvp_pts, pw, tw, pwr]
 		"combat":
 			var bw = int(e.get("battles_won", 0))
 			var wr = int(e.get("win_rate_x10", 0)) if int(e.get("battles_total", 0)) >= 15 else 0
@@ -269,6 +327,12 @@ func _category_sort_key(e: Dictionary, cat_id: String) -> Array:
 			var ep = int(e.get("episodes_cleared", 0))
 			var pve_pts = sw * 100 + ch * 120 + ep * 12
 			return [pve_pts, sw, ch, ep]
+		"power":
+			var mx = int(e.get("maxed_lines", 0))
+			var ul = int(e.get("upgrade_levels", 0))
+			var lg = int(e.get("legendary_count", 0))
+			var p_pts = mx * 50 + ul * 5 + lg * 15
+			return [p_pts, mx, ul, int(e.get("pokedex_count", 0))]
 		"pokedex":
 			return [
 				int(e.get("pokedex_count", 0)),
@@ -301,14 +365,35 @@ func _compare_entries(a: Dictionary, b: Dictionary) -> bool:
 
 func _format_metric(e: Dictionary, cat_id: String, is_es: bool) -> Dictionary:
 	match cat_id:
+		"mastery":
+			var me = int(e.get("master_episodes", 0))
+			var hw = int(e.get("hard_wins", 0))
+			var ni = int(e.get("no_item_wins", 0))
+			var m_pts = me * 100 + hw * 15 + ni * 10
+			return {
+				"main": "%d pts" % m_pts,
+				"sub": ("👑 %d/32 Master  ·  🔴 %d Difícil  ·  🛡️ %d Sin Obj." if is_es else "👑 %d/32 Master  ·  🔴 %d Hard  ·  🛡️ %d No-Item") % [me, hw, ni],
+				"col": Color("#FB7185")
+			}
+		"pvp":
+			var tw = int(e.get("tournaments_won", 0))
+			var pw = int(e.get("pvp_wins", 0))
+			var pt = int(e.get("pvp_total", 0))
+			var pwr_s = ("%.0f%% WR" % (float(int(e.get("pvp_win_rate_x10", 0))) / 10.0)) if pt >= 5 else (("%d/%d" % [pw, pt]) if pt > 0 else "0%")
+			var pvp_pts = tw * 100 + pw * 12
+			return {
+				"main": "%d pts" % pvp_pts,
+				"sub": ("🌐 %d PvP (%s)  ·  🏆 %d Torneos" if is_es else "🌐 %d PvP (%s)  ·  🏆 %d Tourneys") % [pw, pwr_s, tw],
+				"col": Color("#60A5FA")
+			}
 		"combat":
 			var bw = int(e.get("battles_won", 0))
 			var bt = int(e.get("battles_total", 0))
 			var wr_s = ("%.0f%% WR" % (float(int(e.get("win_rate_x10", 0))) / 10.0)) if bt >= 15 else (("%d/%d" % [bw, bt]) if bt > 0 else "0%")
-			var tw = int(e.get("tournaments_won", 0))
+			var hw = int(e.get("hard_wins", 0))
 			return {
 				"main": "%d %s" % [bw, "V" if is_es else "W"],
-				"sub": "%s  ·  🏆 %d %s" % [wr_s, tw, "Torneos" if is_es else "Tourneys"],
+				"sub": "%s  ·  🔴 %d %s" % [wr_s, hw, "Difícil" if is_es else "Hard"],
 				"col": Color("#F87171")
 			}
 		"stadium":
@@ -321,13 +406,23 @@ func _format_metric(e: Dictionary, cat_id: String, is_es: bool) -> Dictionary:
 				"sub": "🏟️ %d Stadium  ·  👑 %d Liga  ·  🗺️ %d/32" % [sw, ch, ep],
 				"col": Color("#C084FC")
 			}
+		"power":
+			var mx = int(e.get("maxed_lines", 0))
+			var ul = int(e.get("upgrade_levels", 0))
+			var lg = int(e.get("legendary_count", 0))
+			var p_pts = mx * 50 + ul * 5 + lg * 15
+			return {
+				"main": "%d PWR" % p_pts,
+				"sub": ("⏫ %d Máx.  ·  +%d Niveles  ·  ⭐ %d Leg." if is_es else "⏫ %d Maxed  ·  +%d Lvls  ·  ⭐ %d Leg.") % [mx, ul, lg],
+				"col": Color("#F59E0B")
+			}
 		"pokedex":
 			var pk = int(e.get("pokedex_count", 0))
 			var lg = int(e.get("legendary_count", 0))
 			var mx = int(e.get("maxed_lines", 0))
 			return {
 				"main": "%d/503" % pk,
-				"sub": "⭐ %d %s  ·  ⬆️ %d Lv.10" % [lg, "Legend." if is_es else "Legend.", mx],
+				"sub": "⭐ %d %s  ·  ⬆️ %d Máx." % [lg, "Legend." if is_es else "Legend.", mx],
 				"col": Color("#38BDF8")
 			}
 		"coop":
@@ -341,32 +436,50 @@ func _format_metric(e: Dictionary, cat_id: String, is_es: bool) -> Dictionary:
 		_:
 			var fs = int(e.get("frontier_score", 0))
 			var pk = int(e.get("pokedex_count", 0))
-			var sw = int(e.get("stadium_wins", 0))
+			var me = int(e.get("master_episodes", 0))
 			var ac = int(e.get("achievements_count", 0))
 			return {
 				"main": "%d pts" % fs,
-				"sub": "📖 %d/503  ·  🏟️ %d  ·  🏅 %d %s" % [pk, sw, ac, "Logros" if is_es else "Trophies"],
+				"sub": "📖 %d/503  ·  👑 %d Master  ·  🏅 %d" % [pk, me, ac],
 				"col": Color("#FACC15")
 			}
 
 func _category_subtitle(cat_id: String, is_es: bool) -> String:
 	match cat_id:
+		"mastery":
+			return "Maestría en 🔴 Difícil: episodios 👑 MASTER (x100) + victorias Difícil (x15) + Sin Objetos (x10)." if is_es else "🔴 Hard Mastery: 👑 MASTER episodes (x100) + Hard wins (x15) + No-Item wins (x10)."
+		"pvp":
+			return "Competitivo Online vs humanos: Torneos Online ganados (x100) + victorias PvP 1v1 (x12)." if is_es else "Online PvP vs players: Online Tourney wins (x100) + Online 1v1 wins (x12)."
 		"combat":
-			return "Ordenado por victorias totales (WR% validado con 15+ combates)." if is_es else "Ranked by total battle wins (WR% shown at 15+ battles)."
+			return "Ordenado por victorias rankeadas (Normal/Difícil/PvP; WR% validado con 15+ combates)." if is_es else "Ranked by competitive wins (Normal/Hard/PvP; WR% shown at 15+ battles)."
 		"stadium":
 			return "Combina copas de Stadium, campeonatos de Liga y episodios de Aventura." if is_es else "Combines Stadium cups, League championships, and Adventure episodes."
+		"power":
+			return "Poder de colección: líneas al máximo (x50) + niveles subidos (x5) + Legendarios (x15)." if is_es else "Collection Power: maxed upgrade lines (x50) + upgrade levels (x5) + Legendaries (x15)."
 		"pokedex":
-			return "Cartas únicas de la Pokédex (desempata por Legendarios y líneas Lv.10)." if is_es else "Unique Pokédex cards (tie-breakers: Legendaries & Lv.10 lines)."
+			return "Cartas únicas de la Pokédex (desempata por Legendarios y líneas al máximo)." if is_es else "Unique Pokédex cards (tie-breakers: Legendaries & maxed lines)."
 		"coop":
 			return "Campañas Co-op 2v2 completadas (Team Rocket y Liga de Dúos)." if is_es else "Co-op 2v2 campaigns cleared (Team Rocket Raid & Duo League)."
 		_:
-			return "Puntaje global: Pokédex + Legendarios + Upgrades + Stadium + Aventura + Co-op + Logros." if is_es else "Global rating: Pokédex + Legendaries + Upgrades + Stadium + Adventure + Co-op + Trophies."
+			return "Puntaje global: Pokédex + Mejoras + Maestría Difícil + PvP + Stadium + Co-op + Logros." if is_es else "Global rating: Pokédex + Upgrades + Hard Mastery + PvP + Stadium + Co-op + Trophies."
+
+func _is_entry_active_30d(e: Dictionary) -> bool:
+	if bool(e.get("is_self", false)):
+		return true
+	var ts = int(e.get("last_active_unix", 0))
+	if ts <= 0:
+		return false
+	var now_u = int(Time.get_unix_time_from_system())
+	return (now_u - ts) <= ACTIVE_WINDOW_SECONDS
 
 func _render_entries() -> void:
 	var is_es = GameData.is_spanish()
 	_refresh_labels()
 	_update_button_styles()
-	_subtitle_lbl.text = _category_subtitle(_active_cat, is_es)
+	var sub_txt = _category_subtitle(_active_cat, is_es)
+	if _active_30d_only:
+		sub_txt += (" [Últimos 30 días]" if is_es else " [Last 30 days]")
+	_subtitle_lbl.text = sub_txt
 
 	for c in _list_box.get_children():
 		c.queue_free()
@@ -376,6 +489,8 @@ func _render_entries() -> void:
 	var filtered: Array[Dictionary] = []
 	for e in _all_entries:
 		if _friends_only and not _is_friend_entry(e):
+			continue
+		if _active_30d_only and not _is_entry_active_30d(e):
 			continue
 		filtered.append(e)
 
