@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://jaowdtt5p5tr"
+path="res://.godot/imported/1-70. Final Battle Rival.mp3-2e101b5fc72f1e7d80d04613bcae2dfb.mp3str"
+
+[deps]
+
+source_file="res://assets/bgm/battle/1-70. Final Battle Rival.mp3"
+dest_files=["res://.godot/imported/1-70. Final Battle Rival.mp3-2e101b5fc72f1e7d80d04613bcae2dfb.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

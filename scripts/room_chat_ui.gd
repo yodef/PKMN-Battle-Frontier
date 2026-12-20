@@ -228,7 +228,7 @@ func _build_ui() -> void:
 	vb.add_child(chat_frame)
 
 	_chat_scroll = ScrollContainer.new()
-	_chat_scroll.custom_minimum_size = Vector2(0, 102)
+	_chat_scroll.custom_minimum_size = Vector2(0, 122)
 	_chat_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	chat_frame.add_child(_chat_scroll)
@@ -238,7 +238,9 @@ func _build_ui() -> void:
 	_chat_rtl.fit_content = true
 	_chat_rtl.scroll_active = false
 	_chat_rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chat_rtl.add_theme_font_size_override("normal_font_size", 11)
+	_chat_rtl.add_theme_font_size_override("normal_font_size", 13)
+	_chat_rtl.add_theme_font_size_override("bold_font_size", 13)
+	_chat_rtl.add_theme_constant_override("line_separation", 2)
 	_chat_scroll.add_child(_chat_rtl)
 
 	# Muted Notice (Guest-only when muted)
@@ -420,6 +422,7 @@ func apply_state(messages: Array, mod_state: Dictionary) -> void:
 
 	if _invite_picker_panel.visible:
 		_rebuild_invite_friends_list()
+	_UIStyle.enforce_modal_readability(self, 13, 12)
 
 func _scroll_chat_to_bottom() -> void:
 	if is_instance_valid(_chat_scroll):
@@ -467,6 +470,7 @@ func _on_toggle_invite_picker() -> void:
 	_invite_picker_panel.visible = not _invite_picker_panel.visible
 	if _invite_picker_panel.visible:
 		_rebuild_invite_friends_list()
+	_UIStyle.enforce_modal_readability(self, 13, 12)
 
 func _rebuild_invite_friends_list() -> void:
 	for c in _invite_friends_vbox.get_children():

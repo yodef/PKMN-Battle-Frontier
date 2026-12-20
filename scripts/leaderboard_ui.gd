@@ -111,8 +111,8 @@ func _build_ui() -> void:
 
 	_btn_global = Button.new()
 	_btn_global.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_global.custom_minimum_size = Vector2(0, 30)
-	_btn_global.add_theme_font_size_override("font_size", 11)
+	_btn_global.custom_minimum_size = Vector2(0, 32)
+	_btn_global.add_theme_font_size_override("font_size", 12)
 	_btn_global.pressed.connect(func():
 		_friends_only = false
 		_render_entries()
@@ -121,8 +121,8 @@ func _build_ui() -> void:
 
 	_btn_friends = Button.new()
 	_btn_friends.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_friends.custom_minimum_size = Vector2(0, 28)
-	_btn_friends.add_theme_font_size_override("font_size", 11)
+	_btn_friends.custom_minimum_size = Vector2(0, 32)
+	_btn_friends.add_theme_font_size_override("font_size", 12)
 	_btn_friends.pressed.connect(func():
 		_friends_only = true
 		_render_entries()
@@ -136,8 +136,8 @@ func _build_ui() -> void:
 
 	_btn_all_time = Button.new()
 	_btn_all_time.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_all_time.custom_minimum_size = Vector2(0, 26)
-	_btn_all_time.add_theme_font_size_override("font_size", 10)
+	_btn_all_time.custom_minimum_size = Vector2(0, 30)
+	_btn_all_time.add_theme_font_size_override("font_size", 12)
 	_btn_all_time.pressed.connect(func():
 		_active_30d_only = false
 		_render_entries()
@@ -146,8 +146,8 @@ func _build_ui() -> void:
 
 	_btn_active_30d = Button.new()
 	_btn_active_30d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_active_30d.custom_minimum_size = Vector2(0, 26)
-	_btn_active_30d.add_theme_font_size_override("font_size", 10)
+	_btn_active_30d.custom_minimum_size = Vector2(0, 30)
+	_btn_active_30d.add_theme_font_size_override("font_size", 12)
 	_btn_active_30d.pressed.connect(func():
 		_active_30d_only = true
 		_render_entries()
@@ -171,9 +171,9 @@ func _build_ui() -> void:
 		var cid: String = cat["id"]
 		var tb := Button.new()
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 28)
+		tb.custom_minimum_size = Vector2(0, 32)
 		tb.clip_text = true
-		tb.add_theme_font_size_override("font_size", 10)
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(func():
 			_active_cat = cid
 			_render_entries()
@@ -186,14 +186,14 @@ func _build_ui() -> void:
 
 	_subtitle_lbl = Label.new()
 	_subtitle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_subtitle_lbl.add_theme_font_size_override("font_size", 10)
+	_subtitle_lbl.add_theme_font_size_override("font_size", 13)
 	_subtitle_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
 	root_vb.add_child(_subtitle_lbl)
 
 	# 4. Status / Loading indicator
 	_status_lbl = Label.new()
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_lbl.add_theme_font_size_override("font_size", 11)
+	_status_lbl.add_theme_font_size_override("font_size", 13)
 	_status_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
 	root_vb.add_child(_status_lbl)
 
@@ -582,7 +582,7 @@ func _populate_row_contents(hb: HBoxContainer, e: Dictionary, rank_num: int, is_
 	var name_lbl := Label.new()
 	name_lbl.text = ("%s%s" % [alias, tag]) if not is_footer else (("TU POSICIÓN: %s" if is_es else "YOUR RANK: %s") % alias)
 	name_lbl.clip_text = true
-	name_lbl.add_theme_font_size_override("font_size", 12)
+	name_lbl.add_theme_font_size_override("font_size", 13)
 	name_lbl.add_theme_color_override("font_color", Color("#FDE047") if is_self else Color("#F1F5F9"))
 	info_vb.add_child(name_lbl)
 
@@ -590,7 +590,7 @@ func _populate_row_contents(hb: HBoxContainer, e: Dictionary, rank_num: int, is_
 	var sub_lbl := Label.new()
 	sub_lbl.text = str(m_fmt["sub"])
 	sub_lbl.clip_text = true
-	sub_lbl.add_theme_font_size_override("font_size", 9)
+	sub_lbl.add_theme_font_size_override("font_size", 12)
 	sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
 	info_vb.add_child(sub_lbl)
 
@@ -598,6 +598,6 @@ func _populate_row_contents(hb: HBoxContainer, e: Dictionary, rank_num: int, is_
 	val_lbl.text = str(m_fmt["main"])
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	val_lbl.add_theme_font_size_override("font_size", 13)
+	val_lbl.add_theme_font_size_override("font_size", 14)
 	val_lbl.add_theme_color_override("font_color", m_fmt["col"])
 	hb.add_child(val_lbl)

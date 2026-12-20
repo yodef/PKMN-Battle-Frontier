@@ -73,20 +73,20 @@ static func build_gba_frame_picker(compact: bool = false, on_selected: Callable 
 
 	var title_lbl := Label.new()
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.add_theme_font_size_override("font_size", 13 if not compact else 12)
+	title_lbl.add_theme_font_size_override("font_size", 14 if not compact else 13)
 	title_lbl.add_theme_color_override("font_color", Color("#FFE066"))
 	hdr.add_child(title_lbl)
 
 	var active_badge_panel := PanelContainer.new()
 	hdr.add_child(active_badge_panel)
 	var active_badge_lbl := Label.new()
-	active_badge_lbl.add_theme_font_size_override("font_size", 10)
+	active_badge_lbl.add_theme_font_size_override("font_size", 12)
 	active_badge_lbl.add_theme_color_override("font_color", Color("#FFFFFF"))
 	active_badge_panel.add_child(active_badge_lbl)
 
 	var sub_lbl := Label.new()
 	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub_lbl.add_theme_font_size_override("font_size", 10)
+	sub_lbl.add_theme_font_size_override("font_size", 13)
 	sub_lbl.add_theme_color_override("font_color", Color("#94A3B8"))
 	vb.add_child(sub_lbl)
 
@@ -104,7 +104,7 @@ static func build_gba_frame_picker(compact: bool = false, on_selected: Callable 
 		preview_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		preview_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		preview_lbl.add_theme_font_size_override("font_size", 11)
+		preview_lbl.add_theme_font_size_override("font_size", 13)
 		preview_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
 		preview_frame.add_child(preview_lbl)
 
@@ -159,7 +159,7 @@ static func build_gba_frame_picker(compact: bool = false, on_selected: Callable 
 		check_lbl.offset_right = -2
 		check_lbl.offset_top = -2
 		check_lbl.offset_bottom = 14
-		check_lbl.add_theme_font_size_override("font_size", 11)
+		check_lbl.add_theme_font_size_override("font_size", 12)
 		check_lbl.add_theme_color_override("font_color", Color("#FFE066"))
 		check_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge_holder.add_child(check_lbl)
@@ -170,7 +170,7 @@ static func build_gba_frame_picker(compact: bool = false, on_selected: Callable 
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.clip_text = true
 		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_lbl.add_theme_font_size_override("font_size", 10 if not compact else 9)
+		name_lbl.add_theme_font_size_override("font_size", 12 if not compact else 11)
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile_vb.add_child(name_lbl)
 
@@ -274,7 +274,7 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 	box.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_font_size_override("font_size", 13)
 	hdr.add_theme_color_override("font_color", Color("#FFE066"))
 	vb.add_child(hdr)
 
@@ -294,7 +294,7 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 	var desc_lbl := Label.new()
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	desc_lbl.add_theme_font_size_override("font_size", 10)
+	desc_lbl.add_theme_font_size_override("font_size", 13)
 	desc_lbl.add_theme_color_override("font_color", Color("#CBD5E1"))
 
 	var refresh_fn: Callable
@@ -329,8 +329,8 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 		var k: String = str(sp["key"])
 		var b := Button.new()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 38)
-		b.add_theme_font_size_override("font_size", 10)
+		b.custom_minimum_size = Vector2(0, 42)
+		b.add_theme_font_size_override("font_size", 12)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
 			if bool(state["locked"]):
@@ -347,3 +347,61 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 	vb.add_child(desc_lbl)
 	refresh_fn.call()
 	return {"root": box, "refresh": refresh_fn}
+
+## Enforces a consistent, comfortable mobile typography floor across any modal subtree
+## while preserving miniature TCG card frames (AssembledCard) untouched.
+static func enforce_modal_readability(root: Node, min_body_px: int = 13, min_btn_px: int = 12) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	if root.has_meta("skip_readability_scale") and bool(root.get_meta("skip_readability_scale")):
+		return
+	var scr = root.get_script()
+	if scr != null and scr is Script:
+		var spath: String = str((scr as Script).resource_path).to_lower()
+		if spath.contains("assembled_card"):
+			return
+
+	if root is RichTextLabel:
+		var rtl := root as RichTextLabel
+		for k in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
+			var cur_sz: int = rtl.get_theme_font_size(k)
+			if cur_sz < min_body_px:
+				rtl.add_theme_font_size_override(k, min_body_px)
+		if rtl.get_theme_constant("line_separation") < 3:
+			rtl.add_theme_constant_override("line_separation", 3)
+	elif root is Label:
+		var lbl := root as Label
+		var cur_l: int = lbl.get_theme_font_size("font_size")
+		if cur_l < min_body_px:
+			lbl.add_theme_font_size_override("font_size", min_body_px)
+	elif root is Button:
+		var btn := root as Button
+		var cur_b: int = btn.get_theme_font_size("font_size")
+		if cur_b < min_btn_px:
+			btn.add_theme_font_size_override("font_size", min_btn_px)
+	elif root is LineEdit:
+		var le := root as LineEdit
+		var cur_le: int = le.get_theme_font_size("font_size")
+		if cur_le < min_body_px:
+			le.add_theme_font_size_override("font_size", min_body_px)
+	elif root is TextEdit:
+		var te := root as TextEdit
+		var cur_te: int = te.get_theme_font_size("font_size")
+		if cur_te < min_body_px:
+			te.add_theme_font_size_override("font_size", min_body_px)
+
+	for child in root.get_children():
+		enforce_modal_readability(child, min_body_px, min_btn_px)
+
+## Attaches automatic readability enforcement to a modal whenever it opens (and immediately once).
+static func attach_auto_readability(modal: Control, min_body_px: int = 13, min_btn_px: int = 12) -> void:
+	if modal == null or not is_instance_valid(modal):
+		return
+	enforce_modal_readability(modal, min_body_px, min_btn_px)
+	if not modal.has_meta("_readability_hooked"):
+		modal.set_meta("_readability_hooked", true)
+		modal.visibility_changed.connect(func():
+			if is_instance_valid(modal) and modal.visible:
+				modal.call_deferred("set_meta", "_readability_pass_ts", Time.get_ticks_msec())
+				Callable(UIStyle, "enforce_modal_readability").call_deferred(modal, min_body_px, min_btn_px)
+		)

@@ -107,17 +107,9 @@ func _connect_signals() -> void:
 
 func _setup_bgm() -> void:
 	_bgm_player = AudioStreamPlayer.new()
+	_bgm_player.name = "CoopBattleBGMPlayer"
 	add_child(_bgm_player)
-	var bgm_path = "res://assets/audio/bgm_boss.mp3" if GameData.coop_match_number >= _CoopData.get_total_matches(GameData.coop_adventure_id) else "res://assets/audio/bgm_battle.mp3"
-	if not ResourceLoader.exists(bgm_path):
-		bgm_path = "res://assets/audio/bgm_battle.mp3"
-	if ResourceLoader.exists(bgm_path):
-		var strm = load(bgm_path)
-		if strm is AudioStreamMP3:
-			strm.loop = true
-		_bgm_player.stream = strm
-		_bgm_player.volume_db = GameData.get_music_db()
-		_bgm_player.play()
+	GameData.play_random_bgm_on_player(_bgm_player, "BATTLE")
 
 # ==============================================================================
 #  UI CONSTRUCTION (PROPORTIONAL CARDS, TOP TARGETING, COMPACT LOG, SPLIT BENCH)
@@ -2391,11 +2383,14 @@ func _update_ui() -> void:
 
 			var sts: Array[String] = []
 			if pk.burn_turns > 0: sts.append("🔥")
-			if pk.is_poisoned: sts.append("🟣")
+			if pk.is_poisoned: sts.append("☠️" if pk.toxic_envenomed else "🟣")
 			if pk.is_paralyzed: sts.append("⚡")
 			if pk.is_asleep_turns > 0: sts.append("💤")
 			if pk.is_frozen: sts.append("❄️")
 			if pk.is_confused: sts.append("🌀")
+			if pk.is_seeded_turns > 0: sts.append("🌱")
+			if pk.is_constricted_dmg > 0: sts.append("🪢")
+			if pk.is_flinched: sts.append("💫")
 			if pk.shield_turns > 0: sts.append("🛡️")
 			(ui["st_lbl"] as Label).text = " ".join(sts)
 		else:

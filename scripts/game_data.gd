@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.7"
+const GAME_VERSION: String = "v0.9.75"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -3448,21 +3448,21 @@ const DIAMOND_GOLD_PACKS: Array[Dictionary] = [
 const CAPTURE_MAX_ATTEMPTS: int = 3
 const POKEBALL_TIERS: Array[Dictionary] = [
 	{"id": "pokeball",  "name_en": "Poké Ball",  "name_es": "Poké Ball",  "icon": "🔴", "cost": 3,  "mult": 1.0, "col": Color("#DC2626"), "brd": Color("#FCA5A5")},
-	{"id": "greatball", "name_en": "Great Ball", "name_es": "Great Ball", "icon": "🔵", "cost": 7,  "mult": 1.6, "col": Color("#2563EB"), "brd": Color("#93C5FD")},
-	{"id": "ultraball", "name_en": "Ultra Ball", "name_es": "Ultra Ball", "icon": "🟡", "cost": 15, "mult": 2.3, "col": Color("#CA8A04"), "brd": Color("#FDE047")}
+	{"id": "greatball", "name_en": "Great Ball", "name_es": "Great Ball", "icon": "🔵", "cost": 7,  "mult": 1.7, "col": Color("#2563EB"), "brd": Color("#93C5FD")},
+	{"id": "ultraball", "name_en": "Ultra Ball", "name_es": "Ultra Ball", "icon": "🟡", "cost": 15, "mult": 2.5, "col": Color("#CA8A04"), "brd": Color("#FDE047")}
 ]
 
 func get_capture_base_rate(rarity_str: String) -> float:
 	var r = rarity_str.strip_edges().to_lower()
 	if r in ["legendary", "legendaria", "legendario", "ur", "ultra rare"]:
-		return 0.08
+		return 0.10
 	elif r in ["epic", "epica", "epico", "sr", "super rare"]:
-		return 0.16
+		return 0.18
 	elif r in ["rare", "rara", "raro", "r"]:
-		return 0.28
+		return 0.30
 	elif r in ["uncommon", "poco común", "poco comun"]:
-		return 0.40
-	return 0.50
+		return 0.50
+	return 0.60
 
 func get_pokeball_tier(ball_id: String) -> Dictionary:
 	for b in POKEBALL_TIERS:
@@ -3474,7 +3474,7 @@ func compute_capture_chance(rarity_str: String, ball_id: String, timing_bonus: f
 	var b = get_pokeball_tier(ball_id)
 	var base_r = get_capture_base_rate(rarity_str)
 	var mult = float(b.get("mult", 1.0))
-	return clampf(base_r * mult + timing_bonus, 0.05, 0.98)
+	return clampf(base_r * mult * (1.0 + maxf(0.0, timing_bonus)), 0.05, 0.98)
 
 const LEVEL_UP_GOLD_COSTS: Array[int] = [
 	0,     # Lv 0 (unused)
@@ -9251,6 +9251,92 @@ func get_music_db() -> float:
 	if settings_music_muted or settings_music_volume <= 0.01:
 		return -80.0
 	return linear_to_db(clamp(settings_music_volume, 0.01, 1.0))
+
+# --- SISTEMA DE BGM ALEATORIO POR CATEGORÍA (MENÚS Y COMBATES) ---
+const BGM_MENU_TRACKS: Array[String] = [
+	"res://assets/bgm/1 Title Screen.mp3",
+	"res://assets/bgm/menu/1-04. Game Tutorial.mp3",
+	"res://assets/bgm/menu/1-05. Welcome to the World of Pokemon.mp3",
+	"res://assets/bgm/menu/1-06. Pallet Town.mp3",
+	"res://assets/bgm/menu/1-08. Professor Oaks Laboratory.mp3",
+	"res://assets/bgm/menu/1-13. Road to Viridian City.mp3",
+	"res://assets/bgm/menu/1-21. Pokemon Center.mp3",
+	"res://assets/bgm/menu/1-34. Mt Moon.mp3"
+]
+
+const BGM_BATTLE_TRACKS: Array[String] = [
+	"res://assets/bgm/1-11. Battle! (Trainer).mp3",
+	"res://assets/bgm/battle/1-18. Battle Wild Pokemon.mp3",
+	"res://assets/bgm/battle/1-27. Battle Gym Leader.mp3",
+	"res://assets/bgm/battle/1-53. Battle Legendary Pokemon.mp3",
+	"res://assets/bgm/battle/1-68. Battle Mewtwo.mp3",
+	"res://assets/bgm/battle/1-70. Final Battle Rival.mp3",
+	"res://assets/bgm/battle/2-02. Battle Deoxys.mp3"
+]
+
+var _last_bgm_by_category: Dictionary = {}
+var current_bgm_path: String = ""
+
+func get_bgm_pool(category: String) -> Array[String]:
+	var cat: String = category.strip_edges().to_upper()
+	var base_list: Array[String] = BGM_BATTLE_TRACKS if cat == "BATTLE" else BGM_MENU_TRACKS
+	var pool: Array[String] = []
+	for p in base_list:
+		if ResourceLoader.exists(p) and not (p in pool):
+			pool.append(p)
+	# Also discover any extra .mp3/.ogg dropped into assets/bgm/menu or assets/bgm/battle
+	var scan_dir: String = "res://assets/bgm/battle" if cat == "BATTLE" else "res://assets/bgm/menu"
+	var da := DirAccess.open(scan_dir)
+	if da:
+		da.list_dir_begin()
+		var fname := da.get_next()
+		while fname != "":
+			if not da.current_is_dir():
+				var low = fname.to_lower()
+				if low.ends_with(".mp3") or low.ends_with(".ogg"):
+					var full_p = scan_dir + "/" + fname
+					if ResourceLoader.exists(full_p) and not (full_p in pool):
+						pool.append(full_p)
+			fname = da.get_next()
+		da.list_dir_end()
+	return pool
+
+func pick_random_bgm_path(category: String) -> String:
+	var cat: String = category.strip_edges().to_upper()
+	var pool: Array[String] = get_bgm_pool(cat)
+	if pool.is_empty():
+		return ""
+	var last_path: String = str(_last_bgm_by_category.get(cat, ""))
+	var candidates: Array[String] = []
+	if pool.size() > 1 and not last_path.is_empty():
+		for p in pool:
+			if p != last_path:
+				candidates.append(p)
+	if candidates.is_empty():
+		candidates = pool
+	var chosen: String = candidates[randi() % candidates.size()]
+	_last_bgm_by_category[cat] = chosen
+	current_bgm_path = chosen
+	return chosen
+
+func play_random_bgm_on_player(player: AudioStreamPlayer, category: String) -> String:
+	if player == null:
+		return ""
+	var chosen: String = pick_random_bgm_path(category)
+	if chosen.is_empty():
+		return ""
+	var strm = load(chosen)
+	if strm == null:
+		return ""
+	if strm is AudioStreamMP3:
+		(strm as AudioStreamMP3).loop = true
+	elif strm is AudioStreamOggVorbis:
+		(strm as AudioStreamOggVorbis).loop = true
+	player.stop()
+	player.stream = strm
+	player.volume_db = get_music_db()
+	player.play()
+	return chosen
 
 func get_sfx_db() -> float:
 	if settings_sfx_muted or settings_sfx_volume <= 0.01:

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://ck22p43jc76t5"
+path="res://.godot/imported/2-02. Battle Deoxys.mp3-50dec71767d27be685bcb5735cf44f9c.mp3str"
+
+[deps]
+
+source_file="res://assets/bgm/battle/2-02. Battle Deoxys.mp3"
+dest_files=["res://.godot/imported/2-02. Battle Deoxys.mp3-50dec71767d27be685bcb5735cf44f9c.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

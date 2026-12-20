@@ -257,6 +257,7 @@ func _render_rooms(had_error: bool = false) -> void:
 
 	for room in filtered:
 		_list_vbox.add_child(_build_room_card(room, is_es))
+	_UIStyle.enforce_modal_readability(self, 13, 12)
 
 func _build_room_card(room: Dictionary, is_es: bool) -> PanelContainer:
 	var r_type: String = str(room.get("room_type", "PVP"))

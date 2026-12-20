@@ -640,6 +640,12 @@ func _test_6_scenes_and_cards(gd) -> void:
 	var c_ub = gd.compute_capture_chance("Rare", "ultraball", 0.0)
 	if not (c_pb < c_gb and c_gb < c_ub):
 		_fail("SCENES", "Pokeball capture ratios not strictly increasing")
+	if int(round(gd.compute_capture_chance("Uncommon", "pokeball", 0.0) * 100.0)) != 50:
+		_fail("SCENES", "Expected Uncommon + Pokeball = 50%%")
+	if int(round(gd.compute_capture_chance("Legendary", "pokeball", 0.0) * 100.0)) != 10:
+		_fail("SCENES", "Expected Legendary + Pokeball = 10%%")
+	if int(round(gd.compute_capture_chance("Legendary", "ultraball", 0.0) * 100.0)) != 25:
+		_fail("SCENES", "Expected Legendary + Ultraball = 25%%")
 	var cap_script = load("res://scripts/capture_minigame_ui.gd")
 	if not cap_script:
 		_fail("SCENES", "Failed to load res://scripts/capture_minigame_ui.gd")
@@ -1079,6 +1085,40 @@ func _test_6_scenes_and_cards(gd) -> void:
 			gd.profile_name = snap_p_name
 			chat_ui.queue_free()
 			await process_frame
+
+		# Verify 2-Category Random BGM Pools (MENU & BATTLE) and no-immediate-repeat logic
+		var menu_pool: Array[String] = gd.get_bgm_pool("MENU")
+		var battle_pool: Array[String] = gd.get_bgm_pool("BATTLE")
+		if menu_pool.size() < 8:
+			_fail("SCENES", "Expected >= 8 MENU BGM tracks, found %d" % menu_pool.size())
+		if battle_pool.size() < 7:
+			_fail("SCENES", "Expected >= 7 BATTLE BGM tracks, found %d" % battle_pool.size())
+		var m_pick1: String = gd.pick_random_bgm_path("MENU")
+		var m_pick2: String = gd.pick_random_bgm_path("MENU")
+		var b_pick1: String = gd.pick_random_bgm_path("BATTLE")
+		var b_pick2: String = gd.pick_random_bgm_path("BATTLE")
+		if m_pick1.is_empty() or m_pick2.is_empty() or m_pick1 == m_pick2:
+			_fail("SCENES", "MENU random BGM repeated consecutively or returned empty (%s vs %s)" % [m_pick1, m_pick2])
+		if b_pick1.is_empty() or b_pick2.is_empty() or b_pick1 == b_pick2:
+			_fail("SCENES", "BATTLE random BGM repeated consecutively or returned empty (%s vs %s)" % [b_pick1, b_pick2])
+
+		# Verify UIStyle.enforce_modal_readability enforces 13px body / 12px buttons across modals
+		var rd_root := VBoxContainer.new()
+		var rd_lbl := Label.new()
+		rd_lbl.add_theme_font_size_override("font_size", 9)
+		var rd_btn := Button.new()
+		rd_btn.add_theme_font_size_override("font_size", 10)
+		var rd_rtl := RichTextLabel.new()
+		rd_rtl.add_theme_font_size_override("normal_font_size", 10)
+		rd_root.add_child(rd_lbl)
+		rd_root.add_child(rd_btn)
+		rd_root.add_child(rd_rtl)
+		root.add_child(rd_root)
+		uistyle_s.enforce_modal_readability(rd_root, 13, 12)
+		if rd_lbl.get_theme_font_size("font_size") < 13 or rd_btn.get_theme_font_size("font_size") < 12 or rd_rtl.get_theme_font_size("normal_font_size") < 13:
+			_fail("SCENES", "UIStyle.enforce_modal_readability failed to bump tiny modal fonts")
+		rd_root.queue_free()
+		await process_frame
 
 	if errors.size() == before:
 		passed_suites += 1

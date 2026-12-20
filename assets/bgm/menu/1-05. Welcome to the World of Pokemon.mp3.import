@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://teoa7j1ukb3o"
+path="res://.godot/imported/1-05. Welcome to the World of Pokemon.mp3-b2a103feef0253b1b31790047d616c0a.mp3str"
+
+[deps]
+
+source_file="res://assets/bgm/menu/1-05. Welcome to the World of Pokemon.mp3"
+dest_files=["res://.godot/imported/1-05. Welcome to the World of Pokemon.mp3-b2a103feef0253b1b31790047d616c0a.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

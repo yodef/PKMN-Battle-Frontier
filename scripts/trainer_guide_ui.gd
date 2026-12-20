@@ -12,6 +12,7 @@ const _UIStyle = preload("res://scripts/ui_style.gd")
 
 const TABS: Array[Dictionary] = [
 	{"id": "combat",   "icon": "⚔️", "en": "Combat",    "es": "Combate"},
+	{"id": "status",   "icon": "🧪", "en": "Statuses",  "es": "Estados"},
 	{"id": "economy",  "icon": "💰", "en": "Economy",   "es": "Monedas"},
 	{"id": "upgrades", "icon": "⏫", "en": "Upgrades",  "es": "Mejoras"},
 	{"id": "camp",     "icon": "⛺", "en": "Campaigns", "es": "Campañas"},
@@ -70,18 +71,19 @@ func _build_ui() -> void:
 
 	_title_lbl = Label.new()
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_lbl.add_theme_font_size_override("font_size", 15)
+	_title_lbl.add_theme_font_size_override("font_size", 17)
 	_title_lbl.add_theme_color_override("font_color", Color("#FACC15"))
 	hdr.add_child(_title_lbl)
 
 	var x_btn := Button.new()
 	x_btn.text = "✕"
-	x_btn.custom_minimum_size = Vector2(36, 30)
+	x_btn.custom_minimum_size = Vector2(36, 32)
+	x_btn.add_theme_font_size_override("font_size", 14)
 	GameData.apply_gba_button_style(x_btn, Color("#882828"), Color("#F47878"))
 	x_btn.pressed.connect(func(): visible = false)
 	hdr.add_child(x_btn)
 
-	# 5 Tabs (2 clean rows: 3 + 2)
+	# 6 Tabs (2 clean rows: 3 + 3)
 	var row1 := HBoxContainer.new()
 	row1.add_theme_constant_override("separation", 4)
 	vb.add_child(row1)
@@ -94,8 +96,9 @@ func _build_ui() -> void:
 		var tid: String = t["id"]
 		var tb := Button.new()
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 30)
-		tb.add_theme_font_size_override("font_size", 10)
+		tb.custom_minimum_size = Vector2(0, 34)
+		tb.clip_text = true
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(func():
 			_active_tab = tid
 			_refresh_ui()
@@ -110,7 +113,7 @@ func _build_ui() -> void:
 	var content_panel := PanelContainer.new()
 	content_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.06, 0.09, 0.15, 0.96), Color("#334155"), 8, 1, 10, 10))
+	content_panel.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.06, 0.09, 0.15, 0.96), Color("#334155"), 8, 1, 12, 12))
 	vb.add_child(content_panel)
 
 	var scroll := ScrollContainer.new()
@@ -125,7 +128,10 @@ func _build_ui() -> void:
 	_body_rtl.fit_content = true
 	_body_rtl.scroll_active = false
 	_body_rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body_rtl.add_theme_font_size_override("normal_font_size", 12)
+	_body_rtl.add_theme_font_size_override("normal_font_size", 14)
+	_body_rtl.add_theme_font_size_override("bold_font_size", 14)
+	_body_rtl.add_theme_font_size_override("italics_font_size", 14)
+	_body_rtl.add_theme_constant_override("line_separation", 4)
 	_body_rtl.add_theme_color_override("default_color", Color("#E2E8F0"))
 	scroll.add_child(_body_rtl)
 
@@ -269,6 +275,46 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"• [b]👑 Leaderboard:[/b] compete Global or Friends-Only — All-Time or Active (30d) — across [b]8 categories[/b] (Frontier, Hard Mastery, PvP, Battles, Stadium, Power, Pokédex & Co-op 2v2).\n" +
 				"• [b]💬 Discord:[/b] tap the Discord button in the Lobby to find teammates, tournaments, and share strategies."
 			)
+		"status":
+			if is_es:
+				return (
+					"[color=gold][b]🧪 Guía de Estados Negativos (Iconos en Combate)[/b][/color]\n" +
+					"Durante la batalla solo verás el [b]icono[/b] del estado junto a tu Pokémon para mantener la pantalla limpia. Aquí tienes el efecto exacto de cada uno:\n\n" +
+					"[color=#F97316][b]1. Estados Principales (máx. 1 a la vez · se limpian al terminar el combate)[/b][/color]\n" +
+					"• [b]🔥 Quemadura (Burn):[/b] dura [b]3 turnos[/b]. Inflige [b]6%–8% del HP máx.[/b] cada turno y reduce tu [b]ATK en -30%[/b] (la pasiva [i]Guts[/i] ignora esta reducción).\n" +
+					"• [b]🟣 Veneno (Poison):[/b] dura [b]4 turnos[/b]. Inflige [b]8% del HP máx.[/b] cada turno.\n" +
+					"• [b]☠️ Tóxico (Toxic):[/b] veneno grave de daño creciente ([b]6% → 10% → 14% HP máx.[/b] por turno).\n" +
+					"• [b]⚡ Parálisis (Paralyze):[/b] dura [b]3 turnos[/b]. Reduce tu [b]Velocidad (SPD) en -50%[/b] y tiene [b]25% de probabilidad[/b] de impedir atacar ese turno.\n" +
+					"• [b]💤 Sueño (Sleep):[/b] dura [b]2 turnos[/b]. Impide actuar hasta despertar (salvo movimientos especiales como [i]Snore[/i]).\n" +
+					"• [b]❄️ Congelación (Freeze):[/b] dura [b]máx. 2 turnos[/b]. Impide actuar, pero se descongela al instante si recibes un golpe de tipo [b]Fuego[/b].\n\n" +
+					"[color=#C084FC][b]2. Estados Volátiles (combinables · se limpian al cambiar a banca)[/b][/color]\n" +
+					"• [b]🌀 Confusión:[/b] máx. [b]3 turnos[/b]. Cada turno tiene [b]35%[/b] de autodaño y [b]65%[/b] de atacar normal.\n" +
+					"• [b]🌱 Drenadoras (Leech Seed):[/b] dura [b]3 turnos[/b]. Drena [b]8% del HP máx.[/b] cada turno y cura al rival.\n" +
+					"• [b]🪢 Atrapado / Constricción:[/b] dura [b]2 rondas[/b]. Inflige [b]7%–8% HP[/b] al final del turno.\n" +
+					"• [b]💫 Retroceso (Flinch):[/b] hace perder el turno actual (otorga 1 ronda de inmunidad tras ocurrir).\n\n" +
+					"[color=#38BDF8][b]3. Inmunidades Elementales y Protección Anti-Loop[/b][/color]\n" +
+					"• [b]Por Tipo:[/b] 🔥 Fuego → inmune a Quemadura · ⚡ Eléctrico → inmune a Parálisis · ❄️ Hielo → inmune a Congelación · ☠️ Veneno / ⚙️ Acero → inmunes a Veneno y Tóxico · 🌿 Planta → inmune a Drenadoras.\n" +
+					"• [b]Post-Vencimiento:[/b] Al terminar cualquier estado principal (o salir de Confusión/Retroceso), el Pokémon obtiene [b]1 ronda de inmunidad[/b] contra ese mismo estado."
+				)
+			return (
+				"[color=gold][b]🧪 Status Conditions Reference (Battle Icons)[/b][/color]\n" +
+				"During battle, only the clean [b]status icon[/b] is shown on the HUD. Here is what every icon does:\n\n" +
+				"[color=#F97316][b]1. Major Statuses (max 1 at a time · clear after battle)[/b][/color]\n" +
+				"• [b]🔥 Burn:[/b] lasts [b]3 turns[/b]. Deals [b]6%–8% max HP[/b] per turn and cuts [b]ATK by -30%[/b] ([i]Guts[/i] passive bypasses the ATK penalty).\n" +
+				"• [b]🟣 Poison:[/b] lasts [b]4 turns[/b]. Deals [b]8% max HP[/b] per turn.\n" +
+				"• [b]☠️ Toxic:[/b] badly poisoned — escalating damage ([b]6% → 10% → 14% max HP[/b] per turn).\n" +
+				"• [b]⚡ Paralysis:[/b] lasts [b]3 turns[/b]. Cuts [b]Speed (SPD) by -50%[/b] with a [b]25% chance[/b] to be unable to move.\n" +
+				"• [b]💤 Sleep:[/b] lasts [b]2 turns[/b]. Cannot act until waking up (except special moves like [i]Snore[/i]).\n" +
+				"• [b]❄️ Freeze:[/b] lasts [b]max 2 turns[/b]. Cannot act, but thaws immediately if hit by a [b]Fire[/b]-type move.\n\n" +
+				"[color=#C084FC][b]2. Volatile Statuses (stackable · clear when switching out)[/b][/color]\n" +
+				"• [b]🌀 Confusion:[/b] max [b]3 turns[/b]. Each turn has [b]35%[/b] self-hit chance / [b]65%[/b] normal attack.\n" +
+				"• [b]🌱 Leech Seed:[/b] lasts [b]3 turns[/b]. Drains [b]8% max HP[/b] per turn and heals the opponent.\n" +
+				"• [b]🪢 Trapped / Constrict:[/b] lasts [b]2 rounds[/b]. Deals [b]7%–8% HP[/b] at end of turn.\n" +
+				"• [b]💫 Flinch:[/b] skips the current turn (grants 1 round of immunity afterwards).\n\n" +
+				"[color=#38BDF8][b]3. Elemental Immunities & Anti-Loop Protection[/b][/color]\n" +
+				"• [b]By Type:[/b] 🔥 Fire → immune to Burn · ⚡ Electric → immune to Paralysis · ❄️ Ice → immune to Freeze · ☠️ Poison / ⚙️ Steel → immune to Poison & Toxic · 🌿 Grass → immune to Leech Seed.\n" +
+				"• [b]Post-Expiry Grace:[/b] Whenever a Major Status (or Confusion/Flinch) ends, the Pokémon gains [b]1 round of immunity[/b] to that same status."
+			)
 		_: # combat
 			if is_es:
 				return (
@@ -277,11 +323,8 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 					"• [b]⚖️ Tabla de 18 Tipos:[/b] Toca [b]⚖️ Tipos[/b] en combate para ver el duelo actual. Debilidad máxima [b]x2[/b] y resistencia máxima [b]x0.5[/b] (sin acumulación ni inmunidades x0; Lucha/Fantasma/Dragón son débiles contra sí mismos).\n" +
 					"• [b]⚡ Energía Variable y MISS!:[/b] Muchos ataques permiten elegir cuánta energía gastar con los chips debajo del botón. Si un ataque falla ([b]MISS![/b]), recuperas la mitad de la energía gastada (redondeado arriba, mín. 1⚡).\n" +
 					"• [b]🔍 Lupa y Pasivas:[/b] Toca la lupa en cualquier carta (propia o rival) para consultar su [b]Habilidad Pasiva[/b] y efectos detallados.\n" +
-					"• [b]🔄 Banca:[/b] Cambiar de Pokémon te permite esquivar malas debilidades mientras tus aliados en banca recargan energía.\n\n" +
-					"[color=#38BDF8][b]🧪 Estados Negativos e Inmunidades[/b][/color]\n" +
-					"• [b]1 Estado Principal a la vez:[/b] 🔥 Quemadura (3t, -6%/-8% HP y -30% ATK), ☠️ Veneno (4t, -8% HP; Tóxico 6%→10%→14%), ⚡ Parálisis (3t, -50% VEL y 25% bloqueo), 💤 Sueño (2t) y ❄️ Congelación (máx. 2t o golpe Fuego). Todos otorgan [b]1 ronda de inmunidad[/b] al vencer y se limpian al terminar el combate.\n" +
-					"• [b]Inmunidades Elementales:[/b] Fuego→Quemadura · Eléctrico→Parálisis · Hielo→Congelación · Veneno/Acero→Veneno/Tóxico · Planta→Drenadoras.\n" +
-					"• [b]Volátiles (combinables, se limpian en banca):[/b] 🌀 Confusión (máx. 3t, 35% autodaño / 65% ataca + 1 ronda inmune al salir), 🌱 Drenadoras (8% HP x3t), 🪢 Constricción (7–8% HP x2r), 💫 Retroceso (1 ronda inmune)."
+					"• [b]🔄 Banca:[/b] Cambiar de Pokémon te permite esquivar malas debilidades mientras tus aliados en banca recargan energía.\n" +
+					"• [b]🧪 Estados Negativos:[/b] Consulta la pestaña [b]🧪 Estados[/b] arriba para ver el detalle de cada icono (🔥 🟣 ☠️ ⚡ 💤 ❄️ 🌀 🌱 🪢 💫) y sus inmunidades."
 				)
 			return (
 				"[color=gold][b]⚔️ Core Combat Rules[/b][/color]\n" +
@@ -289,11 +332,8 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 				"• [b]⚖️ 18-Type Chart:[/b] Tap [b]⚖️ Types[/b] in battle to inspect live matchups. Max weakness is [b]x2[/b] and max resistance is [b]x0.5[/b] (no stacking, no x0 immunities; Fighting/Ghost/Dragon are weak to themselves).\n" +
 				"• [b]⚡ Variable Energy & MISS!:[/b] Many moves let you choose how much Energy to spend via the chips below them. Landing a [b]MISS![/b] refunds half the Energy spent (rounded up, min. 1⚡).\n" +
 				"• [b]🔍 Inspector & Passives:[/b] Tap the magnifying glass on any card (yours or rival's) to inspect its [b]Passive Ability[/b] and full move text.\n" +
-				"• [b]🔄 Bench Switching:[/b] Swap out of bad type matchups while benched teammates passively recharge Energy.\n\n" +
-				"[color=#38BDF8][b]🧪 Status Conditions & Immunities[/b][/color]\n" +
-				"• [b]1 Major Status at a time:[/b] 🔥 Burn (3t, -6%/-8% HP & -30% ATK), ☠️ Poison (4t, -8% HP; Toxic 6%→10%→14%), ⚡ Paralysis (3t, -50% SPD & 25% skip), 💤 Sleep (2t), and ❄️ Freeze (max 2t or Fire hit). All grant [b]1 round of immunity[/b] on expiry and clear after battle.\n" +
-				"• [b]Type Immunities:[/b] Fire→Burn · Electric→Paralysis · Ice→Freeze · Poison/Steel→Poison/Toxic · Grass→Leech Seed.\n" +
-				"• [b]Volatiles (stackable, clear on switch):[/b] 🌀 Confusion (max 3t, 35% self-hit / 65% attacks + 1 rd immunity on snap-out), 🌱 Leech Seed (8% HP x3t), 🪢 Constrict (7–8% HP x2r), 💫 Flinch (1 rd immunity)."
+				"• [b]🔄 Bench Switching:[/b] Swap out of bad type matchups while benched teammates passively recharge Energy.\n" +
+				"• [b]🧪 Status Conditions:[/b] Check the [b]🧪 Statuses[/b] tab above for the full breakdown of every battle icon (🔥 🟣 ☠️ ⚡ 💤 ❄️ 🌀 🌱 🪢 💫) and type immunities."
 			)
 
 func _refresh_ui() -> void:

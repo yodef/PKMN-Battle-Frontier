@@ -238,11 +238,12 @@ func _build_ui() -> void:
 
 	_btn_skip_all = Button.new()
 	_btn_skip_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_skip_all.custom_minimum_size = Vector2(0, 34)
-	_btn_skip_all.add_theme_font_size_override("font_size", 11)
+	_btn_skip_all.custom_minimum_size = Vector2(0, 36)
+	_btn_skip_all.add_theme_font_size_override("font_size", 12)
 	GameData.apply_gba_button_style(_btn_skip_all, Color("#7F1D1D"), Color("#FCA5A5"))
 	_btn_skip_all.pressed.connect(_finish_session)
 	foot.add_child(_btn_skip_all)
+	_UIStyle.enforce_modal_readability(self, 13, 12)
 
 func _load_current_card() -> void:
 	if _cur_idx < 0 or _cur_idx >= _queue.size():

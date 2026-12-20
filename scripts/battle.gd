@@ -2,6 +2,7 @@ extends Control
 
 const Localization = preload("res://scripts/localization.gd")
 const _CoopData = preload("res://scripts/coop_campaign_data.gd")
+const _UIStyle = preload("res://scripts/ui_style.gd")
 
 # --- CONFIGURACIÓN DE REGLAS ---
 const WEAKNESS_MULTIPLIER: float = 2.0     # Multiplicador de daño al atacar a la debilidad del rival (x2)
@@ -601,17 +602,11 @@ func _ready() -> void:
 	
 	_setup_battle_hud_theme()
 	
-	# BGM de combate
+	# BGM aleatorio de combate (se mantiene en loop hasta cambiar de escena)
 	bgm_player = AudioStreamPlayer.new()
 	bgm_player.name = "BattleBGMPlayer"
 	add_child(bgm_player)
-	var bgm_stream = load("res://assets/bgm/1-11. Battle! (Trainer).mp3")
-	if bgm_stream:
-		if bgm_stream is AudioStreamMP3:
-			bgm_stream.loop = true
-		bgm_player.stream = bgm_stream
-		bgm_player.volume_db = GameData.get_music_db()
-		bgm_player.play()
+	GameData.play_random_bgm_on_player(bgm_player, "BATTLE")
 		
 	if btn_speed:
 		btn_speed.pressed.connect(_on_speed_toggle_pressed)
@@ -672,6 +667,26 @@ func _setup_status_overlays() -> void:
 		move_vfx_overlay.name = "MoveVFXOverlay"
 		move_vfx_overlay.z_index = 9
 		add_child(move_vfx_overlay)
+	_setup_battle_modals_readability()
+
+func _setup_battle_modals_readability() -> void:
+	if type_chart_matrix_grid:
+		type_chart_matrix_grid.set_meta("skip_readability_scale", true)
+	for child in get_children():
+		if child is Control and _is_battle_modal_node(child):
+			_UIStyle.attach_auto_readability(child, 13, 12)
+	if not child_entered_tree.is_connected(_on_battle_child_entered_readability):
+		child_entered_tree.connect(_on_battle_child_entered_readability)
+
+func _is_battle_modal_node(node: Node) -> bool:
+	if not (node is Control):
+		return false
+	var n: String = str(node.name).to_lower()
+	return ("modal" in n) or ("popup" in n) or ("dialog" in n) or ("guide" in n) or ("callout" in n) or ("result" in n) or ("overlay_victory" in n)
+
+func _on_battle_child_entered_readability(node: Node) -> void:
+	if _is_battle_modal_node(node):
+		_UIStyle.attach_auto_readability(node as Control, 13, 12)
 
 # --- MODAL DE DETALLES DE POKÉMON Y MOVIMIENTOS EN COMBATE ---
 var details_modal: Control
@@ -1105,6 +1120,7 @@ func show_pokemon_details(pkmn, is_enemy: bool = false) -> void:
 	if evo_view:
 		details_content_box.add_child(evo_view)
 
+	_UIStyle.enforce_modal_readability(details_modal, 13, 12)
 	details_modal.visible = true
 
 func _on_speed_toggle_pressed() -> void:
@@ -8732,54 +8748,52 @@ func _format_status_list(pkmn) -> Array:
 	var list = []
 	if not pkmn:
 		return list
+	# Negative statuses: clean icons only (detailed rules live in Trainer's Guide -> Statuses)
 	if pkmn.burn_turns > 0:
-		list.append("🔥 Burn (-50% ATK)")
+		list.append("🔥")
 	if pkmn.is_poisoned:
-		if pkmn.toxic_envenomed:
-			list.append("☠️ Toxic (-1 DMG & tick)")
-		else:
-			list.append("🟣 Poison (-1 DMG)")
+		list.append("☠️" if pkmn.toxic_envenomed else "🟣")
 	if pkmn.is_flinched:
-		list.append("💫 Flinch")
+		list.append("💫")
 	if pkmn.is_frozen:
-		list.append("❄️ Frozen")
+		list.append("❄️")
 	if pkmn.is_asleep_turns > 0:
-		list.append("💤 Asleep (%d)" % pkmn.is_asleep_turns)
+		list.append("💤")
 	if pkmn.is_paralyzed:
-		list.append("⚡ Paralyzed (-50% SPD)")
+		list.append("⚡")
 	if pkmn.is_confused:
-		list.append("🌀 Confused (%d/3)" % pkmn.confused_turns if pkmn.confused_turns > 0 else "🌀 Confused")
+		list.append("🌀")
 	if pkmn.is_constricted_dmg > 0:
-		list.append("🪢 Trapped (%d DMG, %d)" % [pkmn.is_constricted_dmg, pkmn.constricted_turns])
+		list.append("🪢")
 	if pkmn.is_seeded_turns > 0:
-		list.append("🌱 Seeded (%d)" % pkmn.is_seeded_turns)
+		list.append("🌱")
 	if pkmn.shield_reduction > 0:
-		list.append("🛡️ Shield -%d (%d)" % [pkmn.shield_reduction, pkmn.shield_turns])
+		list.append("🛡️ -%d" % pkmn.shield_reduction)
 	if pkmn.wall_hp > 0:
-		list.append("🧱 Wall (%d HP)" % pkmn.wall_hp)
+		list.append("🧱 %d" % pkmn.wall_hp)
 	if pkmn.is_evasive:
-		list.append("💨 Protected")
+		list.append("💨")
 	if pkmn.is_digging:
-		list.append("⛏️ Underground")
+		list.append("⛏️")
 	if "charging_move" in pkmn and pkmn.charging_move != "":
 		if pkmn.charging_move == "Solar Beam":
-			list.append("☀️ Charging Solar Beam")
+			list.append("☀️")
 		elif pkmn.charging_move == "Bounce":
-			list.append("💨 Airborne")
+			list.append("💨")
 		else:
-			list.append("⚡ Charging %s" % pkmn.charging_move)
+			list.append("⚡ %s" % pkmn.charging_move)
 	if "rest_next_turn" in pkmn and pkmn.rest_next_turn:
-		list.append("😴 Resting")
+		list.append("😴")
 	if pkmn.damage_buff > 0:
-		list.append("⚔️ Buff +%d" % pkmn.damage_buff)
+		list.append("⚔️ +%d" % pkmn.damage_buff)
 	if "temp_attack_mod" in pkmn and pkmn.temp_attack_mod != 0:
-		list.append("⚔️ ATK %+d" % pkmn.temp_attack_mod)
+		list.append("⚔️ %+d" % pkmn.temp_attack_mod)
 	if "temp_defense_mod" in pkmn and pkmn.temp_defense_mod != 0:
-		list.append("🛡️ DEF %+d" % pkmn.temp_defense_mod)
+		list.append("🛡️ %+d" % pkmn.temp_defense_mod)
 	if "temp_accuracy_mod" in pkmn and pkmn.temp_accuracy_mod != 0:
-		list.append("🎯 ACC %+d%%" % pkmn.temp_accuracy_mod)
+		list.append("🎯 %+d%%" % pkmn.temp_accuracy_mod)
 	if "temp_evasion_mod" in pkmn and pkmn.temp_evasion_mod != 0:
-		list.append("💨 EVA %+d%%" % pkmn.temp_evasion_mod)
+		list.append("💨 %+d%%" % pkmn.temp_evasion_mod)
 	return list
 
 # --- ACTUALIZACIÓN DE INTERFAZ ---
@@ -8883,7 +8897,7 @@ func update_ui() -> void:
 		_apply_hp_bar_styles(enemy_hp_bar, active_e.current_hp, active_e.max_hp)
 		enemy_hp_lbl.text = "%d / %d" % [active_e.current_hp, active_e.max_hp]
 	enemy_energy_lbl.text = GameData.tr_text("Energy: ", "Energía: ") + get_energy_icons(active_e.current_energy, active_e.max_energy)
-	enemy_status_lbl.text = " | ".join(_format_status_list(active_e))
+	enemy_status_lbl.text = "  ".join(_format_status_list(active_e))
 	
 	# Jugador
 	var active_p = get_active_player()
@@ -8959,7 +8973,7 @@ func update_ui() -> void:
 				player_exp_lbl.add_theme_color_override("font_color", Color("#64B5F6"))
 	elif player_exp_box:
 		player_exp_box.visible = false
-	player_status_lbl.text = " | ".join(_format_status_list(active_p))
+	player_status_lbl.text = "  ".join(_format_status_list(active_p))
 	
 	if player_status_overlay and active_p:
 		player_status_overlay.update_statuses(active_p)

@@ -622,6 +622,7 @@ var slot_item_btns: Array[Button] = []
 var team_slot_views: Array = []
 
 # Online Battle Hub & Online Tourney / Co-op 2v2 UI modals
+const _UIStyle = preload("res://scripts/ui_style.gd")
 const CoopCampUIScript = preload("res://scripts/coop_camp_ui.gd")
 const OpenRoomsUIScript = preload("res://scripts/open_rooms_ui.gd")
 const RoomChatUIScript = preload("res://scripts/room_chat_ui.gd")
@@ -1286,6 +1287,7 @@ func _ready() -> void:
 	# Configurar Toolbar, Tienda y Mochila del Campamento
 	_setup_camp_modals()
 	_setup_slots_container_held_item_buttons()
+	_setup_all_modals_readability()
 	
 	# Reactividad en tiempo real de Diamantes / Gemas y Caramelos Raros
 	if not GameData.diamonds_changed.is_connected(_on_diamonds_changed):
@@ -1295,12 +1297,14 @@ func _ready() -> void:
 	if not GameData.card_stocks_changed.is_connected(_on_card_stocks_changed):
 		GameData.card_stocks_changed.connect(_on_card_stocks_changed)
 	
-	# Reproducir música de fondo en loop
+	# Reproducir música aleatoria de Menús/Rutas en loop hasta cambiar de escena
 	if bgm_player:
-		if bgm_player.stream is AudioStreamMP3:
-			bgm_player.stream.loop = true
-		if not bgm_player.playing:
-			bgm_player.play()
+		var chosen_menu_bgm = GameData.play_random_bgm_on_player(bgm_player, "MENU")
+		if chosen_menu_bgm.is_empty():
+			if bgm_player.stream is AudioStreamMP3:
+				bgm_player.stream.loop = true
+			if not bgm_player.playing:
+				bgm_player.play()
 			
 	# Mostrar pantalla de Login al primer acceso de la sesión
 	if not GameData.session_entered_lobby:
@@ -6145,7 +6149,7 @@ func update_campaign_ui() -> void:
 	var cur_inv = GameData.get_active_campaign_inventory()
 	var cur_team = GameData.get_active_campaign_team_state()
 	
-	campaign_gold_lbl.text = "💰 %d G  |  💎 %d" % [cur_gold, GameData.player_diamonds]
+	campaign_gold_lbl.text = "💰 %d G · 💎 %d" % [cur_gold, GameData.player_diamonds]
 	if camp_shop_gold_lbl:
 		camp_shop_gold_lbl.text = "💰 %d G  |  💎 %d" % [cur_gold, GameData.player_diamonds]
 	if campaign_gold_lbl and campaign_gold_lbl.get_parent():
@@ -6154,12 +6158,12 @@ func update_campaign_ui() -> void:
 		if not d_lbl:
 			d_lbl = Label.new()
 			d_lbl.name = "CampLockedDiffLbl"
-			d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			d_lbl.add_theme_font_size_override("font_size", 11)
 			c_parent.add_child(d_lbl)
 			c_parent.move_child(d_lbl, campaign_gold_lbl.get_index() + 1)
 		var r_diff = GameData.normalize_difficulty(GameData.active_run_difficulty)
-		d_lbl.text = ("🔒 Dificultad de esta run: %s" if GameData.is_spanish() else "🔒 Active Run Difficulty: %s") % GameData.get_difficulty_badge_short(r_diff)
+		d_lbl.text = GameData.get_difficulty_display_name(r_diff)
 		d_lbl.add_theme_color_override("font_color", GameData.get_difficulty_color(r_diff))
 	var potions = cur_inv.get("potion", 0)
 	var super_potions = cur_inv.get("super_potion", 0)
@@ -6617,6 +6621,7 @@ func update_campaign_ui() -> void:
 		var p = cur_team[i]
 		var is_leader = (i == 0)
 		var item_panel = PanelContainer.new()
+		item_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var card_sb = StyleBoxFlat.new()
 		if is_leader:
 			card_sb.bg_color = Color(0.09, 0.13, 0.20, 0.98)
@@ -6632,50 +6637,57 @@ func update_campaign_ui() -> void:
 		card_sb.content_margin_right = 8
 		card_sb.content_margin_bottom = 6
 		item_panel.add_theme_stylebox_override("panel", card_sb)
-		
-		var card_hbox = HBoxContainer.new()
-		card_hbox.add_theme_constant_override("separation", 8)
-		item_panel.add_child(card_hbox)
-		
+
+		var card_vbox = VBoxContainer.new()
+		card_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_vbox.add_theme_constant_override("separation", 5)
+		item_panel.add_child(card_vbox)
+
+		var top_hbox = HBoxContainer.new()
+		top_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_hbox.add_theme_constant_override("separation", 8)
+		card_vbox.add_child(top_hbox)
+
 		var p_cat_entry = GameData.pokemon_catalog.get(int(p.get("id", -1)), {})
 		var p_name = str(p.get("name", p_cat_entry.get("name", "Unknown")))
 		var p_type = str(p.get("type", p_cat_entry.get("type", "NORMAL")))
-		var p_stage = str(p.get("stage", p_cat_entry.get("stage", "Basic")))
 		var p_cur_hp = int(p.get("current_hp", 0))
 		var p_max_hp = max(1, int(p.get("max_hp", p_cat_entry.get("hp", 20))))
+		var h_item_id = str(p.get("held_item", ""))
 
-		# 1. Sprite thumbnail
+		# 1. Sprite thumbnail (compact)
 		var thumb_rect = TextureRect.new()
-		thumb_rect.custom_minimum_size = Vector2(52, 52)
+		thumb_rect.custom_minimum_size = Vector2(46, 46)
+		thumb_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		thumb_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		thumb_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		var p_tex = GameData.get_pokemon_texture(str(p.get("texture_path", p_cat_entry.get("texture_path", ""))))
 		if p_tex: thumb_rect.texture = p_tex
 		if p_cur_hp <= 0:
 			thumb_rect.modulate = Color(0.45, 0.45, 0.45, 0.70)
-		card_hbox.add_child(thumb_rect)
-		
-		# 2. Pokémon Info
+		top_hbox.add_child(thumb_rect)
+
+		# 2. Pokémon Info + Full-Width HP/EXP Bars + Mini Evolution Sprite Strip
 		var vbox = VBoxContainer.new()
 		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vbox.add_theme_constant_override("separation", 3)
-		card_hbox.add_child(vbox)
-		
-		# Top row: Role, Tier Badge, Type, Name, Stage
+		top_hbox.add_child(vbox)
+
+		# Top row: Role, Tier, Type, Name, Compact Status Icon
 		var top_row = HBoxContainer.new()
-		top_row.add_theme_constant_override("separation", 5)
+		top_row.add_theme_constant_override("separation", 4)
 		vbox.add_child(top_row)
-		
+
 		var role_badge = Label.new()
 		role_badge.add_theme_font_size_override("font_size", 10)
 		if is_leader:
-			role_badge.text = "👑 LEADER"
+			role_badge.text = "👑 LÍDER" if is_es_camp else "👑 LEADER"
 			role_badge.add_theme_color_override("font_color", Color("#FFD700"))
 		else:
-			role_badge.text = "🔄 BENCH %d" % i
+			role_badge.text = ("🔄 B%d" % i)
 			role_badge.add_theme_color_override("font_color", Color("#80DEEA"))
 		top_row.add_child(role_badge)
-		
+
 		var p_tier = str(p.get("tier", p_cat_entry.get("tier", "C"))).strip_edges().to_upper()
 		if p_tier == "": p_tier = "C"
 		var tier_badge = Label.new()
@@ -6683,60 +6695,60 @@ func update_campaign_ui() -> void:
 		tier_badge.add_theme_font_size_override("font_size", 10)
 		tier_badge.add_theme_color_override("font_color", GameData.get_tier_color(p_tier))
 		top_row.add_child(tier_badge)
-		
+
 		var type_ico = TextureRect.new()
-		type_ico.custom_minimum_size = Vector2(16, 16)
+		type_ico.custom_minimum_size = Vector2(14, 14)
+		type_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		type_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		type_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		type_ico.texture = GameData.get_type_icon_texture(p_type)
 		top_row.add_child(type_ico)
-		
+
 		var top_lbl = Label.new()
 		top_lbl.text = p_name
+		top_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_lbl.clip_text = true
+		top_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		top_lbl.add_theme_font_size_override("font_size", 12)
 		top_lbl.add_theme_color_override("font_color", Color("#E2E8F0"))
 		top_row.add_child(top_lbl)
-		
-		var stage_lbl = Label.new()
-		var target_evo_disp = GameData.get_target_evo_display_name(p)
-		if target_evo_disp != "":
-			stage_lbl.text = "➜ %s" % target_evo_disp
-			stage_lbl.add_theme_color_override("font_color", Color("#69F0AE"))
+
+		var stat_lbl = Label.new()
+		stat_lbl.add_theme_font_size_override("font_size", 10)
+		if p_cur_hp <= 0:
+			top_lbl.modulate = Color(0.6, 0.6, 0.6)
+			stat_lbl.text = "💀 KO"
+			stat_lbl.add_theme_color_override("font_color", Color("#EF5350"))
+		elif int(p.get("burn_turns", 0)) > 0 or bool(p.get("is_poisoned", false)):
+			var s_icons = []
+			if int(p.get("burn_turns", 0)) > 0: s_icons.append("🔥")
+			if bool(p.get("is_poisoned", false)): s_icons.append("🟣")
+			stat_lbl.text = " ".join(s_icons)
+			stat_lbl.add_theme_color_override("font_color", Color("#FFA726"))
 		else:
-			stage_lbl.text = "• %s" % p_stage
-			stage_lbl.add_theme_color_override("font_color", Color("#90A4AE"))
-		stage_lbl.add_theme_font_size_override("font_size", 10)
-		top_row.add_child(stage_lbl)
-		
-		var h_item_id = str(p.get("held_item", ""))
-		if h_item_id != "":
-			var held_badge = Button.new()
-			held_badge.text = "🎒 %s" % GameData.get_item_display_name(h_item_id)
-			held_badge.add_theme_font_size_override("font_size", 10)
-			_apply_compact_order_button_style(held_badge, Color(0.70, 0.50, 0.15), Color(0.95, 0.75, 0.25), false)
-			held_badge.add_theme_color_override("font_color", Color("#FFD54F"))
-			var held_badge_idx = i
-			held_badge.pressed.connect(func(): _open_camp_held_item_picker_for_pkmn(held_badge_idx))
-			top_row.add_child(held_badge)
-		
+			stat_lbl.text = "💚"
+			stat_lbl.add_theme_color_override("font_color", Color("#81C784"))
+		top_row.add_child(stat_lbl)
+
 		# Mid row: HP Bar & Text
 		var hp_row = HBoxContainer.new()
 		hp_row.add_theme_constant_override("separation", 6)
-		
+
 		var hp_bar = ProgressBar.new()
 		hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hp_bar.custom_minimum_size = Vector2(0, 8)
 		hp_bar.max_value = p_max_hp
 		hp_bar.value = p_cur_hp
 		hp_bar.show_percentage = false
-		
+
 		var hp_bg = StyleBoxFlat.new()
 		hp_bg.bg_color = Color("#181c22")
 		hp_bg.border_color = Color("#3e4656")
 		hp_bg.set_border_width_all(1)
 		hp_bg.set_corner_radius_all(3)
 		hp_bar.add_theme_stylebox_override("background", hp_bg)
-		
+
 		var ratio = float(p_cur_hp) / float(p_max_hp)
 		var fill_color = Color("#58d858")
 		var highlight = Color("#88f888")
@@ -6753,116 +6765,140 @@ func update_campaign_ui() -> void:
 		hp_fill.set_corner_radius_all(3)
 		hp_bar.add_theme_stylebox_override("fill", hp_fill)
 		hp_row.add_child(hp_bar)
-		
+
 		var hp_lbl = Label.new()
-		hp_lbl.text = "%d / %d HP" % [p_cur_hp, p_max_hp]
+		hp_lbl.text = "%d/%d HP" % [p_cur_hp, p_max_hp]
 		hp_lbl.add_theme_font_size_override("font_size", 10)
 		hp_lbl.add_theme_color_override("font_color", Color("#E2E8F0"))
 		hp_row.add_child(hp_lbl)
 		vbox.add_child(hp_row)
-		
-		# EXP Row
+
+		# EXP Row + Compact Visual Evolution Preview (Stone Sprite ➜ Mini Evo Sprite)
 		var exp_row = HBoxContainer.new()
-		exp_row.add_theme_constant_override("separation", 6)
+		exp_row.add_theme_constant_override("separation", 5)
 		var exp_bar = ProgressBar.new()
 		exp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		exp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		exp_bar.custom_minimum_size = Vector2(0, 6)
 		exp_bar.show_percentage = false
-		
+
 		var cur_exp = int(p.get("current_exp", 0))
 		var req_exp = GameData.get_required_exp_for_team_member(p)
-		
+
 		var exp_lbl = Label.new()
 		exp_lbl.add_theme_font_size_override("font_size", 10)
-		
+
 		var exp_bg = StyleBoxFlat.new()
 		exp_bg.bg_color = Color("#181c22")
 		exp_bg.border_color = Color("#3e4656")
 		exp_bg.set_border_width_all(1)
 		exp_bg.set_corner_radius_all(3)
 		exp_bar.add_theme_stylebox_override("background", exp_bg)
-		
+
 		var exp_fill = StyleBoxFlat.new()
 		exp_fill.bg_color = Color("#42a5f5") if cur_exp < req_exp else Color("#ffd700")
 		exp_fill.border_color = Color("#90caf9") if cur_exp < req_exp else Color("#fff59d")
 		exp_fill.set_border_width_all(1)
 		exp_fill.set_corner_radius_all(3)
 		exp_bar.add_theme_stylebox_override("fill", exp_fill)
-		
+
 		var evo_opts = GameData.get_evolution_options_for_team_member(p)
-		var stone_req_tag = ""
-		if not evo_opts.is_empty():
-			stone_req_tag = "%dx %s ➜ %s" % [int(evo_opts[0].get("stone_count", 1)), str(evo_opts[0].get("stone_name", "Stone")), str(evo_opts[0].get("to_name", ""))]
+		var any_unlocked = false
+		for opt in evo_opts:
+			if bool(opt.get("is_unlocked", false)):
+				any_unlocked = true
+				break
 
 		if req_exp <= 0 or evo_opts.is_empty():
 			exp_bar.max_value = 1
 			exp_bar.value = 1
-			exp_lbl.text = "EXP: MAX"
+			exp_lbl.text = "EXP MAX"
 			exp_lbl.add_theme_color_override("font_color", Color("#81D4FA"))
 		else:
 			exp_bar.max_value = req_exp
 			exp_bar.value = min(req_exp, cur_exp)
-			var any_unlocked = false
-			for opt in evo_opts:
-				if bool(opt.get("is_unlocked", false)):
-					any_unlocked = true
-					break
 			if cur_exp >= req_exp:
-				if int(p.get("current_hp", 0)) <= 0:
-					exp_lbl.text = "EXP: %d/%d (💀 KO - Revive to Evolve!)" % [cur_exp, req_exp]
+				if p_cur_hp <= 0:
+					exp_lbl.text = "%d/%d 💀" % [cur_exp, req_exp]
 					exp_lbl.add_theme_color_override("font_color", Color("#FF8A80"))
 				elif any_unlocked:
-					exp_lbl.text = "EXP: %d/%d • Ready! (%s)" % [cur_exp, req_exp, stone_req_tag]
+					exp_lbl.text = "%d/%d ✨" % [cur_exp, req_exp]
 					exp_lbl.add_theme_color_override("font_color", Color("#FFD700"))
 				else:
-					var first_target_name = str(evo_opts[0].get("to_name", "evolution"))
-					exp_lbl.text = "EXP: %d/%d 🔒 (Need %s)" % [cur_exp, req_exp, first_target_name]
+					exp_lbl.text = "%d/%d 🔒" % [cur_exp, req_exp]
 					exp_lbl.add_theme_color_override("font_color", Color("#FF8A80"))
 			else:
-				exp_lbl.text = "EXP: %d/%d (%s)" % [cur_exp, req_exp, stone_req_tag]
+				exp_lbl.text = "%d/%d" % [cur_exp, req_exp]
 				exp_lbl.add_theme_color_override("font_color", Color("#64B5F6"))
-				
+
 		exp_row.add_child(exp_bar)
 		exp_row.add_child(exp_lbl)
+
+		# Visual mini-strip: Stone Count + Stone Sprite ➜ Mini Evolved Pokémon Sprite
+		if req_exp > 0 and not evo_opts.is_empty():
+			var opt0: Dictionary = evo_opts[0]
+			var s_cnt: int = int(opt0.get("stone_count", 1))
+			var s_key: String = str(opt0.get("stone_key", "heart"))
+			var to_id: int = int(opt0.get("to_id", -1))
+			var to_cat: Dictionary = GameData.pokemon_catalog.get(to_id, {})
+
+			var evo_mini_box = HBoxContainer.new()
+			evo_mini_box.name = "EvoMiniPreview"
+			evo_mini_box.add_theme_constant_override("separation", 2)
+			evo_mini_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+			var sc_lbl = Label.new()
+			sc_lbl.text = "%d×" % s_cnt
+			sc_lbl.add_theme_font_size_override("font_size", 10)
+			sc_lbl.add_theme_color_override("font_color", Color("#FDE047") if cur_exp >= req_exp else Color("#CBD5E1"))
+			evo_mini_box.add_child(sc_lbl)
+
+			var stone_tex = GameData.get_item_texture(s_key)
+			if stone_tex:
+				var st_ico = TextureRect.new()
+				st_ico.custom_minimum_size = Vector2(18, 18)
+				st_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				st_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				st_ico.texture = stone_tex
+				st_ico.tooltip_text = str(opt0.get("stone_name", s_key))
+				evo_mini_box.add_child(st_ico)
+
+			var arr_lbl = Label.new()
+			arr_lbl.text = "➜"
+			arr_lbl.add_theme_font_size_override("font_size", 10)
+			arr_lbl.add_theme_color_override("font_color", Color("#69F0AE") if any_unlocked else Color("#94A3B8"))
+			evo_mini_box.add_child(arr_lbl)
+
+			var to_tex = GameData.get_pokemon_texture(str(to_cat.get("texture_path", "")))
+			if to_tex:
+				var evo_ico = TextureRect.new()
+				evo_ico.custom_minimum_size = Vector2(22, 22)
+				evo_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				evo_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				evo_ico.texture = to_tex
+				evo_ico.tooltip_text = str(opt0.get("to_name", ""))
+				if not any_unlocked:
+					evo_ico.modulate = Color(0.45, 0.45, 0.50, 0.85)
+				evo_mini_box.add_child(evo_ico)
+			exp_row.add_child(evo_mini_box)
+
 		vbox.add_child(exp_row)
-		
-		# Status Row
-		var status_row = HBoxContainer.new()
-		status_row.add_theme_constant_override("separation", 6)
-		var stat_lbl = Label.new()
-		stat_lbl.add_theme_font_size_override("font_size", 10)
-		if p_cur_hp <= 0:
-			top_lbl.modulate = Color(0.6, 0.6, 0.6)
-			stat_lbl.text = "💀 Fainted (Needs Revive)"
-			stat_lbl.add_theme_color_override("font_color", Color("#EF5350"))
-		elif int(p.get("burn_turns", 0)) > 0 or bool(p.get("is_poisoned", false)):
-			var s_list = []
-			if int(p.get("burn_turns", 0)) > 0: s_list.append("🔥 Burned (%d)" % int(p.get("burn_turns", 0)))
-			if bool(p.get("is_poisoned", false)): s_list.append("🟣 Poisoned")
-			stat_lbl.text = ", ".join(s_list)
-			stat_lbl.add_theme_color_override("font_color", Color("#FFA726"))
-		else:
-			stat_lbl.text = "💚 Healthy"
-			stat_lbl.add_theme_color_override("font_color", Color("#81C784"))
-		status_row.add_child(stat_lbl)
-		vbox.add_child(status_row)
-		
-		# 3. Actions (Evolve, Inspect & Order)
-		var card_btns_vbox = VBoxContainer.new()
-		card_btns_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		card_btns_vbox.add_theme_constant_override("separation", 4)
-		card_btns_vbox.custom_minimum_size = Vector2(104, 0)
-		card_hbox.add_child(card_btns_vbox)
-		
-		# 3.0 Evolve Button (Interactive Camp Evolution with Stones)
-		if GameData.campaign_submode != "CHAOS" and req_exp > 0 and not evo_opts.is_empty() and cur_exp >= req_exp and int(p.get("current_hp", 0)) > 0:
+
+		# 3. Compact Horizontal Action Bar UNDER the HP/EXP bars (saves height & horizontal width!)
+		var actions_row = HBoxContainer.new()
+		actions_row.name = "CardActionsRow"
+		actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions_row.add_theme_constant_override("separation", 4)
+		card_vbox.add_child(actions_row)
+
+		# 3.0 Evolve Button (when EXP ready & alive)
+		if GameData.campaign_submode != "CHAOS" and req_exp > 0 and not evo_opts.is_empty() and cur_exp >= req_exp and p_cur_hp > 0:
 			var btn_evo = Button.new()
-			btn_evo.custom_minimum_size = Vector2(104, 24)
-			btn_evo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn_evo.custom_minimum_size = Vector2(68, 24)
 			btn_evo.add_theme_font_size_override("font_size", 10)
 			var evo_check = GameData.can_evolve_campaign_pokemon_with_option(i)
 			var ready_now = bool(evo_check.get("can_evolve", false))
-			btn_evo.text = "✨ Evolve!" if ready_now else "✨ Evolve"
+			btn_evo.text = "✨ Evo!" if ready_now else "✨ Evo"
 			if ready_now:
 				_apply_compact_order_button_style(btn_evo, Color(0.20, 0.72, 0.38), Color(0.35, 0.95, 0.55), false)
 				btn_evo.add_theme_color_override("font_color", Color("#FFF59D"))
@@ -6871,45 +6907,35 @@ func update_campaign_ui() -> void:
 				btn_evo.add_theme_color_override("font_color", Color("#FFE082"))
 			var evo_team_idx = i
 			btn_evo.pressed.connect(func(): _open_camp_evolution_selector(evo_team_idx))
-			card_btns_vbox.add_child(btn_evo)
-		
-		# 3.1 Inspect Button
-		var btn_status = Button.new()
-		btn_status.custom_minimum_size = Vector2(104, 24)
-		btn_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn_status.add_theme_font_size_override("font_size", 10)
-		btn_status.text = "🔍 Inspect"
-		_apply_compact_order_button_style(btn_status, Color(0.20, 0.50, 0.70), Color(0.35, 0.75, 0.95), false)
-		var target_p = p
-		btn_status.pressed.connect(func(): _open_camp_pokemon_inspector(target_p))
-		card_btns_vbox.add_child(btn_status)
-		
-		# 3.1.5 Quick Heal / Revive Button if damaged
+			actions_row.add_child(btn_evo)
+
+		# 3.1 Quick Heal / Revive Button (right under HP bar!)
 		var c_inv = GameData.get_active_campaign_inventory()
 		var has_heals = (c_inv.get("potion", 0) > 0 or c_inv.get("super_potion", 0) > 0 or c_inv.get("hyper_potion", 0) > 0 or c_inv.get("revive", 0) > 0)
 		if p_cur_hp < p_max_hp and has_heals:
 			var btn_quick_heal = Button.new()
-			btn_quick_heal.custom_minimum_size = Vector2(104, 24)
-			btn_quick_heal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn_quick_heal.custom_minimum_size = Vector2(72, 24)
 			btn_quick_heal.add_theme_font_size_override("font_size", 10)
 			var is_p_ko = (p_cur_hp <= 0)
 			if is_p_ko:
-				btn_quick_heal.text = "❤️ Revive"
+				btn_quick_heal.text = "❤️ Revivir" if is_es_camp else "❤️ Revive"
 				_apply_compact_order_button_style(btn_quick_heal, Color(0.70, 0.25, 0.25), Color(0.95, 0.40, 0.40), false)
 			else:
-				btn_quick_heal.text = "🧪 Curar" if GameData.is_spanish() else "🧪 Heal"
+				btn_quick_heal.text = "🧪 Curar" if is_es_camp else "🧪 Heal"
 				_apply_compact_order_button_style(btn_quick_heal, Color(0.18, 0.55, 0.35), Color(0.30, 0.85, 0.55), false)
 			btn_quick_heal.pressed.connect(func():
 				_on_camp_bag_pressed()
 				var target_it = "revive" if is_p_ko else ("potion" if c_inv.get("potion", 0) > 0 else ("super_potion" if c_inv.get("super_potion", 0) > 0 else "hyper_potion"))
 				_show_camp_bag_targets(target_it)
 			)
-			card_btns_vbox.add_child(btn_quick_heal)
-		
-		# 3.2 Held Item Button
+			actions_row.add_child(btn_quick_heal)
+
+		# 3.2 Held Item Button (flex width with clip_text so it never overflows)
 		var btn_held = Button.new()
-		btn_held.custom_minimum_size = Vector2(104, 24)
 		btn_held.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_held.custom_minimum_size = Vector2(0, 24)
+		btn_held.clip_text = true
+		btn_held.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn_held.add_theme_font_size_override("font_size", 10)
 		if h_item_id != "":
 			btn_held.text = "🎒 %s" % GameData.get_item_display_name(h_item_id)
@@ -6921,21 +6947,27 @@ func update_campaign_ui() -> void:
 			btn_held.add_theme_color_override("font_color", Color("#B0BEC5"))
 		var held_team_idx = i
 		btn_held.pressed.connect(func(): _open_camp_held_item_picker_for_pkmn(held_team_idx))
-		card_btns_vbox.add_child(btn_held)
-		
-		# 3.2 Order Controls (Leader / Bench)
+		actions_row.add_child(btn_held)
+
+		# 3.3 Compact Inspect Button
+		var btn_status = Button.new()
+		btn_status.custom_minimum_size = Vector2(30, 24)
+		btn_status.add_theme_font_size_override("font_size", 11)
+		btn_status.text = "🔍"
+		btn_status.tooltip_text = GameData.tr_text("Inspect Pokémon", "Ver detalles")
+		_apply_compact_order_button_style(btn_status, Color(0.20, 0.50, 0.70), Color(0.35, 0.75, 0.95), false)
+		var target_p = p
+		btn_status.pressed.connect(func(): _open_camp_pokemon_inspector(target_p))
+		actions_row.add_child(btn_status)
+
+		# 3.4 Compact Order Controls (Leader / Bench / Up / Down)
 		if cur_team.size() > 1:
-			var order_hbox = HBoxContainer.new()
-			order_hbox.add_theme_constant_override("separation", 4)
-			order_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var cur_idx = i
 			var is_fainted = (p_cur_hp <= 0)
-			
 			if is_leader:
 				var btn_demote = Button.new()
-				btn_demote.text = "▼ To Bench"
-				btn_demote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				btn_demote.custom_minimum_size = Vector2(104, 22)
+				btn_demote.text = "▼ Banca" if is_es_camp else "▼ Bench"
+				btn_demote.custom_minimum_size = Vector2(66, 24)
 				btn_demote.add_theme_font_size_override("font_size", 10)
 				_apply_compact_order_button_style(btn_demote, Color(0.28, 0.35, 0.45), Color(0.45, 0.55, 0.70), false)
 				btn_demote.pressed.connect(func():
@@ -6943,14 +6975,14 @@ func update_campaign_ui() -> void:
 						GameData.play_combat_sfx("click")
 						update_campaign_ui()
 				)
-				order_hbox.add_child(btn_demote)
+				actions_row.add_child(btn_demote)
 			else:
 				var has_down = (cur_idx < cur_team.size() - 1)
 				var btn_lead = Button.new()
-				btn_lead.text = "👑 Leader"
-				btn_lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				btn_lead.custom_minimum_size = Vector2(48 if has_down else 74, 22)
-				btn_lead.add_theme_font_size_override("font_size", 10)
+				btn_lead.text = "👑"
+				btn_lead.tooltip_text = GameData.tr_text("Set as Leader", "Poner como Líder")
+				btn_lead.custom_minimum_size = Vector2(30, 24)
+				btn_lead.add_theme_font_size_override("font_size", 11)
 				if is_fainted:
 					btn_lead.disabled = true
 					_apply_compact_order_button_style(btn_lead, Color(0.20, 0.20, 0.20), Color(0.35, 0.35, 0.35), true)
@@ -6961,11 +6993,11 @@ func update_campaign_ui() -> void:
 							GameData.play_combat_sfx("click")
 							update_campaign_ui()
 					)
-				order_hbox.add_child(btn_lead)
-				
+				actions_row.add_child(btn_lead)
+
 				var btn_up = Button.new()
 				btn_up.text = "▲"
-				btn_up.custom_minimum_size = Vector2(25, 22)
+				btn_up.custom_minimum_size = Vector2(24, 24)
 				btn_up.add_theme_font_size_override("font_size", 10)
 				if cur_idx == 1 and is_fainted:
 					btn_up.disabled = true
@@ -6977,12 +7009,12 @@ func update_campaign_ui() -> void:
 							GameData.play_combat_sfx("click")
 							update_campaign_ui()
 					)
-				order_hbox.add_child(btn_up)
-				
+				actions_row.add_child(btn_up)
+
 				if has_down:
 					var btn_down = Button.new()
 					btn_down.text = "▼"
-					btn_down.custom_minimum_size = Vector2(25, 22)
+					btn_down.custom_minimum_size = Vector2(24, 24)
 					btn_down.add_theme_font_size_override("font_size", 10)
 					_apply_compact_order_button_style(btn_down, Color(0.22, 0.38, 0.50), Color(0.35, 0.60, 0.80), false)
 					btn_down.pressed.connect(func():
@@ -6990,11 +7022,27 @@ func update_campaign_ui() -> void:
 							GameData.play_combat_sfx("click")
 							update_campaign_ui()
 					)
-					order_hbox.add_child(btn_down)
-					
-			card_btns_vbox.add_child(order_hbox)
-		
+					actions_row.add_child(btn_down)
+
 		campaign_team_list.add_child(item_panel)
+	_UIStyle.enforce_modal_readability(campaign_modal, 13, 12)
+
+func _setup_all_modals_readability() -> void:
+	for child in get_children():
+		if child is Control and _is_readability_target_modal(child):
+			_UIStyle.attach_auto_readability(child, 13, 12)
+	if not child_entered_tree.is_connected(_on_menu_child_entered_readability):
+		child_entered_tree.connect(_on_menu_child_entered_readability)
+
+func _is_readability_target_modal(node: Node) -> bool:
+	if not (node is Control):
+		return false
+	var n: String = str(node.name).to_lower()
+	return ("modal" in n) or ("popup" in n) or ("dialog" in n) or ("guide" in n) or ("tip" in n) or ("leaderboard" in n) or ("capture" in n) or ("rooms" in n)
+
+func _on_menu_child_entered_readability(node: Node) -> void:
+	if _is_readability_target_modal(node):
+		_UIStyle.attach_auto_readability(node as Control, 13, 12)
 
 func _apply_compact_order_button_style(btn: Button, border_col: Color, hover_col: Color, is_disabled: bool = false) -> void:
 	if not btn:
@@ -21191,6 +21239,8 @@ func _refresh_online_tourney_ui() -> void:
 		_render_tourney_bracket_view()
 	else:
 		_render_tourney_camp_view()
+	if online_tourney_modal:
+		_UIStyle.enforce_modal_readability(online_tourney_modal, 13, 12)
 
 func _render_tourney_entry_view() -> void:
 	tourney_title_lbl.text = GameData.tr_text("🏆 ONLINE TOURNEY • REGISTRATION", "🏆 TORNEO ONLINE • REGISTRO")
@@ -22935,6 +22985,8 @@ func _render_notification_center() -> void:
 			row.add_child(act_btn)
 
 		_notif_center_list_vbox.add_child(card)
+	if _notif_center_modal:
+		_UIStyle.enforce_modal_readability(_notif_center_modal, 13, 12)
 
 func _setup_settings_scroll_and_notif_panel() -> void:
 	var settings_box = get_node_or_null("SettingsModal/SettingsBox")

@@ -383,6 +383,7 @@ func refresh_ui() -> void:
 			btn_jn.text = "🤝 Unirse" if is_es else "🤝 Join"
 	else:
 		_refresh_camp_ui()
+	_UIStyle.enforce_modal_readability(self, 13, 12)
 
 func _refresh_camp_ui() -> void:
 	var is_es = GameData.is_spanish()
@@ -404,8 +405,7 @@ func _refresh_camp_ui() -> void:
 	var camp_diff_lbl = _camp_box.find_child("CoopCampDiffLbl", true, false) as Label
 	if camp_diff_lbl:
 		var r_diff = GameData.normalize_difficulty(GameData.active_run_difficulty)
-		var r_badge = GameData.get_difficulty_badge_short(r_diff)
-		camp_diff_lbl.text = ("🔒 Dificultad de la Sala: %s" if is_es else "🔒 Room Difficulty: %s") % r_badge
+		camp_diff_lbl.text = GameData.get_difficulty_display_name(r_diff)
 		camp_diff_lbl.add_theme_color_override("font_color", GameData.get_difficulty_color(r_diff))
 
 	var btn_copy = _camp_box.find_child("BtnCopyCode", true, false) as Button
