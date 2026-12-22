@@ -660,7 +660,7 @@ var team_card_views_map: Dictionary = {} # id -> Dictionary de vistas del grid
 # Pestañas por región + buscador (Selección de equipo y Colección)
 const REGION_TAB_IDS: Array = ["KANTO", "JOHTO", "HOENN", "SINNOH", "ALL"]
 const REGION_TAB_LABELS: Dictionary = {"KANTO": "Kanto", "JOHTO": "Johto", "HOENN": "Hoenn", "SINNOH": "Sinnoh", "ALL": "All"}
-var team_filter_region: String = "ALL"
+var team_filter_region: String = "KANTO"
 var team_filter_favorites_only: bool = false
 var btn_team_fav_filter: Button = null
 var team_search_query: String = ""
@@ -6136,6 +6136,8 @@ func open_team_select_for_campaign() -> void:
 						if selected_player_ids.size() - 1 < 3:
 							selected_player_held_items[selected_player_ids.size() - 1] = str(p.get("held_item", ""))
 	# If starting a fresh run, selected_player_ids is cleanly empty so the player can choose freely
+	if team_filter_region == "ALL":
+		team_filter_region = "KANTO"
 			
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
@@ -9816,6 +9818,8 @@ func _on_quick_battle_pressed() -> void:
 	current_team_tab = "PLAYER"
 	btn_tab_player.button_pressed = true
 	btn_tab_enemy.button_pressed = false
+	if team_filter_region == "ALL":
+		team_filter_region = "KANTO"
 	
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
@@ -9996,6 +10000,24 @@ func build_team_select_cards_grid() -> void:
 		pool = allowed_pool
 	# Pestañas por región + buscador por nombre / Nº Pokédex
 	team_region_pool_cache = pool
+	# Si la región por defecto (ej. KANTO) no tiene cartas en este modo y no hay búsqueda/favoritos,
+	# cambiar automáticamente a la primera región que sí tenga cartas para evitar una vista vacía.
+	if team_filter_region != "ALL" and team_search_query.strip_edges().is_empty() and not team_filter_favorites_only and not pool.is_empty():
+		var has_active_reg := false
+		for c in pool:
+			if _get_card_region_key(c) == team_filter_region:
+				has_active_reg = true
+				break
+		if not has_active_reg:
+			for fallback_reg in ["KANTO", "JOHTO", "HOENN", "SINNOH"]:
+				var found_fb := false
+				for c in pool:
+					if _get_card_region_key(c) == fallback_reg:
+						found_fb = true
+						break
+				if found_fb:
+					team_filter_region = fallback_reg
+					break
 	var filtered_pool: Array = []
 	for c in pool:
 		var cid = int(c.get("id", -1))
@@ -11486,6 +11508,8 @@ func _open_team_select_for_online() -> void:
 	if _team_diff_selector_node:
 		_team_diff_selector_node.visible = false
 	current_team_tab = "PLAYER"
+	if team_filter_region == "ALL":
+		team_filter_region = "KANTO"
 	build_team_select_cards_grid()
 	update_team_select_ui()
 	online_lobby_modal.visible = false
@@ -16990,16 +17014,18 @@ func _show_login_screen() -> void:
 						CloudSync.load_profile_from_cloud(rem_email, func(ok: bool, data: Dictionary, _msg: String):
 							btn_login_play.disabled = false
 							if ok:
+								var alias_repaired := false
 								var prof = data.get("profile", {})
 								var cloud_alias = str(prof.get("trainer_alias", prof.get("name", ""))).strip_edges()
 								if (cloud_alias.is_empty() or cloud_alias == "Trainer") and not GameData.profile_name.is_empty() and GameData.profile_name != "Trainer":
 									data["profile"]["trainer_alias"] = GameData.profile_name
 									data["profile"]["name"] = GameData.profile_name
-								GameData.apply_save_dict(data)
+									alias_repaired = true
+								GameData.apply_save_dict(data, false, true)
 								GameData.profile_email = rem_email
 								GameData.profile_cloud_key = rem_email
 								GameData.profile_auth_provider = "Google Cloud"
-								GameData.save_profile()
+								GameData.save_profile(alias_repaired, false)
 								GameData.session_entered_lobby = true
 								login_modal.visible = false
 								_update_lobby_header_badge()
@@ -17029,18 +17055,105 @@ func _show_login_screen() -> void:
 		btn_login_cloud.text = "🔑  LOG IN WITH GOOGLE\n(Restore Cloud Progress)"
 		btn_sign_up_google.text = "🌐  REGISTER GOOGLE ACCOUNT\n(Cloud Sync & Backup)"
 
-func _on_login_play_pressed() -> void:
-	var is_brand_new = not GameData.has_saved_profile()
-	if is_brand_new:
-		GameData.create_new_profile("Trainer", "Guest")
+func _enter_lobby_after_login(should_save: bool = true) -> void:
 	GameData.session_entered_lobby = true
 	login_modal.visible = false
 	_update_lobby_header_badge()
-	GameData.save_profile()
+	if should_save:
+		GameData.save_profile()
 	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
 		_start_tutorial_flow_or_settings()
 	elif GameData.can_claim_welcome_gift():
 		_show_welcome_notification()
+	else:
+		_check_pending_achievement_notifications()
+
+func _on_login_play_pressed() -> void:
+	var is_brand_new = not GameData.has_saved_profile()
+	if is_brand_new:
+		GameData.create_new_profile("Trainer", "Guest")
+		_enter_lobby_after_login(true)
+		return
+
+	# Si el perfil local está vinculado a Google Cloud, verificar primero Firestore antes de entrar
+	# para descargar progreso más reciente de otro dispositivo (ej. Android -> PC) sin sobrescribir la nube.
+	var cloud_key: String = GameData.profile_email.strip_edges()
+	if cloud_key.is_empty():
+		cloud_key = GameData.profile_cloud_key.strip_edges()
+	if GameData.profile_auth_provider.begins_with("Google") and not cloud_key.is_empty() and CloudSync and not CloudSync.is_loading:
+		var prev_btn_txt: String = btn_login_play.text if btn_login_play else ""
+		if btn_login_play:
+			btn_login_play.disabled = true
+			btn_login_play.text = "⏳ " + GameData.tr_text("Syncing with Cloud...", "Sincronizando con la Nube...")
+		var local_unix: int = GameData.profile_last_active_unix
+		var local_iso: String = GameData.profile_last_activity_at
+		var local_ach_cnt: int = GameData.unlocked_achievements.size()
+		var local_battles: int = GameData.stats_battles_total
+		var local_cards: int = GameData.player_unlocked_ids.size()
+		CloudSync.load_profile_from_cloud(cloud_key, func(ok: bool, data: Dictionary, _msg: String):
+			if btn_login_play:
+				btn_login_play.disabled = false
+				btn_login_play.text = prev_btn_txt
+			if ok and typeof(data) == TYPE_DICTIONARY and not data.is_empty():
+				var c_prof = data.get("profile", {})
+				var cloud_unix: int = int(c_prof.get("last_active_unix", 0))
+				var cloud_iso: String = str(c_prof.get("last_activity_at", ""))
+				var c_ach = data.get("achievements", {}).get("unlocked", [])
+				var cloud_ach_cnt: int = c_ach.size() if typeof(c_ach) == TYPE_ARRAY else 0
+				var c_st = data.get("stats", {})
+				var cloud_battles: int = int(c_st.get("battles_total", 0))
+				var c_col = data.get("collection", {}).get("unlocked_ids", [])
+				var cloud_cards: int = c_col.size() if typeof(c_col) == TYPE_ARRAY else 0
+
+				var cloud_is_newer: bool = false
+				if cloud_unix > 0 and local_unix > 0:
+					cloud_is_newer = (cloud_unix > local_unix)
+				elif cloud_unix > 0 and local_unix <= 0:
+					cloud_is_newer = true
+				elif not cloud_iso.is_empty() and not local_iso.is_empty():
+					cloud_is_newer = (cloud_iso > local_iso)
+				else:
+					cloud_is_newer = (cloud_battles > local_battles or cloud_cards > local_cards or cloud_ach_cnt > local_ach_cnt)
+
+				if cloud_is_newer:
+					GameData.apply_save_dict(data, false, true)
+					if cloud_key.contains("@"):
+						GameData.profile_email = cloud_key
+					GameData.profile_cloud_key = cloud_key
+					GameData.profile_auth_provider = "Google Cloud"
+					GameData.save_profile(false, false)
+					refresh_cards_data_from_catalog()
+					print("[Main] Auto-synced newer Cloud profile on Continue (%s | cloud_unix=%d > local_unix=%d)" % [cloud_key, cloud_unix, local_unix])
+					_enter_lobby_after_login(false)
+				else:
+					# Local es igual o más reciente: fusionar en silencio los logros que ya estén en nube
+					# y descartar de pending_notifications cualquier logro ya desbloqueado en nube.
+					if typeof(c_ach) == TYPE_ARRAY:
+						var cloud_ach_set := {}
+						var merged_any := false
+						for ach_id in c_ach:
+							var aid := str(ach_id)
+							if not aid.is_empty():
+								cloud_ach_set[aid] = true
+								if not (aid in GameData.unlocked_achievements):
+									GameData.unlocked_achievements.append(aid)
+									merged_any = true
+						for i in range(GameData.pending_achievement_notifications.size() - 1, -1, -1):
+							if cloud_ach_set.has(GameData.pending_achievement_notifications[i]):
+								GameData.pending_achievement_notifications.remove_at(i)
+								merged_any = true
+						if merged_any:
+							GameData.save_profile(false, false)
+					# Solo subir si local realmente es más reciente que la nube
+					var local_is_strictly_newer: bool = (local_unix > cloud_unix and cloud_unix > 0) or (local_battles > cloud_battles) or (local_cards > cloud_cards)
+					_enter_lobby_after_login(local_is_strictly_newer)
+			else:
+				# Sin red o error temporal: entrar con el perfil local sin pisar la nube
+				_enter_lobby_after_login(false)
+		)
+		return
+
+	_enter_lobby_after_login(true)
 
 func _launch_google_browser_oauth() -> void:
 	if cloud_feedback_lbl:
@@ -17125,20 +17238,23 @@ func _on_google_oauth_completed(success: bool, email: String, display_name: Stri
 			
 		if exists:
 			# Existing account in Google Cloud -> Load and enter
+			var alias_repaired := false
 			var prof = cloud_data.get("profile", {})
 			var cloud_alias = str(prof.get("trainer_alias", prof.get("name", ""))).strip_edges()
 			if (cloud_alias.is_empty() or cloud_alias == "Trainer") and not GameData.profile_name.is_empty() and GameData.profile_name != "Trainer":
 				cloud_data["profile"]["trainer_alias"] = GameData.profile_name
 				cloud_data["profile"]["name"] = GameData.profile_name
+				alias_repaired = true
 			elif (cloud_alias.is_empty() or cloud_alias == "Trainer") and not display_name.is_empty() and display_name != "Trainer":
 				cloud_data["profile"]["trainer_alias"] = display_name
 				cloud_data["profile"]["name"] = display_name
+				alias_repaired = true
 				
-			GameData.apply_save_dict(cloud_data)
+			GameData.apply_save_dict(cloud_data, false, true)
 			GameData.profile_email = email
 			GameData.profile_cloud_key = email
 			GameData.profile_auth_provider = "Google Cloud"
-			GameData.save_profile()
+			GameData.save_profile(alias_repaired, false)
 			if OS.has_feature("web") and ClassDB.class_exists("JavaScriptBridge"):
 				JavaScriptBridge.eval("if (window.saveRememberedCloudUser) { window.saveRememberedCloudUser('%s', '%s'); }" % [email.c_escape(), GameData.profile_name.c_escape()])
 			GameData.session_entered_lobby = true
@@ -17556,19 +17672,22 @@ func _load_cloud_profile_and_enter(email: String, is_authenticated: bool = false
 	CloudSync.load_profile_from_cloud(email, func(success: bool, data: Dictionary, msg: String):
 		btn_cloud_confirm.disabled = false
 		if success:
+			var alias_repaired := false
 			var prof = data.get("profile", {})
 			var cloud_alias = str(prof.get("trainer_alias", prof.get("name", ""))).strip_edges()
 			if (cloud_alias.is_empty() or cloud_alias == "Trainer") and not GameData.profile_name.is_empty() and GameData.profile_name != "Trainer":
 				data["profile"]["trainer_alias"] = GameData.profile_name
 				data["profile"]["name"] = GameData.profile_name
+				alias_repaired = true
 			elif (cloud_alias.is_empty() or cloud_alias == "Trainer") and not preferred_alias.is_empty() and preferred_alias != "Trainer":
 				data["profile"]["trainer_alias"] = preferred_alias
 				data["profile"]["name"] = preferred_alias
-			GameData.apply_save_dict(data)
+				alias_repaired = true
+			GameData.apply_save_dict(data, false, true)
 			GameData.profile_email = email
 			GameData.profile_cloud_key = email
 			GameData.profile_auth_provider = "Google Cloud"
-			GameData.save_profile()
+			GameData.save_profile(alias_repaired, false)
 			if OS.has_feature("web") and ClassDB.class_exists("JavaScriptBridge"):
 				JavaScriptBridge.eval("if (window.saveRememberedCloudUser) { window.saveRememberedCloudUser('%s', '%s'); }" % [email.c_escape(), GameData.profile_name.c_escape()])
 			GameData.session_entered_lobby = true
@@ -21041,6 +21160,8 @@ func _open_team_select_for_online_coop() -> void:
 		qb_mode_row.visible = false
 	if _team_diff_selector_node:
 		_team_diff_selector_node.visible = false
+	if team_filter_region == "ALL":
+		team_filter_region = "KANTO"
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
 	update_team_select_ui()
@@ -21088,6 +21209,8 @@ func _open_team_select_for_online_tourney() -> void:
 		qb_mode_row.visible = false
 	if _team_diff_selector_node:
 		_team_diff_selector_node.visible = false
+	if team_filter_region == "ALL":
+		team_filter_region = "KANTO"
 	update_team_sort_buttons_ui()
 	build_team_select_cards_grid()
 	update_team_select_ui()

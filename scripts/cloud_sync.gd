@@ -98,6 +98,11 @@ func parse_trainer_doc_to_save_data(fields: Dictionary) -> Dictionary:
 	var root_updated = str(fields.get("last_activity_at", fields.get("updated_at", {})).get("stringValue", "")).strip_edges()
 	if not root_updated.is_empty():
 		save_data["profile"]["last_activity_at"] = root_updated
+	if fields.has("last_active_unix"):
+		var root_unix = int(fields["last_active_unix"].get("integerValue", 0))
+		var existing_unix = int(save_data["profile"].get("last_active_unix", 0))
+		if root_unix > existing_unix:
+			save_data["profile"]["last_active_unix"] = root_unix
 		
 	# Extraer oro de la raíz si existe
 	if fields.has("gold"):
@@ -344,8 +349,19 @@ func save_profile_to_cloud(account_key: String, save_dict: Dictionary, callback:
 	var doc_id = sanitize_account_key(account_key)
 	var url = "%s/%s?key=%s" % [FIRESTORE_BASE_URL, doc_id, API_KEY]
 	
-	var json_str = JSON.stringify(save_dict)
-	var prof = save_dict.get("profile", {})
+	var now_iso = Time.get_datetime_string_from_system(true)
+	var now_unix = int(Time.get_unix_time_from_system())
+	# Clonar save_dict para limpiar colas puramente locales de UI (como pending_notifications)
+	# antes de persistir en Firestore y evitar que salten popups repetidos en otro dispositivo.
+	var cloud_save_dict: Dictionary = save_dict.duplicate(true)
+	if cloud_save_dict.has("achievements") and typeof(cloud_save_dict["achievements"]) == TYPE_DICTIONARY:
+		cloud_save_dict["achievements"]["pending_notifications"] = []
+	if cloud_save_dict.has("profile") and typeof(cloud_save_dict["profile"]) == TYPE_DICTIONARY:
+		var p_unix = int(cloud_save_dict["profile"].get("last_active_unix", 0))
+		if p_unix <= 0:
+			cloud_save_dict["profile"]["last_active_unix"] = now_unix
+	var json_str = JSON.stringify(cloud_save_dict)
+	var prof = cloud_save_dict.get("profile", {})
 	var p_name = str(prof.get("trainer_alias", prof.get("name", ""))).strip_edges()
 	if p_name.is_empty() or p_name == "Trainer":
 		if GameData and not GameData.profile_name.is_empty() and GameData.profile_name != "Trainer":
@@ -356,19 +372,17 @@ func save_profile_to_cloud(account_key: String, save_dict: Dictionary, callback:
 	if p_email.is_empty() and account_key.contains("@"):
 		p_email = account_key
 	var p_id = str(prof.get("id", "PKMN-000000"))
-	var diamonds = int(save_dict.get("economy", {}).get("diamonds", 0))
-	var candies = int(save_dict.get("economy", {}).get("rare_candies", 0))
-	var gold = int(save_dict.get("economy", {}).get("gold", save_dict.get("campaign", {}).get("gold", 0)))
-	var now_iso = Time.get_datetime_string_from_system(true)
-	var now_unix = int(Time.get_unix_time_from_system())
+	var diamonds = int(cloud_save_dict.get("economy", {}).get("diamonds", 0))
+	var candies = int(cloud_save_dict.get("economy", {}).get("rare_candies", 0))
+	var gold = int(cloud_save_dict.get("economy", {}).get("gold", cloud_save_dict.get("campaign", {}).get("gold", 0)))
 	
-	var comp_eps = save_dict.get("adventure", {}).get("completed_episodes", [])
+	var comp_eps = cloud_save_dict.get("adventure", {}).get("completed_episodes", [])
 	var eps_array_vals: Array = []
 	if typeof(comp_eps) == TYPE_ARRAY:
 		for ep in comp_eps:
 			eps_array_vals.append({ "integerValue": int(ep) })
 
-	var lb_entry = GameData.extract_leaderboard_entry_from_save_dict(save_dict, doc_id)
+	var lb_entry = GameData.extract_leaderboard_entry_from_save_dict(cloud_save_dict, doc_id)
 
 	var payload = {
 		"fields": {

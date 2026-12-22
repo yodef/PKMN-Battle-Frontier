@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.75"
+const GAME_VERSION: String = "v0.9.8"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -2473,14 +2473,14 @@ func get_achievement_progress(ach_id: String) -> Dictionary:
 		"percent": pct
 	}
 
-func unlock_achievement(ach_id: String) -> bool:
+func unlock_achievement(ach_id: String, silent_sync: bool = false, trigger_save: bool = true) -> bool:
 	if ach_id in unlocked_achievements:
 		return false
 	var ach = get_achievement_def(ach_id)
 	if ach.is_empty():
 		return false
 	unlocked_achievements.append(ach_id)
-	if not (ach_id in pending_achievement_notifications):
+	if not silent_sync and not (ach_id in pending_achievement_notifications):
 		pending_achievement_notifications.append(ach_id)
 	
 	var rew_type = ach.get("reward_type", "")
@@ -2492,25 +2492,27 @@ func unlock_achievement(ach_id: String) -> bool:
 		campaign_inventory["exp_share"] = 1
 		adventure_inventory["exp_share"] = 1
 		chaos_inventory["exp_share"] = 1
-	elif rew_type == "gold":
-		add_active_campaign_gold(rew_amount)
-	elif rew_type == "diamonds":
-		player_diamonds += rew_amount
-		diamonds_changed.emit(player_diamonds)
-	elif rew_type == "starter_pack":
-		player_diamonds += rew_amount
-		var rew_gold = int(ach.get("reward_gold", 20))
-		if rew_gold > 0:
-			add_active_campaign_gold(rew_gold)
-		diamonds_changed.emit(player_diamonds)
-	elif rew_type == "rare_candies":
-		player_rare_candies += rew_amount
-		rare_candies_changed.emit(player_rare_candies)
+	elif not silent_sync:
+		if rew_type == "gold":
+			add_active_campaign_gold(rew_amount)
+		elif rew_type == "diamonds":
+			player_diamonds += rew_amount
+			diamonds_changed.emit(player_diamonds)
+		elif rew_type == "starter_pack":
+			player_diamonds += rew_amount
+			var rew_gold = int(ach.get("reward_gold", 20))
+			if rew_gold > 0:
+				add_active_campaign_gold(rew_gold)
+			diamonds_changed.emit(player_diamonds)
+		elif rew_type == "rare_candies":
+			player_rare_candies += rew_amount
+			rare_candies_changed.emit(player_rare_candies)
 		
-	save_profile()
+	if trigger_save:
+		save_profile()
 	return true
 
-func check_all_achievements() -> Array[String]:
+func check_all_achievements(silent_sync: bool = false, trigger_save: bool = true) -> Array[String]:
 	var newly_unlocked: Array[String] = []
 	for ach in ACHIEVEMENTS_DEF:
 		var ach_id = str(ach.get("id", ""))
@@ -2545,7 +2547,7 @@ func check_all_achievements() -> Array[String]:
 			is_met = (profile_is_pioneer and is_v1_launch_active())
 			
 		if is_met:
-			if unlock_achievement(ach_id):
+			if unlock_achievement(ach_id, silent_sync, trigger_save):
 				newly_unlocked.append(ach_id)
 	return newly_unlocked
 
@@ -5151,7 +5153,7 @@ const DAILY_MISSION_POOL: Array[Dictionary] = [
 	}
 ]
 
-func check_and_update_daily_system() -> void:
+func check_and_update_daily_system(allow_save: bool = true) -> void:
 	var today = Time.get_date_string_from_system()
 	var dirty = false
 	
@@ -5187,7 +5189,8 @@ func check_and_update_daily_system() -> void:
 		dirty = true
 		
 	if dirty:
-		save_profile(true, false)
+		if allow_save:
+			save_profile(true, false)
 		daily_rewards_changed.emit()
 
 func _generate_daily_missions() -> void:
@@ -9834,12 +9837,23 @@ func get_save_dict() -> Dictionary:
 		}
 	}
 
-func apply_save_dict(data: Dictionary, force_v1_check: bool = false) -> bool:
+func apply_save_dict(data: Dictionary, force_v1_check: bool = false, is_cloud_sync: bool = false) -> bool:
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
 		
 	# Cargar perfil
 	var prof = data.get("profile", {})
+	var prev_email_norm := profile_email.strip_edges().to_lower()
+	var prev_id_norm := profile_id.strip_edges()
+	var incoming_email_norm := str(prof.get("email", "")).strip_edges().to_lower()
+	var incoming_id_norm := str(prof.get("id", "")).strip_edges()
+	var is_same_account: bool = (
+		(not prev_email_norm.is_empty() and prev_email_norm == incoming_email_norm)
+		or (not prev_id_norm.is_empty() and prev_id_norm == incoming_id_norm)
+	)
+	var prev_unlocked_achievements: Array[String] = []
+	if is_same_account:
+		prev_unlocked_achievements.assign(unlocked_achievements)
 	var incoming_name = str(prof.get("trainer_alias", prof.get("name", ""))).strip_edges()
 	if incoming_name != "" and incoming_name != "Trainer":
 		profile_name = incoming_name
@@ -10304,21 +10318,31 @@ func apply_save_dict(data: Dictionary, force_v1_check: bool = false) -> bool:
 				daily_missions.append(item)
 	daily_bonus_chest_claimed = bool(daily.get("bonus_chest_claimed", false))
 	
-	check_and_update_daily_system()
+	# No disparar save_profile() en medio de la carga (evita sobrescribir Firestore antes de cargar logros)
+	check_and_update_daily_system(false)
 	
-	# Cargar achievements / logros
+	# Cargar achievements / logros (unión segura si es la misma cuenta para nunca perder logros entre dispositivos)
 	var ach_save = data.get("achievements", {})
 	unlocked_achievements.clear()
+	if is_same_account:
+		for prev_ach_id in prev_unlocked_achievements:
+			if not prev_ach_id.is_empty() and not (prev_ach_id in unlocked_achievements):
+				unlocked_achievements.append(prev_ach_id)
 	var raw_unlocked = ach_save.get("unlocked", [])
 	if raw_unlocked is Array:
 		for ach_id in raw_unlocked:
-			unlocked_achievements.append(str(ach_id))
+			var s_ach := str(ach_id)
+			if not s_ach.is_empty() and not (s_ach in unlocked_achievements):
+				unlocked_achievements.append(s_ach)
 			
 	pending_achievement_notifications.clear()
-	var raw_pending = ach_save.get("pending_notifications", [])
-	if raw_pending is Array:
-		for p_ach in raw_pending:
-			pending_achievement_notifications.append(str(p_ach))
+	if not is_cloud_sync:
+		var raw_pending = ach_save.get("pending_notifications", [])
+		if raw_pending is Array:
+			for p_ach in raw_pending:
+				var sp_ach := str(p_ach)
+				if not sp_ach.is_empty() and not (sp_ach in pending_achievement_notifications) and not get_achievement_def(sp_ach).is_empty():
+					pending_achievement_notifications.append(sp_ach)
 			
 	has_unlocked_exp_share = bool(ach_save.get("has_exp_share", false))
 	if "collect_50_cards" in unlocked_achievements:
@@ -10326,16 +10350,17 @@ func apply_save_dict(data: Dictionary, force_v1_check: bool = false) -> bool:
 	
 	if has_unlocked_exp_share:
 		campaign_inventory["exp_share"] = 1
+		adventure_inventory["exp_share"] = 1
+		chaos_inventory["exp_share"] = 1
 	if has_unlocked_leftovers:
 		campaign_inventory["leftovers"] = 1
 	if has_unlocked_dragon_fang:
 		campaign_inventory["dragon_fang"] = 1
 	if has_unlocked_twisted_spoon:
 		campaign_inventory["twisted_spoon"] = 1
-		adventure_inventory["exp_share"] = 1
-		chaos_inventory["exp_share"] = 1
 		
-	check_all_achievements()
+	# Al sincronizar desde la nube, reconciliar logros en silencio (sin repetir popups ni recompensas, ni guardar a mitad de carga)
+	check_all_achievements(is_cloud_sync, false)
 	
 	# Restaurar timestamps de actividad originales del guardado (evitar que sanitizaciones o rollover de login los pisen)
 	if loaded_act_at != "":

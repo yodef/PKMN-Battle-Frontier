@@ -1120,6 +1120,53 @@ func _test_6_scenes_and_cards(gd) -> void:
 		rd_root.queue_free()
 		await process_frame
 
+		# Verify cross-device Cloud Sync achievement merge: no duplicate popups, no double rewards, exp_share restored
+		var snap_sync_test = gd.get_save_dict()
+		var local_pc_mock = snap_sync_test.duplicate(true)
+		local_pc_mock["profile"]["email"] = "sync_qa@test.com"
+		local_pc_mock["profile"]["id"] = "PKMN-SYNC01"
+		local_pc_mock["economy"]["diamonds"] = 100
+		local_pc_mock["stats"]["battles_won"] = 2
+		local_pc_mock["achievements"] = {
+			"unlocked": ["start_adventure"],
+			"pending_notifications": [],
+			"has_exp_share": false
+		}
+		gd.apply_save_dict(local_pc_mock, false, false)
+
+		var cloud_android_mock = snap_sync_test.duplicate(true)
+		cloud_android_mock["profile"]["email"] = "sync_qa@test.com"
+		cloud_android_mock["profile"]["id"] = "PKMN-SYNC01"
+		cloud_android_mock["economy"]["diamonds"] = 150
+		cloud_android_mock["stats"]["battles_won"] = 30
+		cloud_android_mock["adventure"]["has_twisted_spoon"] = false
+		cloud_android_mock["achievements"] = {
+			"unlocked": ["win_10_battles"],
+			"pending_notifications": ["win_10_battles", "start_adventure"],
+			"has_exp_share": true
+		}
+		gd.apply_save_dict(cloud_android_mock, false, true)
+		if not gd.is_achievement_unlocked("start_adventure") or not gd.is_achievement_unlocked("win_10_battles"):
+			_fail("SCENES", "Cloud sync failed to union local + cloud unlocked_achievements")
+		if not gd.pending_achievement_notifications.is_empty():
+			_fail("SCENES", "Cloud sync replayed pending achievement notifications: %s" % str(gd.pending_achievement_notifications))
+		if gd.player_diamonds != 150:
+			_fail("SCENES", "Cloud sync double-granted achievement diamond rewards: expected 150, got %d" % gd.player_diamonds)
+		if int(gd.adventure_inventory.get("exp_share", 0)) != 1 or int(gd.chaos_inventory.get("exp_share", 0)) != 1:
+			_fail("SCENES", "has_unlocked_exp_share did not populate adventure/chaos inventories independently of twisted_spoon")
+
+		var cs_node = root.get_node_or_null("CloudSync")
+		if cs_node:
+			var parsed_doc = cs_node.parse_trainer_doc_to_save_data({
+				"email": {"stringValue": "sync_qa@test.com"},
+				"trainer_alias": {"stringValue": "SyncHero"},
+				"last_active_unix": {"integerValue": 1800000123},
+				"save_json": {"stringValue": "{\"profile\":{\"last_active_unix\":1700000000}}"}
+			})
+			if int(parsed_doc.get("profile", {}).get("last_active_unix", 0)) != 1800000123:
+				_fail("SCENES", "CloudSync.parse_trainer_doc_to_save_data failed to prefer newer root last_active_unix")
+		gd.apply_save_dict(snap_sync_test, false, true)
+
 	if errors.size() == before:
 		passed_suites += 1
 	print("[6/6] Scenes, Co-op 2v2 Doubles Arena & 18-Type Card Rendering: OK")
