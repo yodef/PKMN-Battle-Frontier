@@ -329,8 +329,10 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 		var k: String = str(sp["key"])
 		var b := Button.new()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 42)
+		b.custom_minimum_size = Vector2(0, 44)
 		b.add_theme_font_size_override("font_size", 12)
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
 			if bool(state["locked"]):
@@ -348,8 +350,29 @@ static func build_difficulty_selector(locked: bool = false, locked_diff: String 
 	refresh_fn.call()
 	return {"root": box, "refresh": refresh_fn}
 
-## Enforces a consistent, comfortable mobile typography floor across any modal subtree
+## Helper: prevents enlarged labels/buttons from pushing modal HBox/VBox containers wider than 540px.
+static func _guard_horizontal_overflow(ctrl: Control) -> void:
+	if ctrl is Label:
+		var lbl := ctrl as Label
+		if lbl.autowrap_mode == TextServer.AUTOWRAP_OFF and not lbl.clip_text:
+			var p := lbl.get_parent()
+			if (lbl.size_flags_horizontal & Control.SIZE_EXPAND) != 0:
+				if p is HBoxContainer:
+					lbl.clip_text = true
+					lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				else:
+					lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			elif (p is VBoxContainer or p is MarginContainer or p is PanelContainer) and lbl.custom_minimum_size.x <= 0.0 and lbl.text.length() >= 20:
+				lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	elif ctrl is Button:
+		var btn := ctrl as Button
+		if (btn.size_flags_horizontal & Control.SIZE_EXPAND) != 0 and btn.autowrap_mode == TextServer.AUTOWRAP_OFF and not btn.clip_text:
+			btn.clip_text = true
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+## Enforces a consistent, comfortable mobile/desktop typography floor across any modal subtree
 ## while preserving miniature TCG card frames (AssembledCard) untouched.
+## Also respects GameData.settings_text_scale ("normal" / "large" / "xlarge") reversibly.
 static func enforce_modal_readability(root: Node, min_body_px: int = 13, min_btn_px: int = 12) -> void:
 	if root == null or not is_instance_valid(root):
 		return
@@ -361,37 +384,315 @@ static func enforce_modal_readability(root: Node, min_body_px: int = 13, min_btn
 		if spath.contains("assembled_card"):
 			return
 
+	var bonus: int = GameData.get_text_scale_bonus() if Engine.get_main_loop() != null and GameData != null else 0
+	var btn_bonus: int = (2 if bonus >= 4 else (1 if bonus > 0 else 0))
+	var body_cap: int = 20 if bonus >= 4 else 18
+	var btn_cap: int = 16 if bonus >= 4 else 15
+	var eff_body: int = min_body_px + bonus
+	var eff_btn: int = min_btn_px + btn_bonus
+
 	if root is RichTextLabel:
 		var rtl := root as RichTextLabel
+		rtl.set_meta("_modal_min_body_px", min_body_px)
 		for k in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
-			var cur_sz: int = rtl.get_theme_font_size(k)
-			if cur_sz < min_body_px:
-				rtl.add_theme_font_size_override(k, min_body_px)
-		if rtl.get_theme_constant("line_separation") < 3:
-			rtl.add_theme_constant_override("line_separation", 3)
+			var mk: String = "_orig_rtl_" + str(k)
+			if not rtl.has_meta(mk):
+				rtl.set_meta(mk, rtl.get_theme_font_size(k))
+			var base_sz: int = int(rtl.get_meta(mk))
+			var boosted_base: int = base_sz + bonus if (bonus > 0 and base_sz >= 8 and base_sz <= 16) else base_sz
+			var target_sz: int = maxi(mini(boosted_base, body_cap) if bonus > 0 else base_sz, eff_body)
+			if target_sz != rtl.get_theme_font_size(k):
+				rtl.add_theme_font_size_override(k, target_sz)
+		var min_ls: int = 4 if bonus > 0 else 3
+		if rtl.get_theme_constant("line_separation") < min_ls:
+			rtl.add_theme_constant_override("line_separation", min_ls)
 	elif root is Label:
 		var lbl := root as Label
-		var cur_l: int = lbl.get_theme_font_size("font_size")
-		if cur_l < min_body_px:
-			lbl.add_theme_font_size_override("font_size", min_body_px)
+		lbl.set_meta("_modal_min_body_px", min_body_px)
+		if not lbl.has_meta("_orig_text_sz"):
+			lbl.set_meta("_orig_text_sz", lbl.get_theme_font_size("font_size"))
+		var base_l: int = int(lbl.get_meta("_orig_text_sz"))
+		var boosted_l: int = mini(base_l + bonus, body_cap) if (bonus > 0 and base_l >= 8 and base_l <= 16) else base_l
+		var target_l: int = maxi(boosted_l, eff_body)
+		if target_l != lbl.get_theme_font_size("font_size"):
+			lbl.add_theme_font_size_override("font_size", target_l)
+		if bonus > 0:
+			_guard_horizontal_overflow(lbl)
 	elif root is Button:
 		var btn := root as Button
-		var cur_b: int = btn.get_theme_font_size("font_size")
-		if cur_b < min_btn_px:
-			btn.add_theme_font_size_override("font_size", min_btn_px)
+		btn.set_meta("_modal_min_btn_px", min_btn_px)
+		if not btn.has_meta("_orig_text_sz"):
+			btn.set_meta("_orig_text_sz", btn.get_theme_font_size("font_size"))
+		var base_b: int = int(btn.get_meta("_orig_text_sz"))
+		var b_add: int = btn_bonus if (btn_bonus > 0 and base_b >= 8 and base_b <= 14) else 0
+		var boosted_b: int = mini(base_b + b_add, btn_cap) if b_add > 0 else base_b
+		var target_b: int = maxi(boosted_b, eff_btn)
+		if target_b != btn.get_theme_font_size("font_size"):
+			btn.add_theme_font_size_override("font_size", target_b)
+		if bonus > 0:
+			_guard_horizontal_overflow(btn)
 	elif root is LineEdit:
 		var le := root as LineEdit
-		var cur_le: int = le.get_theme_font_size("font_size")
-		if cur_le < min_body_px:
-			le.add_theme_font_size_override("font_size", min_body_px)
+		le.set_meta("_modal_min_body_px", min_body_px)
+		if not le.has_meta("_orig_text_sz"):
+			le.set_meta("_orig_text_sz", le.get_theme_font_size("font_size"))
+		var base_le: int = int(le.get_meta("_orig_text_sz"))
+		var boosted_le: int = mini(base_le + bonus, body_cap) if (bonus > 0 and base_le >= 8 and base_le <= 16) else base_le
+		var target_le: int = maxi(boosted_le, eff_body)
+		if target_le != le.get_theme_font_size("font_size"):
+			le.add_theme_font_size_override("font_size", target_le)
 	elif root is TextEdit:
 		var te := root as TextEdit
-		var cur_te: int = te.get_theme_font_size("font_size")
-		if cur_te < min_body_px:
-			te.add_theme_font_size_override("font_size", min_body_px)
+		te.set_meta("_modal_min_body_px", min_body_px)
+		if not te.has_meta("_orig_text_sz"):
+			te.set_meta("_orig_text_sz", te.get_theme_font_size("font_size"))
+		var base_te: int = int(te.get_meta("_orig_text_sz"))
+		var boosted_te: int = mini(base_te + bonus, body_cap) if (bonus > 0 and base_te >= 8 and base_te <= 16) else base_te
+		var target_te: int = maxi(boosted_te, eff_body)
+		if target_te != te.get_theme_font_size("font_size"):
+			te.add_theme_font_size_override("font_size", target_te)
 
 	for child in root.get_children():
 		enforce_modal_readability(child, min_body_px, min_btn_px)
+
+## Applies reversible global text scale (+bonus px on small/medium UI text, +1/+2px on buttons)
+## across any scene subtree while preserving miniature TCG cards and respecting modal floors.
+static func apply_global_text_scale(root: Node, bonus: int) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	if root.has_meta("skip_readability_scale") and bool(root.get_meta("skip_readability_scale")):
+		return
+	var scr = root.get_script()
+	if scr != null and scr is Script:
+		var spath: String = str((scr as Script).resource_path).to_lower()
+		if spath.contains("assembled_card"):
+			return
+
+	var eff_bonus: int = maxi(0, bonus)
+	var btn_bonus: int = (2 if eff_bonus >= 4 else (1 if eff_bonus > 0 else 0))
+	var body_cap: int = 20 if eff_bonus >= 4 else 18
+	var btn_cap: int = 16 if eff_bonus >= 4 else 15
+	if root is RichTextLabel:
+		var rtl := root as RichTextLabel
+		var min_floor: int = int(rtl.get_meta("_modal_min_body_px")) + eff_bonus if rtl.has_meta("_modal_min_body_px") else 0
+		for k in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
+			var mk: String = "_orig_rtl_" + str(k)
+			if not rtl.has_meta(mk):
+				if eff_bonus <= 0:
+					continue
+				rtl.set_meta(mk, rtl.get_theme_font_size(k))
+			var base_sz: int = int(rtl.get_meta(mk))
+			var target_sz: int = mini(base_sz + eff_bonus, body_cap) if (eff_bonus > 0 and base_sz >= 8 and base_sz <= 16) else base_sz
+			if min_floor > 0:
+				target_sz = maxi(target_sz, min_floor)
+			if target_sz != rtl.get_theme_font_size(k):
+				rtl.add_theme_font_size_override(k, target_sz)
+	elif root is Label:
+		var lbl := root as Label
+		var min_floor_l: int = int(lbl.get_meta("_modal_min_body_px")) + eff_bonus if lbl.has_meta("_modal_min_body_px") else 0
+		if not lbl.has_meta("_orig_text_sz"):
+			if eff_bonus > 0:
+				lbl.set_meta("_orig_text_sz", lbl.get_theme_font_size("font_size"))
+		if lbl.has_meta("_orig_text_sz"):
+			var base_l: int = int(lbl.get_meta("_orig_text_sz"))
+			var target_l: int = mini(base_l + eff_bonus, body_cap) if (eff_bonus > 0 and base_l >= 8 and base_l <= 16) else base_l
+			if min_floor_l > 0:
+				target_l = maxi(target_l, min_floor_l)
+			if target_l != lbl.get_theme_font_size("font_size"):
+				lbl.add_theme_font_size_override("font_size", target_l)
+		if eff_bonus > 0:
+			_guard_horizontal_overflow(lbl)
+	elif root is Button:
+		var btn := root as Button
+		var min_floor_b: int = int(btn.get_meta("_modal_min_btn_px")) + btn_bonus if btn.has_meta("_modal_min_btn_px") else 0
+		if not btn.has_meta("_orig_text_sz"):
+			if eff_bonus > 0:
+				btn.set_meta("_orig_text_sz", btn.get_theme_font_size("font_size"))
+		if btn.has_meta("_orig_text_sz"):
+			var base_b: int = int(btn.get_meta("_orig_text_sz"))
+			var b_add: int = btn_bonus if (btn_bonus > 0 and base_b >= 8 and base_b <= 14) else 0
+			var target_b: int = mini(base_b + b_add, btn_cap) if b_add > 0 else base_b
+			if min_floor_b > 0:
+				target_b = maxi(target_b, min_floor_b)
+			if target_b != btn.get_theme_font_size("font_size"):
+				btn.add_theme_font_size_override("font_size", target_b)
+		if eff_bonus > 0:
+			_guard_horizontal_overflow(btn)
+	elif root is LineEdit:
+		var le := root as LineEdit
+		var min_floor_le: int = int(le.get_meta("_modal_min_body_px")) + eff_bonus if le.has_meta("_modal_min_body_px") else 0
+		if not le.has_meta("_orig_text_sz"):
+			if eff_bonus > 0:
+				le.set_meta("_orig_text_sz", le.get_theme_font_size("font_size"))
+		if le.has_meta("_orig_text_sz"):
+			var base_le: int = int(le.get_meta("_orig_text_sz"))
+			var target_le: int = mini(base_le + eff_bonus, body_cap) if (eff_bonus > 0 and base_le >= 8 and base_le <= 16) else base_le
+			if min_floor_le > 0:
+				target_le = maxi(target_le, min_floor_le)
+			if target_le != le.get_theme_font_size("font_size"):
+				le.add_theme_font_size_override("font_size", target_le)
+	elif root is TextEdit:
+		var te := root as TextEdit
+		var min_floor_te: int = int(te.get_meta("_modal_min_body_px")) + eff_bonus if te.has_meta("_modal_min_body_px") else 0
+		if not te.has_meta("_orig_text_sz"):
+			if eff_bonus > 0:
+				te.set_meta("_orig_text_sz", te.get_theme_font_size("font_size"))
+		if te.has_meta("_orig_text_sz"):
+			var base_te: int = int(te.get_meta("_orig_text_sz"))
+			var target_te: int = mini(base_te + eff_bonus, body_cap) if (eff_bonus > 0 and base_te >= 8 and base_te <= 16) else base_te
+			if min_floor_te > 0:
+				target_te = maxi(target_te, min_floor_te)
+			if target_te != te.get_theme_font_size("font_size"):
+				te.add_theme_font_size_override("font_size", target_te)
+
+	for child in root.get_children():
+		apply_global_text_scale(child, eff_bonus)
+
+## Builds a unified Display & Readability settings card (Text Size on all platforms +
+## PC Window Resolution & Fullscreen controls on Desktop).
+static func build_display_settings_panel(compact: bool = false, on_changed: Callable = Callable(), force_show_pc: bool = false) -> Dictionary:
+	var show_pc: bool = force_show_pc or GameData.is_desktop_platform()
+	var panel := PanelContainer.new()
+	panel.name = "DisplaySettingsPanel"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	GameData.apply_gba_frame(panel, "", 12 if not compact else 10, 10 if not compact else 8, 0.96)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 7 if not compact else 6)
+	panel.add_child(vb)
+
+	var title_lbl := Label.new()
+	title_lbl.add_theme_font_size_override("font_size", 14 if not compact else 13)
+	title_lbl.add_theme_color_override("font_color", Color("#38BDF8"))
+	vb.add_child(title_lbl)
+
+	# --- 1. Text Size Selector (All Platforms: Normal / Grande / Extra) ---
+	var txt_hdr := Label.new()
+	txt_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt_hdr.add_theme_font_size_override("font_size", 13)
+	txt_hdr.add_theme_color_override("font_color", Color("#E2E8F0"))
+	vb.add_child(txt_hdr)
+
+	var txt_row := HBoxContainer.new()
+	txt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt_row.add_theme_constant_override("separation", 6)
+	vb.add_child(txt_row)
+
+	var text_btns: Dictionary = {}
+	for t_key in ["normal", "large", "xlarge"]:
+		var tb := Button.new()
+		tb.name = "BtnTextScale_" + t_key
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 32)
+		tb.add_theme_font_size_override("font_size", 12)
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var cap_k: String = t_key
+		tb.pressed.connect(func():
+			GameData.set_text_scale(cap_k, true)
+			GameData.play_combat_sfx("hit_normal")
+			if on_changed.is_valid():
+				on_changed.call()
+		)
+		txt_row.add_child(tb)
+		text_btns[t_key] = tb
+
+	# --- 2. PC Window Size, Maximized & Fullscreen Selector (Desktop only) ---
+	var pc_sep: HSeparator = null
+	var pc_hdr: Label = null
+	var pc_grid: GridContainer = null
+	var pc_hint: Label = null
+	var pc_btns: Dictionary = {}
+
+	if show_pc:
+		pc_sep = HSeparator.new()
+		pc_sep.modulate = Color(1, 1, 1, 0.22)
+		vb.add_child(pc_sep)
+
+		pc_hdr = Label.new()
+		pc_hdr.add_theme_font_size_override("font_size", 13)
+		pc_hdr.add_theme_color_override("font_color", Color("#FFE066"))
+		vb.add_child(pc_hdr)
+
+		pc_grid = GridContainer.new()
+		pc_grid.columns = 2
+		pc_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc_grid.add_theme_constant_override("h_separation", 6)
+		pc_grid.add_theme_constant_override("v_separation", 6)
+		vb.add_child(pc_grid)
+
+		for p_key in ["compact", "medium", "large", "maximized", "fullscreen"]:
+			var pb := Button.new()
+			pb.name = "BtnPcWindow_" + p_key
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pb.custom_minimum_size = Vector2(0, 34 if not compact else 32)
+			pb.add_theme_font_size_override("font_size", 12)
+			pb.focus_mode = Control.FOCUS_NONE
+			pb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			var cap_pk: String = p_key
+			pb.pressed.connect(func():
+				GameData.set_pc_window_mode(cap_pk, true)
+				GameData.play_combat_sfx("hit_normal")
+				if on_changed.is_valid():
+					on_changed.call()
+			)
+			pc_grid.add_child(pb)
+			pc_btns[p_key] = pb
+
+		pc_hint = Label.new()
+		pc_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		pc_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pc_hint.add_theme_font_size_override("font_size", 12)
+		pc_hint.add_theme_color_override("font_color", Color("#94A3B8"))
+		vb.add_child(pc_hint)
+
+	var refresh_fn := func() -> void:
+		var is_es: bool = GameData.is_spanish()
+		GameData.apply_gba_frame(panel, "", 12 if not compact else 10, 10 if not compact else 8, 0.96)
+		if show_pc:
+			title_lbl.text = "🖥️ PANTALLA Y LECTURA (PC)" if is_es else "🖥️ DISPLAY & READABILITY (PC)"
+		else:
+			title_lbl.text = "🔤 LECTURA Y TEXTO" if is_es else "🔤 READABILITY & TEXT"
+		txt_hdr.text = "🔤 Tamaño de texto:" if is_es else "🔤 Text Size:"
+
+		var cur_ts: String = GameData.settings_text_scale
+		for tk in text_btns.keys():
+			var tb: Button = text_btns[tk]
+			if tk == "normal":
+				tb.text = "Normal"
+			elif tk == "large":
+				tb.text = "Grande (+2)" if is_es else "Large (+2)"
+			else:
+				tb.text = "Extra (+4)" if is_es else "X-Large (+4)"
+			if tk == cur_ts:
+				GameData.apply_gba_button_style(tb, Color("#1E7A48"), Color("#4ADE80"))
+			else:
+				GameData.apply_gba_button_style(tb, Color("#1E293B"), Color("#475569"))
+
+		if show_pc and pc_hdr and is_instance_valid(pc_hdr):
+			pc_hdr.text = "📐 Tamaño de Ventana (9:16 estable):" if is_es else "📐 Window Size (Locked 9:16):"
+			var presets: Array[Dictionary] = GameData.get_pc_window_presets()
+			var cur_pm: String = GameData.settings_pc_window_mode
+			for pr in presets:
+				var pk: String = str(pr["key"])
+				if not pc_btns.has(pk):
+					continue
+				var pb: Button = pc_btns[pk]
+				pb.text = str(pr["es" if is_es else "en"])
+				if pk == cur_pm:
+					GameData.apply_gba_button_style(pb, Color("#245E8A"), Color("#60B8F8"))
+				else:
+					GameData.apply_gba_button_style(pb, Color("#1E293B"), Color("#475569"))
+			if pc_hint and is_instance_valid(pc_hint):
+				var w_sz := DisplayServer.window_get_size() if DisplayServer.get_name() != "headless" else Vector2i(540, 960)
+				if is_es:
+					pc_hint.text = "Ventana actual: %dx%d • Usa Maximizada o Pantalla Completa (F11 / Alt+Enter) para el tamaño máximo en tu monitor." % [w_sz.x, w_sz.y]
+				else:
+					pc_hint.text = "Current window: %dx%d • Use Maximized or Fullscreen (F11 / Alt+Enter) for maximum size on your monitor." % [w_sz.x, w_sz.y]
+
+	refresh_fn.call()
+	return {"root": panel, "refresh": refresh_fn}
 
 ## Attaches automatic readability enforcement to a modal whenever it opens (and immediately once).
 static func attach_auto_readability(modal: Control, min_body_px: int = 13, min_btn_px: int = 12) -> void:

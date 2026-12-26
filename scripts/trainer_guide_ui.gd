@@ -7,6 +7,7 @@ class_name TrainerGuideUI
 # ==============================================================================
 
 signal request_replay_tutorial
+signal guide_closed
 
 const _UIStyle = preload("res://scripts/ui_style.gd")
 
@@ -21,11 +22,14 @@ const TABS: Array[Dictionary] = [
 
 var _panel: PanelContainer
 var _title_lbl: Label
+var _intro_banner: PanelContainer
+var _intro_banner_lbl: Label
 var _tab_btns: Dictionary = {}
 var _body_rtl: RichTextLabel
 var _btn_replay: Button
 var _btn_close: Button
 var _active_tab: String = "combat"
+var _show_tutorial_done_banner: bool = false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -33,10 +37,16 @@ func _ready() -> void:
 	_build_ui()
 	_refresh_ui()
 
-func open_guide(initial_tab: String = "combat") -> void:
+func open_guide(initial_tab: String = "combat", from_tutorial_complete: bool = false) -> void:
 	_active_tab = initial_tab
+	_show_tutorial_done_banner = from_tutorial_complete
 	visible = true
 	_refresh_ui()
+
+func _close_guide() -> void:
+	_show_tutorial_done_banner = false
+	visible = false
+	guide_closed.emit()
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
@@ -80,8 +90,22 @@ func _build_ui() -> void:
 	x_btn.custom_minimum_size = Vector2(36, 32)
 	x_btn.add_theme_font_size_override("font_size", 14)
 	GameData.apply_gba_button_style(x_btn, Color("#882828"), Color("#F47878"))
-	x_btn.pressed.connect(func(): visible = false)
+	x_btn.pressed.connect(_close_guide)
 	hdr.add_child(x_btn)
+
+	# Banner opcional tras completar el tutorial para que el jugador sepa que puede volver aquí cuando quiera
+	_intro_banner = PanelContainer.new()
+	_intro_banner.name = "TutorialDoneGuideBanner"
+	_intro_banner.visible = false
+	_intro_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intro_banner.add_theme_stylebox_override("panel", _UIStyle.flat(Color(0.08, 0.22, 0.14, 0.96), Color("#4ADE80"), 8, 2, 10, 7))
+	_intro_banner_lbl = Label.new()
+	_intro_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intro_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_intro_banner_lbl.add_theme_font_size_override("font_size", 12)
+	_intro_banner_lbl.add_theme_color_override("font_color", Color("#DCFCE7"))
+	_intro_banner.add_child(_intro_banner_lbl)
+	vb.add_child(_intro_banner)
 
 	# 6 Tabs (2 clean rows: 3 + 3)
 	var row1 := HBoxContainer.new()
@@ -156,7 +180,7 @@ func _build_ui() -> void:
 	_btn_close.custom_minimum_size = Vector2(0, 36)
 	_btn_close.add_theme_font_size_override("font_size", 11)
 	GameData.apply_gba_button_style(_btn_close, Color("#24884E"), Color("#78F0A8"))
-	_btn_close.pressed.connect(func(): visible = false)
+	_btn_close.pressed.connect(_close_guide)
 	foot.add_child(_btn_close)
 
 func _get_tab_text(tab_id: String, is_es: bool) -> String:
@@ -339,8 +363,16 @@ func _get_tab_text(tab_id: String, is_es: bool) -> String:
 func _refresh_ui() -> void:
 	var is_es = GameData.is_spanish()
 	_title_lbl.text = "📖 GUÍA DEL ENTRENADOR" if is_es else "📖 TRAINER'S GUIDE"
+	if _intro_banner and is_instance_valid(_intro_banner):
+		_intro_banner.visible = _show_tutorial_done_banner
+		if _intro_banner_lbl and is_instance_valid(_intro_banner_lbl):
+			_intro_banner_lbl.text = (
+				"🎉 ¡Entrenamiento completado! Aquí puedes consultar monedas, estados, mejoras y modos cuando quieras (desde ⚙️ Ajustes → 📖 Guía)."
+				if is_es else
+				"🎉 Training Complete! Check currencies, statuses, upgrades & modes here anytime (via ⚙️ Settings → 📖 Guide)."
+			)
 	_btn_replay.text = "🎓 Repetir Tutorial" if is_es else "🎓 Replay Tutorial"
-	_btn_close.text = "✅ Cerrar Guía" if is_es else "✅ Close Guide"
+	_btn_close.text = ("🚀 ¡Entendido, a Jugar!" if _show_tutorial_done_banner else "✅ Cerrar Guía") if is_es else ("🚀 Got It, Let's Play!" if _show_tutorial_done_banner else "✅ Close Guide")
 	for t in TABS:
 		var tid: String = t["id"]
 		var tb: Button = _tab_btns.get(tid)

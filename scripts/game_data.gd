@@ -1,7 +1,7 @@
 extends Node
 
 # --- VERSION DEL JUEGO & ACTUALIZACIONES ---
-const GAME_VERSION: String = "v0.9.8"
+const GAME_VERSION: String = "v0.9.81"
 var update_direct_fallback_url: String = ""
 
 # --- CLASES DE DATOS ---
@@ -787,10 +787,15 @@ var stats_coop_clears: int = 0
 
 # Ajustes de configuración
 const GameLocalizationScript = preload("res://scripts/localization.gd")
+var _ui_style_script_cache = null
 signal language_changed(new_lang: String)
 signal ui_frame_changed(new_frame: String)
+signal display_settings_changed()
 var settings_language: String = "en" # "en" (English) or "es" (Español)
 var settings_ui_frame: String = "firered" # GBA 9-slice window frame chosen by player in Settings
+var settings_pc_window_mode: String = "large" # "compact", "medium", "large", "maximized", "fullscreen"
+var _last_windowed_pc_mode: String = "large"
+var settings_text_scale: String = "xlarge" # "normal", "large", "xlarge" (default: xlarge +4)
 var settings_notif_invites: bool = true
 var settings_notif_friends: bool = true
 var settings_notif_daily: bool = true
@@ -829,6 +834,171 @@ func set_ui_frame(frame_key: String, persist: bool = true) -> void:
 		ui_frame_changed.emit(settings_ui_frame)
 	if persist:
 		save_profile()
+
+# --- PANTALLA PC (RESOLUCIÓN / PANTALLA COMPLETA) Y ESCALA DE TEXTO ---
+func is_desktop_platform() -> bool:
+	if OS.has_feature("web") or OS.has_feature("android") or OS.has_feature("ios"):
+		return false
+	return OS.has_feature("windows") or OS.has_feature("macos") or OS.has_feature("linuxbsd")
+
+func normalize_pc_window_mode(raw_mode: String) -> String:
+	var m := raw_mode.strip_edges().to_lower()
+	match m:
+		"compact", "medium", "large", "maximized", "fullscreen":
+			return m
+		"auto", "hd":
+			return "large"
+		"standard":
+			return "medium"
+		"fhd":
+			return "maximized"
+	return "large"
+
+func normalize_text_scale(raw_scale: String) -> String:
+	var s := raw_scale.strip_edges().to_lower()
+	if s in ["normal", "large", "xlarge"]:
+		return s
+	return "xlarge"
+
+func get_text_scale_bonus() -> int:
+	if settings_text_scale == "xlarge":
+		return 4
+	if settings_text_scale == "large":
+		return 2
+	return 0
+
+func _get_pc_window_chrome_padding() -> Vector2i:
+	if not is_desktop_platform() or DisplayServer.get_name() == "headless":
+		return Vector2i(16, 48)
+	var client_sz := DisplayServer.window_get_size()
+	var dec_sz := DisplayServer.window_get_size_with_decorations()
+	var cw: int = clampi(dec_sz.x - client_sz.x, 12, 48)
+	var ch: int = clampi(dec_sz.y - client_sz.y, 44, 110)
+	return Vector2i(cw, ch)
+
+func compute_pc_window_size_for_mode(mode_key: String, usable_size: Vector2i, chrome_pad: Vector2i = Vector2i(16, 54)) -> Vector2i:
+	var m := normalize_pc_window_mode(mode_key)
+	var max_w: int = maxi(360, usable_size.x - chrome_pad.x - 16)
+	var max_h: int = maxi(600, usable_size.y - chrome_pad.y - 16)
+	var target_h: int = max_h
+	match m:
+		"compact":
+			target_h = int(floor(float(max_h) * 0.72))
+		"medium":
+			target_h = int(floor(float(max_h) * 0.84))
+		"large":
+			target_h = int(floor(float(max_h) * 0.96))
+		"maximized", "fullscreen":
+			return usable_size
+
+	target_h = clampi(target_h, 580, max_h)
+	var target_w: int = int(round(float(target_h) * 9.0 / 16.0))
+	if target_w > max_w:
+		target_w = max_w
+		target_h = int(round(float(target_w) * 16.0 / 9.0))
+	return Vector2i(maxi(326, target_w), maxi(580, target_h))
+
+func get_pc_window_presets() -> Array[Dictionary]:
+	var usable_sz := Vector2i(1920, 1040)
+	var chrome_pad := Vector2i(16, 54)
+	if is_desktop_platform() and DisplayServer.get_name() != "headless":
+		var scr := DisplayServer.window_get_current_screen()
+		var urect := DisplayServer.screen_get_usable_rect(scr)
+		if urect.size.x > 0 and urect.size.y > 0:
+			usable_sz = urect.size
+		chrome_pad = _get_pc_window_chrome_padding()
+	var cmp_sz := compute_pc_window_size_for_mode("compact", usable_sz, chrome_pad)
+	var med_sz := compute_pc_window_size_for_mode("medium", usable_sz, chrome_pad)
+	var lrg_sz := compute_pc_window_size_for_mode("large", usable_sz, chrome_pad)
+	return [
+		{"key": "compact",    "en": "🪟 Compact (%dx%d)" % [cmp_sz.x, cmp_sz.y], "es": "🪟 Compacta (%dx%d)" % [cmp_sz.x, cmp_sz.y], "size": cmp_sz},
+		{"key": "medium",     "en": "🪟 Medium (%dx%d)" % [med_sz.x, med_sz.y],  "es": "🪟 Mediana (%dx%d)" % [med_sz.x, med_sz.y],  "size": med_sz},
+		{"key": "large",      "en": "🖥️ Large (%dx%d)" % [lrg_sz.x, lrg_sz.y],   "es": "🖥️ Grande (%dx%d)" % [lrg_sz.x, lrg_sz.y],   "size": lrg_sz},
+		{"key": "maximized",  "en": "🗖 Maximized Window",                        "es": "🗖 Ventana Maximizada",                        "size": usable_sz},
+		{"key": "fullscreen", "en": "⛶ Fullscreen (F11)",                        "es": "⛶ Pantalla Completa (F11)",                   "size": usable_sz}
+	]
+
+func apply_pc_window_settings() -> void:
+	if not is_desktop_platform() or DisplayServer.get_name() == "headless":
+		return
+	# Color de barras laterales elegante en maximizado/pantalla completa (con aspect=keep)
+	RenderingServer.set_default_clear_color(Color(0.03, 0.05, 0.09, 1.0))
+	var m := normalize_pc_window_mode(settings_pc_window_mode)
+	settings_pc_window_mode = m
+	if m != "fullscreen":
+		_last_windowed_pc_mode = m
+	var scr := DisplayServer.window_get_current_screen()
+	var usable := DisplayServer.screen_get_usable_rect(scr)
+	if usable.size.x <= 0 or usable.size.y <= 0:
+		usable = Rect2i(0, 0, 1920, 1040)
+
+	# Garantizar que la ventana siempre sea manipulable y redimensionable en modo ventana
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_RESIZE_DISABLED, false)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+
+	if m == "fullscreen":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
+
+	if m == "maximized":
+		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+		return
+
+	var chrome_pad := _get_pc_window_chrome_padding()
+	var target := compute_pc_window_size_for_mode(m, usable.size, chrome_pad)
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_min_size(Vector2i(326, 580))
+	DisplayServer.window_set_size(target)
+	# Dejar margen superior suficiente para que la barra de título de Windows SIEMPRE sea visible y arrastrable
+	var top_safe: int = maxi(48, chrome_pad.y)
+	var avail_h: int = maxi(0, usable.size.y - target.y - top_safe)
+	var cx: int = usable.position.x + maxi(8, int((usable.size.x - target.x) / 2.0))
+	var cy: int = usable.position.y + top_safe + int(avail_h / 2.0)
+	DisplayServer.window_set_position(Vector2i(cx, cy))
+
+func set_pc_window_mode(mode_key: String, persist: bool = true) -> void:
+	var clean := normalize_pc_window_mode(mode_key)
+	settings_pc_window_mode = clean
+	if clean != "fullscreen":
+		_last_windowed_pc_mode = clean
+	apply_pc_window_settings()
+	display_settings_changed.emit()
+	if persist:
+		save_profile(true, false)
+
+func toggle_desktop_fullscreen() -> void:
+	if not is_desktop_platform() or DisplayServer.get_name() == "headless":
+		return
+	var cur_mode := DisplayServer.window_get_mode()
+	if cur_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or cur_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN or settings_pc_window_mode == "fullscreen":
+		set_pc_window_mode(_last_windowed_pc_mode if _last_windowed_pc_mode != "fullscreen" else "large", true)
+	else:
+		set_pc_window_mode("fullscreen", true)
+
+func _get_ui_style_script():
+	if _ui_style_script_cache == null:
+		_ui_style_script_cache = load("res://scripts/ui_style.gd")
+	return _ui_style_script_cache
+
+func apply_text_scale_to_scene_tree() -> void:
+	var bonus := get_text_scale_bonus()
+	var tree := get_tree()
+	var uis = _get_ui_style_script()
+	if tree and tree.current_scene and is_instance_valid(tree.current_scene) and uis:
+		uis.apply_global_text_scale(tree.current_scene, bonus)
+
+func set_text_scale(scale_key: String, persist: bool = true) -> void:
+	var clean := normalize_text_scale(scale_key)
+	var changed := (settings_text_scale != clean)
+	settings_text_scale = clean
+	apply_text_scale_to_scene_tree()
+	if changed:
+		display_settings_changed.emit()
+	if persist:
+		save_profile(true, false)
 
 func create_gba_frame_stylebox(frame_key: String = "", pad_h: int = 12, pad_v: int = 10, alpha: float = 0.96) -> StyleBoxTexture:
 	var info = get_gba_frame_info(frame_key)
@@ -983,6 +1153,10 @@ func apply_language_to_scene_tree() -> void:
 func _on_scene_node_added(node: Node) -> void:
 	if settings_language == "es" and node:
 		GameLocalizationScript.translate_node_tree(node, settings_language)
+	if settings_text_scale != "normal" and node is Control:
+		var uis = _get_ui_style_script()
+		if uis:
+			Callable(uis, "apply_global_text_scale").call_deferred(node, get_text_scale_bonus())
 
 # Sesión activa (para mostrar el Login Screen en el primer acceso)
 var session_entered_lobby: bool = false
@@ -1203,6 +1377,54 @@ func set_tutorial_starter(starter_id: int) -> void:
 
 func get_tutorial_starter_info(starter_id: int) -> Dictionary:
 	return TUTORIAL_STARTERS.get(starter_id, {})
+
+## Completa el tutorial vía opción "Saltar Tutorial":
+## otorga las recompensas iniciales (💎 25 + 💰 20 G) + bono del tutorial (+💎 5),
+## desbloquea al Pokémon Inicial elegido y regala también su evolución Fase 1.
+func complete_tutorial_via_skip(starter_id: int) -> Dictionary:
+	if not TUTORIAL_STARTERS.has(starter_id):
+		starter_id = 1
+	ensure_start_adventure_achievement()
+	if player_diamonds < 25:
+		player_diamonds = 25
+	if get_active_campaign_gold() < 20:
+		set_active_campaign_gold(20)
+
+	var bonus_diamonds: int = 0
+	if not tutorial_reward_claimed:
+		bonus_diamonds = 5
+		player_diamonds += bonus_diamonds
+		tutorial_reward_claimed = true
+	diamonds_changed.emit(player_diamonds)
+
+	set_tutorial_starter(starter_id)
+	var s1_id: int = tutorial_stage1_id
+	if s1_id >= 0:
+		unlock_pokemon(s1_id)
+
+	tutorial_completed = true
+	tutorial_step = 6
+	tutorial_combat_phase = 2
+	is_tutorial_mode = false
+	just_completed_tutorial = false
+	just_completed_tutorial_combat1 = false
+	initial_settings_shown = true
+	if not (1 in adventure_unlocked_episodes):
+		adventure_unlocked_episodes.append(1)
+
+	save_profile()
+
+	var starter_name: String = str(pokemon_catalog.get(starter_id, {}).get("name", "Starter"))
+	var stage1_name: String = str(pokemon_catalog.get(s1_id, {}).get("name", "Stage 1"))
+	return {
+		"starter_id": starter_id,
+		"starter_name": starter_name,
+		"stage1_id": s1_id,
+		"stage1_name": stage1_name,
+		"bonus_diamonds": bonus_diamonds,
+		"total_diamonds": player_diamonds,
+		"total_gold": get_active_campaign_gold()
+	}
 
 # Modo Torneo:
 const ITEM_COST_POTION: int = 5
@@ -1868,6 +2090,16 @@ func _search_scroll_container_recursive(node: Node, pos: Vector2) -> ScrollConta
 	return null
 
 func _input(event: InputEvent) -> void:
+	if is_desktop_platform() and event is InputEventKey:
+		var kev := event as InputEventKey
+		if kev.pressed and not kev.echo:
+			if kev.keycode == KEY_F11 or (kev.alt_pressed and (kev.keycode == KEY_ENTER or kev.keycode == KEY_KP_ENTER)):
+				toggle_desktop_fullscreen()
+				var vp := get_viewport()
+				if vp:
+					vp.set_input_as_handled()
+				return
+
 	var is_down = false
 	var is_up = false
 	var pos = Vector2.ZERO
@@ -1936,6 +2168,10 @@ func _ready() -> void:
 	load_moves_from_csv()
 	load_pokemon_from_csv()
 	load_profile()
+	if is_desktop_platform():
+		call_deferred("apply_pc_window_settings")
+	if settings_text_scale != "normal":
+		call_deferred("apply_text_scale_to_scene_tree")
 	var tree = get_tree()
 	if tree and not tree.node_added.is_connected(_on_scene_node_added):
 		tree.node_added.connect(_on_scene_node_added)
@@ -9807,6 +10043,8 @@ func get_save_dict() -> Dictionary:
 		"settings": {
 			"language": settings_language,
 			"ui_frame": settings_ui_frame,
+			"pc_window_mode": settings_pc_window_mode,
+			"text_scale": settings_text_scale,
 			"notif_invites": settings_notif_invites,
 			"notif_friends": settings_notif_friends,
 			"notif_daily": settings_notif_daily,
@@ -9905,6 +10143,8 @@ func apply_save_dict(data: Dictionary, force_v1_check: bool = false, is_cloud_sy
 			if sett_pre is Dictionary and not sett_pre.is_empty():
 				settings_language = normalize_language_code(str(sett_pre.get("language", settings_language)))
 				settings_ui_frame = str(get_gba_frame_info(str(sett_pre.get("ui_frame", settings_ui_frame)))["key"])
+				settings_pc_window_mode = normalize_pc_window_mode(str(sett_pre.get("pc_window_mode", settings_pc_window_mode)))
+				settings_text_scale = normalize_text_scale(str(sett_pre.get("text_scale", settings_text_scale)))
 				settings_music_volume = float(sett_pre.get("music_volume", 0.8))
 				settings_music_muted = bool(sett_pre.get("music_muted", false))
 				settings_sfx_volume = float(sett_pre.get("sfx_volume", 0.9))
@@ -10284,6 +10524,10 @@ func apply_save_dict(data: Dictionary, force_v1_check: bool = false, is_cloud_sy
 	var sett = data.get("settings", {})
 	settings_language = normalize_language_code(str(sett.get("language", settings_language)))
 	settings_ui_frame = str(get_gba_frame_info(str(sett.get("ui_frame", settings_ui_frame)))["key"])
+	settings_pc_window_mode = normalize_pc_window_mode(str(sett.get("pc_window_mode", settings_pc_window_mode)))
+	if settings_pc_window_mode != "fullscreen":
+		_last_windowed_pc_mode = settings_pc_window_mode
+	settings_text_scale = normalize_text_scale(str(sett.get("text_scale", settings_text_scale)))
 	settings_notif_invites = bool(sett.get("notif_invites", true))
 	settings_notif_friends = bool(sett.get("notif_friends", true))
 	settings_notif_daily = bool(sett.get("notif_daily", true))
@@ -10301,7 +10545,9 @@ func apply_save_dict(data: Dictionary, force_v1_check: bool = false, is_cloud_sy
 		fsize = "medium"
 	battle_log_font_size = fsize
 	apply_language_to_scene_tree()
-	
+	call_deferred("apply_text_scale_to_scene_tree")
+	if is_desktop_platform():
+		call_deferred("apply_pc_window_settings")
 	# Cargar misiones diarias
 	var daily = data.get("daily", {})
 	daily_login_last_date = str(daily.get("login_last_date", ""))
@@ -10535,6 +10781,9 @@ func erase_profile() -> void:
 	daily_bonus_chest_claimed = false
 	settings_language = "en"
 	settings_ui_frame = "firered"
+	settings_pc_window_mode = "large"
+	_last_windowed_pc_mode = "large"
+	settings_text_scale = "xlarge"
 	settings_notif_invites = true
 	settings_notif_friends = true
 	settings_notif_daily = true

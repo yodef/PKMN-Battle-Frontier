@@ -2392,47 +2392,58 @@ func start_new_round() -> void:
 		if GameData.tutorial_combat_phase == 2:
 			_show_tutorial_callout(
 				"step1",
-				GameData.tr_text("TUTORIAL • PHASE 2", "TUTORIAL • FASE 2"),
-				GameData.tr_text("🎒 Using Items & Potions in Battle", "🎒 Usar Objetos y Pociones en Batalla"),
+				GameData.tr_text("TUTORIAL • PHASE 2 (1/3)", "TUTORIAL • FASE 2 (1/3)"),
+				GameData.tr_text("🎒 Using Items in Battle", "🎒 Usar Objetos en Batalla"),
 				GameData.tr_text(
-					"You can use battle items from your Bag during your turn!\n\n• Tap [b]Bag 🎒[/b] below to view your inventory.\n• Select a [b]Potion[/b] to heal your active or benched Pokémon (+25 HP) without losing your attack!\n• In Campaigns, each item has its own bag limit (e.g. 10 Potions, 5 Super Potions, 5 Revives) and the [b]Item Shop opens at Start, Mid-Run, and Pre-Final[/b] camps.",
-					"¡Puedes usar objetos de combate desde tu Mochila durante tu turno!\n\n• Toca [b]Mochila 🎒[/b] abajo para ver tu inventario.\n• ¡Selecciona una [b]Poción[/b] para curar a tu Pokémon activo o de la banca (+25 HP) sin perder tu ataque!\n• En Campañas, cada objeto tiene su propio tope (ej. 10 Pociones, 5 Súper, 5 Revivir) y la [b]Tienda abre al Inicio, Mitad de Ruta y Pre-Final[/b]."
+					"Tap [b]Bag 🎒[/b] during your turn to use items!\n\nA [b]Potion[/b] heals [b]+25 HP[/b] on your active or benched Pokémon without losing your attack.",
+					"¡Toca [b]Mochila 🎒[/b] en tu turno para usar objetos!\n\nUna [b]Poción[/b] cura [b]+25 HP[/b] a tu Pokémon activo o en banca sin perder tu ataque."
 				),
 				GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 				func():
 					_show_tutorial_callout(
-						"step2",
-						GameData.tr_text("TUTORIAL • PHASE 2", "TUTORIAL • FASE 2"),
-						GameData.tr_text("🔄 Bench Pokémon & Switching", "🔄 Pokémon en Banca y Relevo"),
+						"step1b",
+						GameData.tr_text("TUTORIAL • PHASE 2 (2/3)", "TUTORIAL • FASE 2 (2/3)"),
+						GameData.tr_text("🏪 Campaign Bag & Shop", "🏪 Mochila y Tienda"),
 						GameData.tr_text(
-							"You now have a teammate waiting on your [b]Bench[/b]!\n\n• Check the [b]Bench Row[/b] at the bottom.\n• If your active Pokémon takes heavy damage or you need a tactical switch, tap the benched Pokémon to swap them into the battle.\n• Benched Pokémon slowly recharge Energy while waiting!",
-							"¡Ahora tienes un compañero esperando en tu [b]Banca[/b]!\n\n• Revisa la [b]Fila de la Banca[/b] en la parte inferior.\n• Si tu Pokémon activo recibe mucho daño o necesitas un relevo táctico, toca al Pokémon en la banca para intercambiarlo al combate.\n• ¡Los Pokémon en la banca recargan Energía lentamente mientras esperan!"
+							"In Campaigns, each item has its own bag limit (e.g. 10 Potions, 5 Revives).\n\nThe [b]Item Shop[/b] opens at the [b]Start[/b], [b]Mid-Run[/b], and [b]Pre-Final[/b] camps.",
+							"En Campañas cada objeto tiene su propio límite (ej. 10 Pociones, 5 Revivir).\n\nLa [b]Tienda[/b] abre al [b]Inicio[/b], [b]Mitad de Ruta[/b] y [b]Pre-Final[/b]."
 						),
-						GameData.tr_text("Let's Fight! ⚔️", "¡A Luchar! ⚔️"),
+						GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 						func():
-							var t_next = get_tree().create_timer(0.6)
-							t_next.timeout.connect(execute_round_turn)
+							_show_tutorial_callout(
+								"step2",
+								GameData.tr_text("TUTORIAL • PHASE 2 (3/3)", "TUTORIAL • FASE 2 (3/3)"),
+								GameData.tr_text("🔄 Bench & Switching", "🔄 Banca y Relevo"),
+								GameData.tr_text(
+									"Check the [b]Bench Row[/b] below! Tap a benched ally anytime to swap them in.\n\nBenched Pokémon also recharge [b]Energy (⚡)[/b] while waiting!",
+									"¡Mira tu [b]Banca[/b] abajo! Toca a un aliado en banca para hacer relevo cuando necesites.\n\n¡Además recargan [b]Energía (⚡)[/b] mientras esperan!"
+								),
+								GameData.tr_text("Let's Fight! ⚔️", "¡A Luchar! ⚔️"),
+								func():
+									var t_next = get_tree().create_timer(0.6)
+									t_next.timeout.connect(execute_round_turn)
+							)
 					)
 			)
 			return
 		else:
 			_show_tutorial_callout(
 				"step1",
-				GameData.tr_text("TUTORIAL • STEP 1 OF 5", "TUTORIAL • PASO 1 DE 5"),
-				GameData.tr_text("🎓 Welcome to Pokémon Combat!", "🎓 ¡Bienvenido al Combate Pokémon!"),
+				GameData.tr_text("TUTORIAL • STEP 1 OF 6", "TUTORIAL • PASO 1 DE 6"),
+				GameData.tr_text("🎓 Welcome to Combat!", "🎓 ¡Bienvenido al Combate!"),
 				GameData.tr_text(
-					"This is a tactical card battle arena.\n\n• [b]Active Pokémon[/b]: Your [color=coral]%s[/color] is at the bottom; rival [color=lightgreen]%s[/color] is at the top.\n• [b]🔍 Card Inspector[/b]: Tap the magnifying glass on any card to check its [b]Passive Ability[/b], stats, and full move details.\n• [b]⚖️ Types Button[/b]: Open the [b]18-Type Chart[/b] anytime to see live weaknesses (x2) and resistances (x0.5) — no x0 immunities!" % [p.name, e.name],
-					"Esta es una arena táctica de combate con cartas.\n\n• [b]Pokémon Activo[/b]: Tu [color=coral]%s[/color] está abajo; el rival [color=lightgreen]%s[/color] está arriba.\n• [b]🔍 Inspector de Carta[/b]: Toca la lupa en cualquier carta para ver su [b]Habilidad Pasiva[/b], estadísticas y ataques completos.\n• [b]⚖️ Botón Tipos[/b]: Abre la [b]Tabla de 18 Tipos[/b] en cualquier momento para ver debilidades (x2) y resistencias (x0.5) — ¡sin inmunidades x0!" % [p.name, e.name]
+					"Your [color=coral][b]%s[/b][/color] is at the bottom; rival [color=lightgreen][b]%s[/b][/color] is at the top.\n\nTap [b]🔍[/b] on any card to inspect its [b]Passive Ability[/b] and tap [b]⚖️ Types[/b] anytime to view weaknesses (x2) and resistances (x0.5)." % [p.name, e.name],
+					"Tu [color=coral][b]%s[/b][/color] está abajo y el rival [color=lightgreen][b]%s[/b][/color] arriba.\n\nToca [b]🔍[/b] en cualquier carta para ver su [b]Habilidad Pasiva[/b] y [b]⚖️ Tipos[/b] para revisar debilidades (x2) y resistencias (x0.5)." % [p.name, e.name]
 				),
 				GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 				func():
 					_show_tutorial_callout(
 						"step2",
-						GameData.tr_text("TUTORIAL • STEP 2 OF 5", "TUTORIAL • PASO 2 DE 5"),
-						GameData.tr_text("⏩ Speed & Initiative Priority", "⏩ Velocidad y Prioridad de Iniciativa"),
+						GameData.tr_text("TUTORIAL • STEP 2 OF 6", "TUTORIAL • PASO 2 DE 6"),
+						GameData.tr_text("⏩ Speed & Initiative", "⏩ Velocidad e Iniciativa"),
 						GameData.tr_text(
-							"Every round starts with an initiative check based on each Pokémon's [b]Speed (SPD)[/b].\n\n• The faster Pokémon acts first!\n• In a tie, a 🪙 [b]Coin Toss[/b] decides who gets the first turn.\n\nYour %s won the initiative and will attack first this round!" % p.name,
-							"Cada ronda comienza con una verificación de iniciativa basada en la [b]Velocidad (SPD)[/b] de cada Pokémon.\n\n• ¡El Pokémon más rápido actúa primero!\n• En caso de empate, una 🪙 [b]Moneda al Aire[/b] decide quién toma el primer turno.\n\n¡Tu %s ganó la iniciativa y atacará primero esta ronda!" % p.name
+							"Every round starts with a [b]Speed (SPD)[/b] check: the faster Pokémon acts first (🪙 Coin Toss on ties).\n\nYour [b]%s[/b] won initiative and attacks first!" % p.name,
+							"Cada ronda empieza revisando la [b]Velocidad (SPD)[/b]: el más rápido actúa primero (🪙 Moneda en empate).\n\n¡Tu [b]%s[/b] ganó la iniciativa y ataca primero!" % p.name
 						),
 						GameData.tr_text("Got It! ➡️", "¡Entendido! ➡️"),
 						func():
@@ -3116,29 +3127,40 @@ func start_player_turn() -> void:
 					move_lines.append("• [b]%s[/b]: Deals %d DMG. (Cost: %d ⚡)" % [m_name, m_dmg, m_cost])
 			var moves_desc = "\n".join(move_lines)
 			var type_hint = GameData.tr_text(
-				"⭐ [color=yellow][b]Type Weakness (x2 DMG):[/b][/color] %s is weak to %s attacks! Using your effective move triggers the Weakness multiplier for [b]DOUBLE DAMAGE (x2)[/b]!" % [e.name, e.weakness],
-				"⭐ [color=yellow][b]Debilidad de Tipo (x2 DMG):[/b][/color] ¡%s es débil a los ataques de tipo %s! ¡Usar tu ataque supereficaz activa el multiplicador de debilidad de [b]DOBLE DAÑO (x2)[/b]!" % [e.name, e.weakness]
+				"⭐ [color=yellow][b]Weakness (x2 DMG):[/b][/color] %s is weak to %s attacks — use your effective move for [b]DOUBLE DAMAGE[/b]!" % [e.name, e.weakness],
+				"⭐ [color=yellow][b]Debilidad (x2 DMG):[/b][/color] ¡%s es débil a tipo %s — usa tu ataque supereficaz para [b]DOBLE DAÑO[/b]!" % [e.name, e.weakness]
 			)
 			_show_tutorial_callout(
 				"step3",
-				GameData.tr_text("TUTORIAL • STEP 3 OF 5", "TUTORIAL • PASO 3 DE 5"),
-				GameData.tr_text("🔥 Moves, Energy & Type Advantage", "🔥 Movimientos, Energía y Ventaja de Tipos"),
+				GameData.tr_text("TUTORIAL • STEP 3 OF 6", "TUTORIAL • PASO 3 DE 6"),
+				GameData.tr_text("🔥 Moves & Type Advantage", "🔥 Movimientos y Ventaja"),
 				GameData.tr_text(
-					"It is your turn! Inspect your available moves below:\n\n%s\n\n%s\n\n💡 [i]Energy & Misses:[/i] Tap [b]⚡ Recharge (+%d⚡)[/b] if you need Energy. On a [b]MISS![/b], half your spent Energy is refunded (min. 1⚡).\n\nTap an attack below to strike %s!" % [moves_desc, type_hint, p.recover_amount, e.name],
-					"¡Es tu turno! Revisa tus movimientos disponibles abajo:\n\n%s\n\n%s\n\n💡 [i]Energía y Fallos:[/i] Pulsa [b]⚡ Recargar (+%d⚡)[/b] si te falta Energía. Si haces [b]MISS![/b], recuperas la mitad de la energía gastada (mín. 1⚡).\n\n¡Toca un ataque abajo para golpear a %s!" % [moves_desc, type_hint, p.recover_amount, e.name]
+					"Your turn! Available moves:\n\n%s\n\n%s" % [moves_desc, type_hint],
+					"¡Tu turno! Movimientos disponibles:\n\n%s\n\n%s" % [moves_desc, type_hint]
 				),
-				GameData.tr_text("Let's Battle! ⚔️", "¡A Combatir! ⚔️"),
+				GameData.tr_text("Next ➡️", "Siguiente ➡️"),
 				func():
-					can_player_act = true
-					update_ui()
-					set_controls_enabled(true)
+					_show_tutorial_callout(
+						"step3b",
+						GameData.tr_text("TUTORIAL • STEP 4 OF 6", "TUTORIAL • PASO 4 DE 6"),
+						GameData.tr_text("⚡ Energy & MISS! Refund", "⚡ Energía y Reembolso MISS!"),
+						GameData.tr_text(
+							"• Tap [b]⚡ Recharge (+%d⚡)[/b] if you run low on Energy.\n• If an attack misses ([b]MISS![/b]), half your spent Energy is refunded (min. [b]1⚡[/b]).\n\nTap an attack below to strike [b]%s[/b]!" % [p.recover_amount, e.name],
+							"• Pulsa [b]⚡ Recargar (+%d⚡)[/b] si te falta Energía.\n• Si un ataque falla ([b]MISS![/b]), recuperas la mitad de la Energía gastada (mín. [b]1⚡[/b]).\n\n¡Toca un ataque abajo para golpear a [b]%s[/b]!" % [p.recover_amount, e.name]
+						),
+						GameData.tr_text("Let's Battle! ⚔️", "¡A Combatir! ⚔️"),
+						func():
+							can_player_act = true
+							update_ui()
+							set_controls_enabled(true)
+					)
 			)
 			return
 	elif GameData.is_tutorial_mode and GameData.tutorial_combat_phase == 1 and not tutorial_steps_shown.get("step5", false):
 		if e and e.current_hp <= 6:
 			_show_tutorial_callout(
 				"step5",
-				GameData.tr_text("TUTORIAL • STEP 5 OF 5", "TUTORIAL • PASO 5 DE 5"),
+				GameData.tr_text("TUTORIAL • STEP 6 OF 6", "TUTORIAL • PASO 6 DE 6"),
 				GameData.tr_text("💥 Delivering the Knockout!", "💥 ¡El Golpe de Gracia!"),
 				GameData.tr_text(
 					"%s is critically weakened!\n\nDepleting its remaining HP to 0 will knock it out and secure victory.\n\nWin this battle to unlock your Stage 1 evolution!" % e.name,
@@ -3247,7 +3269,7 @@ func start_enemy_turn() -> void:
 		if GameData.is_tutorial_mode and round_number == 1 and not tutorial_steps_shown.get("step4", false):
 			_show_tutorial_callout(
 				"step4",
-				GameData.tr_text("TUTORIAL • STEP 4 OF 5", "TUTORIAL • PASO 4 DE 5"),
+				GameData.tr_text("TUTORIAL • STEP 5 OF 6", "TUTORIAL • PASO 5 DE 6"),
 				GameData.tr_text("🛡️ Rival Turn & Combat Log", "🛡️ Turno Rival y Registro de Combate"),
 				GameData.tr_text(
 					"Now it's %s's turn to counterattack!\n\nKeep an eye on the [b]Combat Log[/b] in the center of the arena. It tracks every move, damage calculations, type effectiveness, and coin tosses in real time." % e.name,
@@ -9604,6 +9626,7 @@ func _update_combat_log_headers() -> void:
 		player_header_lbl.text = "🟢 " + get_player_trainer_name().to_upper()
 
 var _battle_gba_picker_refresh: Callable = Callable()
+var _battle_display_panel_refresh: Callable = Callable()
 var _battle_settings_polished: bool = false
 var _battle_settings_sub_lbl: Label = null
 
@@ -9680,6 +9703,15 @@ func _setup_battle_settings_visual_polish() -> void:
 			r.reparent(gen_vb, false)
 	inner_vb.add_child(gen_card)
 
+	# Card 1.5: Display & Readability (Text Size + PC Resolution / Fullscreen)
+	var disp_res: Dictionary = UIStyle.build_display_settings_panel(true, func():
+		_refresh_battle_display_panel()
+	)
+	_battle_display_panel_refresh = disp_res["refresh"]
+	inner_vb.add_child(disp_res["root"])
+	if not GameData.display_settings_changed.is_connected(_refresh_battle_display_panel):
+		GameData.display_settings_changed.connect(_refresh_battle_display_panel)
+
 	# Card 2: Battle Log button
 	if btn_open_battle_log_settings:
 		btn_open_battle_log_settings.reparent(inner_vb, false)
@@ -9753,8 +9785,14 @@ func _refresh_battle_gba_frames() -> void:
 		UIStyle.style_slider(slider_fade, accent)
 	if _battle_gba_picker_refresh.is_valid():
 		_battle_gba_picker_refresh.call()
+	_refresh_battle_display_panel()
+
+func _refresh_battle_display_panel() -> void:
+	if _battle_display_panel_refresh.is_valid():
+		_battle_display_panel_refresh.call()
 
 func _update_battle_settings_ui() -> void:
+	_refresh_battle_display_panel()
 	var is_sp = GameData.is_spanish()
 	var frame_info: Dictionary = GameData.get_gba_frame_info()
 	var accent: Color = frame_info.get("accent", Color("#38BDF8"))

@@ -39,12 +39,26 @@ func _run_all() -> void:
 	print("  POKEMON BATTLE FRONTIER - AUTOMATED HEADLESS QA SUITE")
 	print("============================================================")
 
+	# Backup original user://profile_save.json so running QA NEVER overwrites the developer's local save!
+	var save_path: String = gd.SAVE_FILE_PATH
+	var had_orig_save: bool = FileAccess.file_exists(save_path)
+	var orig_save_bytes: PackedByteArray = FileAccess.get_file_as_bytes(save_path) if had_orig_save else PackedByteArray()
+
 	_test_1_data_and_assets(gd)
 	_test_2_type_chart_matrix(gd)
 	_test_3_campaigns_and_bosses(gd)
 	await _test_4_combat_engine_fuzz(gd, bm)
 	_test_5_bug_monitor_self_check(bm)
 	await _test_6_scenes_and_cards(gd)
+
+	# Restore original user://profile_save.json verbatim on disk
+	if had_orig_save:
+		var rf := FileAccess.open(save_path, FileAccess.WRITE)
+		if rf:
+			rf.store_buffer(orig_save_bytes)
+			rf.close()
+	elif FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 	var elapsed_ms = Time.get_ticks_msec() - t0
 	print("------------------------------------------------------------")
@@ -1166,6 +1180,160 @@ func _test_6_scenes_and_cards(gd) -> void:
 			if int(parsed_doc.get("profile", {}).get("last_active_unix", 0)) != 1800000123:
 				_fail("SCENES", "CloudSync.parse_trainer_doc_to_save_data failed to prefer newer root last_active_unix")
 		gd.apply_save_dict(snap_sync_test, false, true)
+
+		# Verify PC Window Size Presets (strictly distinct, 9:16 locked, chrome-safe) & 3-tier Reversible Text Scale
+		var sz_cmp = gd.compute_pc_window_size_for_mode("compact", Vector2i(1920, 1040))
+		var sz_med = gd.compute_pc_window_size_for_mode("medium", Vector2i(1920, 1040))
+		var sz_lrg = gd.compute_pc_window_size_for_mode("large", Vector2i(1920, 1040))
+		var sz_clamp = gd.compute_pc_window_size_for_mode("large", Vector2i(1366, 728))
+		if not (sz_cmp.y < sz_med.y and sz_med.y < sz_lrg.y):
+			_fail("SCENES", "PC window presets on 1080p must be strictly distinct (compact < medium < large): %s / %s / %s" % [str(sz_cmp), str(sz_med), str(sz_lrg)])
+		for sz_chk in [sz_cmp, sz_med, sz_lrg, sz_clamp]:
+			if absf((float(sz_chk.x) / float(sz_chk.y)) - (9.0 / 16.0)) > 0.02:
+				_fail("SCENES", "PC window size lost 9:16 aspect ratio: %s" % str(sz_chk))
+		if sz_clamp.y > 728 - 54:
+			_fail("SCENES", "PC large window on 768p laptop left insufficient titlebar clearance: %s" % str(sz_clamp))
+
+		var ts_root := VBoxContainer.new()
+		var ts_lbl := Label.new()
+		ts_lbl.add_theme_font_size_override("font_size", 12)
+		var ts_btn := Button.new()
+		ts_btn.add_theme_font_size_override("font_size", 12)
+		var ts_skip := Label.new()
+		ts_skip.set_meta("skip_readability_scale", true)
+		ts_skip.add_theme_font_size_override("font_size", 10)
+		ts_root.add_child(ts_lbl)
+		ts_root.add_child(ts_btn)
+		ts_root.add_child(ts_skip)
+		root.add_child(ts_root)
+		uistyle_s.apply_global_text_scale(ts_root, 2)
+		if ts_lbl.get_theme_font_size("font_size") != 14 or ts_btn.get_theme_font_size("font_size") != 13 or ts_skip.get_theme_font_size("font_size") != 10:
+			_fail("SCENES", "apply_global_text_scale(+2) unexpected sizes: lbl=%d btn=%d skip=%d" % [ts_lbl.get_theme_font_size("font_size"), ts_btn.get_theme_font_size("font_size"), ts_skip.get_theme_font_size("font_size")])
+		uistyle_s.apply_global_text_scale(ts_root, 4)
+		if ts_lbl.get_theme_font_size("font_size") != 16 or ts_btn.get_theme_font_size("font_size") != 14 or ts_skip.get_theme_font_size("font_size") != 10:
+			_fail("SCENES", "apply_global_text_scale(+4) unexpected sizes: lbl=%d btn=%d skip=%d" % [ts_lbl.get_theme_font_size("font_size"), ts_btn.get_theme_font_size("font_size"), ts_skip.get_theme_font_size("font_size")])
+		uistyle_s.apply_global_text_scale(ts_root, 0)
+		if ts_lbl.get_theme_font_size("font_size") != 12 or ts_btn.get_theme_font_size("font_size") != 12:
+			_fail("SCENES", "apply_global_text_scale(0) failed to revert cleanly: lbl=%d btn=%d" % [ts_lbl.get_theme_font_size("font_size"), ts_btn.get_theme_font_size("font_size")])
+		ts_root.queue_free()
+
+		var disp_panel_res: Dictionary = uistyle_s.build_display_settings_panel(false, Callable(), true)
+		var disp_node: PanelContainer = disp_panel_res.get("root", null)
+		if disp_node == null:
+			_fail("SCENES", "UIStyle.build_display_settings_panel returned null")
+		else:
+			root.add_child(disp_node)
+			await process_frame
+			for req_btn in ["BtnTextScale_normal", "BtnTextScale_large", "BtnTextScale_xlarge", "BtnPcWindow_compact", "BtnPcWindow_medium", "BtnPcWindow_large", "BtnPcWindow_maximized", "BtnPcWindow_fullscreen"]:
+				if disp_node.find_child(req_btn, true, false) == null:
+					_fail("SCENES", "DisplaySettingsPanel missing expected button: %s" % req_btn)
+			disp_node.queue_free()
+			await process_frame
+
+		# Verify NO modal overflows 540px horizontally when default text_scale = "xlarge" (+4px)
+		if gd.normalize_text_scale("") != "xlarge":
+			_fail("SCENES", "Default text scale should be xlarge (+4)")
+		var snap_ts_mode: String = gd.settings_text_scale
+		var snap_unl_audit: Array = gd.player_unlocked_ids.duplicate()
+		gd.settings_text_scale = "xlarge"
+		for k_id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]:
+			if gd.pokemon_catalog.has(k_id) and not (k_id in gd.player_unlocked_ids):
+				gd.player_unlocked_ids.append(k_id)
+		var mm_res = load("res://scenes/main_menu.tscn")
+		if mm_res:
+			var mm_inst: Control = mm_res.instantiate()
+			root.add_child(mm_inst)
+			await process_frame
+			await process_frame
+			uistyle_s.apply_global_text_scale(mm_inst, 4)
+			mm_inst._on_quick_battle_pressed()
+			await process_frame
+			await process_frame
+			var modal_boxes: Array = [
+				["TeamSelectModal", "TeamSelectModal/Box"],
+				["SettingsModal", "SettingsModal/SettingsBox"],
+				["CollectionModal", "CollectionModal/GridView"],
+				["ShopModal", "ShopModal/Box"],
+				["CampaignHubModal", "CampaignHubModal/Box"],
+				["DailyModal", "DailyModal/DailyBox"],
+				["FriendsModal", "FriendsModal/FriendsBox"],
+				["ProfileModal", "ProfileModal/ProfileBox"],
+				["AchievementsModal", "AchievementsModal/Box"]
+			]
+			for mb in modal_boxes:
+				var m_root = mm_inst.get_node_or_null(str(mb[0]))
+				var m_box = mm_inst.get_node_or_null(str(mb[1]))
+				if m_root and m_box and m_box is Control:
+					m_root.visible = true
+					await process_frame
+					var box_ctrl := m_box as Control
+					var min_w: float = box_ctrl.get_combined_minimum_size().x
+					if box_ctrl.size.x > 544.0 or min_w > 544.0:
+						_fail("SCENES", "Modal horizontal overflow at xlarge (+4) text: %s width=%.1f min_w=%.1f (>540)" % [str(mb[1]), box_ctrl.size.x, min_w])
+					m_root.visible = false
+
+			# Verify NO notifications appear while tutorial_completed == false,
+			# multi-page tutorial modals split cleanly, and final step opens Trainer's Guide
+			var snap_tut_done: bool = gd.tutorial_completed
+			var snap_tut_step: int = gd.tutorial_step
+			gd.tutorial_completed = false
+			gd.tutorial_step = 2
+			mm_inst._refresh_notifications_from_local_state(true)
+			mm_inst._check_pending_achievement_notifications()
+			if mm_inst._can_show_notif_toast_now() or not mm_inst._notif_items.is_empty():
+				_fail("SCENES", "Notifications leaked before tutorial completion!")
+			if mm_inst.achievement_notif_modal != null and mm_inst.achievement_notif_modal.visible:
+				_fail("SCENES", "Achievement notification modal appeared before tutorial completion!")
+			mm_inst._show_tutorial_step1_intro_guidance()
+			await process_frame
+			if not mm_inst.tutorial_confirm_modal or not mm_inst.tutorial_confirm_modal.visible or not mm_inst.tutorial_confirm_title_lbl.text.contains("(1/2)"):
+				_fail("SCENES", "Step 1 tutorial did not open as multi-page card (1/2): %s" % (mm_inst.tutorial_confirm_title_lbl.text if mm_inst.tutorial_confirm_title_lbl else "null"))
+			mm_inst._on_confirm_start_tutorial_pressed()
+			await process_frame
+			if not mm_inst.tutorial_confirm_modal.visible or not mm_inst.tutorial_confirm_title_lbl.text.contains("(2/2)"):
+				_fail("SCENES", "Step 1 tutorial failed to advance to card (2/2): %s" % (mm_inst.tutorial_confirm_title_lbl.text if mm_inst.tutorial_confirm_title_lbl else "null"))
+			mm_inst.tutorial_confirm_modal.visible = false
+			gd.tutorial_completed = true
+			mm_inst._show_tutorial_completed_lobby_map()
+			await process_frame
+			if mm_inst._trainer_guide_modal == null or not mm_inst._trainer_guide_modal.visible:
+				_fail("SCENES", "Final tutorial step did not open Trainer's Guide modal!")
+			if mm_inst.tutorial_confirm_modal.visible:
+				_fail("SCENES", "Old final tutorial prompt modal should not appear when redirecting to Trainer's Guide!")
+			var g_banner = mm_inst._trainer_guide_modal.find_child("TutorialDoneGuideBanner", true, false)
+			if g_banner == null or not g_banner.visible:
+				_fail("SCENES", "Trainer's Guide did not show TutorialDoneGuideBanner after tutorial completion")
+
+			# Verify Skip Tutorial button & rewards (30 Diamonds, 20 Gold, Starter + Stage 1 unlocked)
+			var snap_skip_save = gd.get_save_dict()
+			gd.tutorial_completed = false
+			gd.tutorial_reward_claimed = false
+			gd.tutorial_step = 1
+			gd.tutorial_starter_id = -1
+			gd.player_diamonds = 0
+			gd.set_active_campaign_gold(0)
+			gd.player_unlocked_ids.clear()
+			mm_inst._show_tutorial_step1_intro_guidance()
+			await process_frame
+			if not mm_inst.btn_skip_tutorial or not mm_inst.btn_skip_tutorial.visible:
+				_fail("SCENES", "Skip Tutorial button missing or hidden during Step 1 tutorial")
+			var skip_res: Dictionary = gd.complete_tutorial_via_skip(1) # Charmander -> Charmeleon (id 6)
+			if not gd.tutorial_completed or gd.tutorial_step != 6:
+				_fail("SCENES", "complete_tutorial_via_skip did not mark tutorial completed")
+			if gd.player_diamonds < 30 or gd.get_active_campaign_gold() < 20:
+				_fail("SCENES", "complete_tutorial_via_skip expected >=30 Diamonds & >=20 Gold, got %dD / %dG" % [gd.player_diamonds, gd.get_active_campaign_gold()])
+			if not gd.is_pokemon_unlocked(1) or not gd.is_pokemon_unlocked(6):
+				_fail("SCENES", "complete_tutorial_via_skip failed to unlock both Starter (1) and Stage 1 (6): %s" % str(skip_res))
+			gd.apply_save_dict(snap_skip_save, false, true)
+			gd.tutorial_completed = snap_tut_done
+			gd.tutorial_step = snap_tut_step
+
+			mm_inst.queue_free()
+			await process_frame
+		gd.player_unlocked_ids.clear()
+		for uid in snap_unl_audit:
+			gd.player_unlocked_ids.append(int(uid))
+		gd.settings_text_scale = snap_ts_mode
 
 	if errors.size() == before:
 		passed_suites += 1

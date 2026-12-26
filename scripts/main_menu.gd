@@ -167,6 +167,9 @@ var tutorial_confirm_title_lbl: Label = null
 var tutorial_confirm_msg_lbl: Control = null
 var btn_confirm_tutorial: Button = null
 var btn_cancel_tutorial: Button = null
+var btn_skip_tutorial: Button = null
+var _skipping_tutorial_to_starter: bool = false
+var _tutorial_cancel_opens_guide: bool = false
 
 # --- MODAL CAMPAÑA (TORNEO POKÉMON & CAMPAMENTO) ---
 const CampaignTrackDiagram = preload("res://scripts/campaign_track_diagram.gd")
@@ -5549,7 +5552,12 @@ func _setup_tutorial_confirmation_modal() -> void:
 	btn_cancel_tutorial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_cancel_tutorial.custom_minimum_size = Vector2(0, 38)
 	_apply_retro_button_style(btn_cancel_tutorial, Color(0.35, 0.35, 0.40), Color(0.50, 0.50, 0.55), false)
-	btn_cancel_tutorial.pressed.connect(func(): tutorial_confirm_modal.visible = false)
+	btn_cancel_tutorial.pressed.connect(func():
+		tutorial_confirm_modal.visible = false
+		if _tutorial_cancel_opens_guide:
+			_tutorial_cancel_opens_guide = false
+			_open_trainer_guide("combat", true)
+	)
 	btn_row.add_child(btn_cancel_tutorial)
 	
 	btn_confirm_tutorial = Button.new()
@@ -5560,8 +5568,20 @@ func _setup_tutorial_confirmation_modal() -> void:
 	btn_confirm_tutorial.pressed.connect(_on_confirm_start_tutorial_pressed)
 	btn_row.add_child(btn_confirm_tutorial)
 
-func _show_tutorial_prompt_modal(title: String, msg_bbcode: String, btn_text: String, callback: Callable = Callable()) -> void:
+	btn_skip_tutorial = Button.new()
+	btn_skip_tutorial.name = "BtnSkipTutorial"
+	btn_skip_tutorial.text = "⏭️ Skip Tutorial"
+	btn_skip_tutorial.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_skip_tutorial.custom_minimum_size = Vector2(0, 34)
+	btn_skip_tutorial.focus_mode = Control.FOCUS_NONE
+	btn_skip_tutorial.visible = false
+	_apply_retro_button_style(btn_skip_tutorial, Color(0.18, 0.25, 0.38), Color(0.45, 0.65, 0.90), false)
+	btn_skip_tutorial.pressed.connect(_on_skip_tutorial_pressed)
+	vbox.add_child(btn_skip_tutorial)
+
+func _show_tutorial_prompt_modal(title: String, msg_bbcode: String, btn_text: String, callback: Callable = Callable(), allow_skip: bool = false) -> void:
 	_setup_tutorial_confirmation_modal()
+	_tutorial_cancel_opens_guide = false
 	tutorial_confirm_title_lbl.text = title
 	if tutorial_confirm_msg_lbl is RichTextLabel:
 		tutorial_confirm_msg_lbl.text = msg_bbcode
@@ -5569,7 +5589,113 @@ func _show_tutorial_prompt_modal(title: String, msg_bbcode: String, btn_text: St
 		tutorial_confirm_msg_lbl.text = msg_bbcode.replace("[b]", "").replace("[/b]", "")
 	btn_confirm_tutorial.text = btn_text
 	btn_cancel_tutorial.visible = false
+	if btn_skip_tutorial:
+		btn_skip_tutorial.visible = (allow_skip and not GameData.tutorial_completed)
+		btn_skip_tutorial.text = GameData.tr_text("⏭️ Skip Tutorial (Choose Starter + Stage 1)", "⏭️ Saltar Tutorial (Elegir Inicial + Fase 1)")
 	tutorial_prompt_callback = callback
+	tutorial_confirm_modal.visible = true
+
+## Muestra un tutorial dividido en múltiples recuadros cortos (1/N, 2/N...) para evitar ventanas saturadas de texto.
+func _show_tutorial_pages_modal(pages: Array[Dictionary], final_callback: Callable = Callable(), page_idx: int = 0, allow_skip: bool = true) -> void:
+	if pages.is_empty() or page_idx >= pages.size():
+		if final_callback.is_valid():
+			final_callback.call()
+		return
+	var p: Dictionary = pages[page_idx]
+	var total: int = pages.size()
+	var is_last: bool = (page_idx >= total - 1)
+	var raw_title: String = str(p.get("title", ""))
+	var title_with_step: String = ("%s (%d/%d)" % [raw_title, page_idx + 1, total]) if total > 1 else raw_title
+	var msg: String = str(p.get("msg", ""))
+	var default_next: String = GameData.tr_text("Next ➡️", "Siguiente ➡️") if not is_last else GameData.tr_text("Understood ➡️", "Entendido ➡️")
+	var btn_txt: String = str(p.get("btn", default_next))
+	var next_cb: Callable = final_callback if is_last else func():
+		_show_tutorial_pages_modal(pages, final_callback, page_idx + 1, allow_skip)
+	_show_tutorial_prompt_modal(title_with_step, msg, btn_txt, next_cb, allow_skip)
+
+func _on_skip_tutorial_pressed() -> void:
+	if GameData.tutorial_completed:
+		return
+	_setup_tutorial_confirmation_modal()
+	tutorial_confirm_title_lbl.text = GameData.tr_text("⏭️ Skip Tutorial?", "⏭️ ¿Saltar el Tutorial?")
+	tutorial_confirm_msg_lbl.text = GameData.tr_text(
+		"You will immediately receive all starter & tutorial rewards:\n\n" +
+		"• [color=gold][b]💎 25 Starter + 5 Bonus Diamonds (30 💎 total)[/b][/color]\n" +
+		"• [color=gold][b]💰 20 Starting Gold (G)[/b][/color]\n" +
+		"• [color=#4ADE80][b]🌟 Choose your Starter Pokémon + 🎁 its Stage 1 Evolution FREE![/b][/color]\n" +
+		"• [b]🔓 Instant unlock[/b] of Adventure, Stadium, Online & Full Lobby.\n\n" +
+		"💡 [i]You can check the Trainer's Guide or replay the Tutorial anytime in ⚙️ Settings.[/i]",
+		"Recibirás de inmediato todas las recompensas iniciales y del tutorial:\n\n" +
+		"• [color=gold][b]💎 25 Diamantes iniciales + 5 de bono (30 💎 total)[/b][/color]\n" +
+		"• [color=gold][b]💰 20 de Oro inicial (G)[/b][/color]\n" +
+		"• [color=#4ADE80][b]🌟 Eliges tu Pokémon Inicial + 🎁 ¡te regalamos su Fase 1![/b][/color]\n" +
+		"• [b]🔓 Desbloqueo inmediato[/b] de Aventura, Stadium, Online y todo el Lobby.\n\n" +
+		"💡 [i]Podrás consultar la Guía o repetir el Tutorial cuando quieras en ⚙️ Ajustes.[/i]"
+	)
+	btn_cancel_tutorial.text = GameData.tr_text("⬅ Keep Tutorial", "⬅ Seguir Tutorial")
+	btn_cancel_tutorial.visible = true
+	if btn_skip_tutorial:
+		btn_skip_tutorial.visible = false
+	btn_confirm_tutorial.text = GameData.tr_text("🌟 Choose Starter & Skip ➡️", "🌟 Elegir Inicial y Saltar ➡️")
+	tutorial_prompt_callback = func():
+		if GameData.tutorial_starter_id >= 0:
+			_finalize_skip_tutorial_with_starter(GameData.tutorial_starter_id)
+		else:
+			_skipping_tutorial_to_starter = true
+			_open_starter_selection_modal()
+	tutorial_confirm_modal.visible = true
+
+func _finalize_skip_tutorial_with_starter(starter_id: int) -> void:
+	_skipping_tutorial_to_starter = false
+	var res: Dictionary = GameData.complete_tutorial_via_skip(starter_id)
+	if starter_select_modal:
+		starter_select_modal.visible = false
+	if shop_modal:
+		shop_modal.visible = false
+	if campaign_modal:
+		campaign_modal.visible = false
+	if pack_reveal_box:
+		pack_reveal_box.visible = false
+	if pack_showoff_box:
+		pack_showoff_box.visible = false
+		showoff_timer_token += 1
+	_update_lobby_header_badge()
+	refresh_cards_data_from_catalog()
+
+	var s_name: String = str(res.get("starter_name", "Starter"))
+	var s1_name: String = str(res.get("stage1_name", "Stage 1"))
+	var tot_d: int = int(res.get("total_diamonds", GameData.player_diamonds))
+	var tot_g: int = int(res.get("total_gold", GameData.get_active_campaign_gold()))
+
+	_setup_tutorial_confirmation_modal()
+	tutorial_confirm_title_lbl.text = GameData.tr_text("🎉 Welcome to Battle Frontier!", "🎉 ¡Bienvenido a Battle Frontier!")
+	tutorial_confirm_msg_lbl.text = GameData.tr_text(
+		"Tutorial skipped! Your rewards have been added to your account:\n\n" +
+		"• [color=#4ADE80][b]🌟 Starter:[/b][/color] [b]%s[/b]\n" +
+		"• [color=#38BDF8][b]🎁 Free Stage 1 Gift:[/b][/color] [b]%s[/b]\n" +
+		"• [color=gold][b]💎 Diamonds:[/b][/color] [b]%d 💎[/b] (initial + tutorial bonus)\n" +
+		"• [color=gold][b]💰 Gold:[/b][/color] [b]%d G[/b]\n\n" +
+		"📖 You can consult all rules anytime in [b]⚙️ Settings → 📖 Guide[/b].",
+		"¡Tutorial saltado! Tus recompensas ya están en tu cuenta:\n\n" +
+		"• [color=#4ADE80][b]🌟 Inicial elegido:[/b][/color] [b]%s[/b]\n" +
+		"• [color=#38BDF8][b]🎁 Fase 1 de regalo:[/b][/color] [b]%s[/b]\n" +
+		"• [color=gold][b]💎 Diamantes:[/b][/color] [b]%d 💎[/b] (iniciales + bono del tutorial)\n" +
+		"• [color=gold][b]💰 Oro:[/b][/color] [b]%d G[/b]\n\n" +
+		"📖 Puedes consultar todas las reglas cuando quieras en [b]⚙️ Ajustes → 📖 Guía[/b]."
+	) % [s_name, s1_name, tot_d, tot_g]
+	btn_cancel_tutorial.text = GameData.tr_text("📖 Open Guide", "📖 Ver Guía")
+	btn_cancel_tutorial.visible = true
+	if btn_skip_tutorial:
+		btn_skip_tutorial.visible = false
+	btn_confirm_tutorial.text = GameData.tr_text("🚀 Enter Lobby!", "🚀 ¡Ir al Lobby!")
+	# Re-wire cancel temporarily to open guide if clicked from this reward screen
+	_tutorial_cancel_opens_guide = true
+	tutorial_prompt_callback = func():
+		_tutorial_cancel_opens_guide = false
+		_refresh_notifications_from_local_state(true)
+		_poll_cloud_notifications(true)
+		_check_update_silently_for_notifications()
+		_check_pending_achievement_notifications()
 	tutorial_confirm_modal.visible = true
 
 func _show_tutorial_confirmation_modal() -> void:
@@ -5590,11 +5716,16 @@ func _show_tutorial_confirmation_modal() -> void:
 		btn_confirm_tutorial.text = GameData.tr_text("⚔️ Start Tutorial", "⚔️ Iniciar Tutorial")
 	btn_cancel_tutorial.text = GameData.tr_text("Cancel", "Cancelar")
 	btn_cancel_tutorial.visible = true
+	_tutorial_cancel_opens_guide = false
+	if btn_skip_tutorial:
+		btn_skip_tutorial.visible = (not GameData.tutorial_completed)
+		btn_skip_tutorial.text = GameData.tr_text("⏭️ Skip Tutorial (Choose Starter + Stage 1)", "⏭️ Saltar Tutorial (Elegir Inicial + Fase 1)")
 	tutorial_prompt_callback = Callable()
 	tutorial_confirm_modal.visible = true
 
 func _show_tutorial_prompt_for_locked_episode() -> void:
 	_setup_tutorial_confirmation_modal()
+	_tutorial_cancel_opens_guide = false
 	tutorial_confirm_title_lbl.text = GameData.tr_text("🔒 Adventure Mode is Locked!", "🔒 ¡Modo Aventura Bloqueado!")
 	tutorial_confirm_msg_lbl.text = GameData.tr_text(
 		"You must complete the Battle Tutorial first before entering Adventure Mode!\n\nWould you like to start the Tutorial now?",
@@ -5603,6 +5734,9 @@ func _show_tutorial_prompt_for_locked_episode() -> void:
 	btn_confirm_tutorial.text = GameData.tr_text("🎓 Start Tutorial", "🎓 Iniciar Tutorial")
 	btn_cancel_tutorial.text = GameData.tr_text("Cancel", "Cancelar")
 	btn_cancel_tutorial.visible = true
+	if btn_skip_tutorial:
+		btn_skip_tutorial.visible = (not GameData.tutorial_completed)
+		btn_skip_tutorial.text = GameData.tr_text("⏭️ Skip Tutorial (Choose Starter + Stage 1)", "⏭️ Saltar Tutorial (Elegir Inicial + Fase 1)")
 	tutorial_prompt_callback = Callable()
 	tutorial_confirm_modal.visible = true
 
@@ -5635,13 +5769,11 @@ func _start_tutorial_flow_or_settings() -> void:
 		_begin_onboarding_achievements_or_tutorial()
 
 func _begin_onboarding_achievements_or_tutorial() -> void:
+	# Otorga silenciosamente el regalo inicial (💎 25 + 💰 20 G) sin mostrar ninguna notificación hasta completar el tutorial.
 	GameData.ensure_start_adventure_achievement()
 	_update_lobby_header_badge()
-	if GameData.has_pending_achievement_notifications():
-		_pending_tutorial_after_achievements = true
-		_check_pending_achievement_notifications()
-	else:
-		_show_tutorial_step1_intro_guidance()
+	_refresh_notifications_from_local_state(false)
+	_show_tutorial_step1_intro_guidance()
 
 func _show_initial_settings_popup() -> void:
 	_pending_tutorial_after_settings = true
@@ -5673,75 +5805,60 @@ func _show_tutorial_step1_intro_guidance() -> void:
 		changed_gift = true
 	if changed_gift:
 		GameData.save_profile()
-	_show_tutorial_prompt_modal(
-		GameData.tr_text("📦 Step 1: Open Your First Booster Pack!", "📦 Paso 1: ¡Abre tu Primer Sobre!"),
-		GameData.tr_text(
-			"Great! With your [color=gold][b]🏆 Start Adventure[/b][/color] reward ([b]💎 25 + 💰 20 G[/b]), you're ready to start collecting cards:\n\n" +
-			"• [b]📦 Regional Booster Packs (10 💎):[/b] Choose Kanto, Johto, Hoenn, Sinnoh, or Overall. Every card has a [b]1% Legendary[/b] rate plus [b]✨ Legendary Protection[/b] (guaranteed on pack #36 & 65% anti-duplicate once you own ≥2 copies).\n" +
-			"• [b]🔴 Bonus Capture (3 / 7 / 15 G):[/b] Whenever you pull a NEW Pokémon, you can toss Poké Balls for [b]+1 extra copy[/b] (useful for Card Upgrades!) while always keeping your pulled card.\n\n" +
-			"Tap below to visit the Shop and open your first Booster Pack!",
-			"¡Genial! Con tu recompensa del logro [color=gold][b]🏆 Iniciar Aventura[/b][/color] ([b]💎 25 + 💰 20 G[/b]), ya puedes comenzar tu colección:\n\n" +
-			"• [b]📦 Sobres Regionales (10 💎):[/b] Elige Kanto, Johto, Hoenn, Sinnoh o General. Cada carta tiene [b]1% Legendario[/b] más [b]✨ Protección Legendaria[/b] (garantizado al sobre #36 y 65% anti-duplicado si ya tienes ≥2 copias).\n" +
-			"• [b]🔴 Captura Extra (3 / 7 / 15 G):[/b] Al descubrir un Pokémon NUEVO en un sobre, puedes lanzar Pokébolas para ganar [b]+1 copia extra[/b] (ideal para mejoras) sin arriesgar tu carta.\n\n" +
-			"¡Toca abajo para ir a la Tienda y abrir tu primer sobre!"
-		),
-		GameData.tr_text("🛒 Open First Pack ➡️", "🛒 Abrir mi Primer Sobre ➡️"),
-		func():
-			_on_shop_pressed()
+	var step1_pages: Array[Dictionary] = [
+		{
+			"title": GameData.tr_text("📦 Open Your First Pack", "📦 Abre tu Primer Sobre"),
+			"msg": GameData.tr_text(
+				"Welcome! You start with [color=gold][b]💎 25 + 💰 20 G[/b][/color].\n\nIn the Shop you can open [b]Regional Packs (10 💎)[/b] from Kanto, Johto, Hoenn, Sinnoh, or Overall — with [b]1% Legendary[/b] chance and guaranteed Pity at pack #36.",
+				"¡Bienvenido! Empiezas con [color=gold][b]💎 25 + 💰 20 G[/b][/color].\n\nEn la Tienda puedes abrir [b]Sobres Regionales (10 💎)[/b] de Kanto, Johto, Hoenn, Sinnoh o General, con [b]1% Legendario[/b] y garantía al sobre #36."
+			)
+		},
+		{
+			"title": GameData.tr_text("🔴 Bonus Capture", "🔴 Captura Extra"),
+			"msg": GameData.tr_text(
+				"Whenever you pull a [b]NEW Pokémon[/b], you can toss Poké Balls ([b]3 / 7 / 15 G[/b]) for [b]+1 extra copy[/b] (great for upgrades) while always keeping your card.\n\nTap below to open your first Booster Pack!",
+				"Cada vez que saques un Pokémon [b]NUEVO[/b], podrás lanzar Pokébolas ([b]3 / 7 / 15 G[/b]) para ganar [b]+1 copia extra[/b] sin arriesgar tu carta.\n\n¡Toca abajo para abrir tu primer sobre!"
+			),
+			"btn": GameData.tr_text("🛒 Open First Pack ➡️", "🛒 Abrir mi Primer Sobre ➡️")
+		}
+	]
+	_show_tutorial_pages_modal(step1_pages, func():
+		_on_shop_pressed()
 	)
 
 func _show_card_anatomy_and_starter_modal() -> void:
-	_show_tutorial_prompt_modal(
-		GameData.tr_text("🃏 Combat Essentials & Card Anatomy", "🃏 Reglas de Combate y Anatomía de Carta"),
-		GameData.tr_text(
-			"Awesome pull! Here are the core rules you'll see in every battle:\n\n" +
-			"• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Faster SPD strikes first; Speed buffs/debuffs scale proportionally (%).\n" +
-			"• [b]⚖️ 18-Type Chart:[/b] Weaknesses deal [b]x2 DMG[/b] and Resistances [b]x0.5 DMG[/b] (no stacking, no x0 immunities). Tap [b]⚖️ Types[/b] anytime in battle!\n" +
-			"• [b]⚡ Variable Energy & MISS!:[/b] Choose how much Energy to spend on flexible moves. A [b]MISS![/b] refunds half your spent Energy (min. 1⚡).\n" +
-			"• [b]⏫ Level (Lv.X), 🍃 Nature & 🔍 Inspector:[/b] Both teams show their upgrade level and Nature live in battle; tap [b]🔍[/b] on any card to read its Passive Ability.\n" +
-			"• [b]🧪 Status Conditions:[/b] Max 1 Major Status at a time (Burn, Poison, Paralyze, Sleep, Freeze) with classic type immunities & 1-round expiry immunity.\n\n" +
-			"Now choose your [color=gold][b]Starter Pokémon[/b][/color] from across the 4 regions!",
-			"¡Buen sobre! Estas son las reglas clave que verás en cada combate:\n\n" +
-			"• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Quien tenga mayor SPD ataca primero; los cambios de velocidad escalan por porcentaje (%).\n" +
-			"• [b]⚖️ Tabla de 18 Tipos:[/b] Debilidad hace [b]x2 DMG[/b] y resistencia [b]x0.5 DMG[/b] (sin acumulación ni inmunidades x0). ¡Consulta [b]⚖️ Tipos[/b] en combate!\n" +
-			"• [b]⚡ Energía Variable y MISS!:[/b] Elige cuánta energía gastar en ataques flexibles. Al fallar ([b]MISS![/b]), recuperas la mitad (mín. 1⚡).\n" +
-			"• [b]⏫ Nivel (Lv.X), 🍃 Naturaleza y 🔍 Lupa:[/b] Ambos equipos muestran su nivel y naturaleza en combate; toca [b]🔍[/b] en cualquier carta para ver su Habilidad Pasiva.\n" +
-			"• [b]🧪 Estados Negativos:[/b] Máx. 1 estado principal a la vez (Quemadura, Veneno, Parálisis, Sueño, Congelación) con inmunidades elementales y 1 ronda inmune al vencer.\n\n" +
-			"¡Ahora elige a tu [color=gold][b]Pokémon Inicial[/b][/color] de entre las 4 regiones!"
-		),
-		GameData.tr_text("🌟 Choose Starter Pokémon ➡️", "🌟 Elegir Pokémon Inicial ➡️"),
-		func():
-			_open_starter_selection_modal()
+	var anatomy_pages: Array[Dictionary] = [
+		{
+			"title": GameData.tr_text("🃏 Combat Stats & Types", "🃏 Stats y Tipos"),
+			"msg": GameData.tr_text(
+				"Awesome pull! Key rules you'll use in every duel:\n\n• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Faster SPD strikes first.\n• [b]⚖️ 18-Type Chart:[/b] Weaknesses deal [b]x2[/b] and Resistances [b]x0.5[/b] (no stacking, no x0 immunities).",
+				"¡Buen sobre! Reglas clave en cada duelo:\n\n• [b]❤️ HP · ⚔️ ATK · 🛡️ DEF · ⏩ SPD:[/b] Quien tenga mayor SPD ataca primero.\n• [b]⚖️ Tabla de 18 Tipos:[/b] Debilidad hace [b]x2[/b] y resistencia [b]x0.5[/b] (sin acumulación ni x0)."
+			)
+		},
+		{
+			"title": GameData.tr_text("⚡ Energy & MISS!", "⚡ Energía y MISS!"),
+			"msg": GameData.tr_text(
+				"• [b]⚡ Variable Energy:[/b] Flexible moves let you pick how much Energy to spend.\n• [b]💨 MISS! Refund:[/b] Missing an attack refunds half your spent Energy (min. [b]1⚡[/b]).",
+				"• [b]⚡ Energía Variable:[/b] En ataques flexibles eliges cuánta Energía gastar.\n• [b]💨 Reembolso MISS!:[/b] Si fallas un ataque, recuperas la mitad de la Energía gastada (mín. [b]1⚡[/b])."
+			)
+		},
+		{
+			"title": GameData.tr_text("🔍 Inspector & Statuses", "🔍 Lupa y Estados"),
+			"msg": GameData.tr_text(
+				"• [b]🔍 Card Inspector:[/b] Tap [b]🔍[/b] on any card to check its [b]Passive Ability[/b], Level, and Nature.\n• [b]🧪 Statuses:[/b] Max 1 Major Status at a time.\n\nNow pick your [color=gold][b]Starter Pokémon[/b][/color]!",
+				"• [b]🔍 Lupa de Carta:[/b] Toca [b]🔍[/b] en cualquier carta para ver su [b]Habilidad Pasiva[/b], Nivel y Naturaleza.\n• [b]🧪 Estados:[/b] Máx. 1 estado principal a la vez.\n\n¡Ahora elige a tu [color=gold][b]Pokémon Inicial[/b][/color]!"
+			),
+			"btn": GameData.tr_text("🌟 Choose Starter ➡️", "🌟 Elegir Inicial ➡️")
+		}
+	]
+	_show_tutorial_pages_modal(anatomy_pages, func():
+		_open_starter_selection_modal()
 	)
 
 func _show_tutorial_completed_lobby_map() -> void:
-	_show_tutorial_prompt_modal(
-		GameData.tr_text("🗺️ Welcome to Pokémon Battle Frontier!", "🗺️ ¡Bienvenido a Pokémon Battle Frontier!"),
-		GameData.tr_text(
-			"Training complete! Here is your quick guide to every system in the game:\n\n" +
-			"[color=gold][b]💰 3 Currencies & Card Progression:[/b][/color]\n" +
-			"• [b]💎 Diamonds:[/b] Regional Booster Packs (✨ Pity at #36 + 65% anti-dupe) & Gold Packs in Shop.\n" +
-			"• [b]💰 Gold (G):[/b] Camp items, Evolution Stones, Poké Balls, Mints & [b]Card Upgrades[/b] (Lv.4/7/10 use duplicates from each stage: Basic → Stage 1 → Stage 2).\n" +
-			"• [b]🍬 Rare Candies:[/b] Recycle duplicates → craft Common–Epic in the Hidden Shop, or trade [b]400 🍬 → 🍃 Mint[/b] / [b]500 🍬 → ✨ Special Pack[/b].\n\n" +
-			"[color=#38BDF8][b]⚔️ Modes, Difficulty & Team Building:[/b][/color]\n" +
-			"• [b]🎚️ 3 AI Difficulties:[/b] [b]🟢 Easy (50%)[/b] to learn, [b]🟡 Normal (100%)[/b] ranked standard, and [b]🔴 Hard (150% +25% EXP)[/b] for [b]👑 MASTER[/b] badges!\n" +
-			"• [b]🥚 Highest-Form Team Select:[/b] In Adventure, Stadium, Co-op 2v2 & Tourneys, pick your highest unlocked evolution (even multiple branches like Vaporeon + Jolteon) — they start Basic & evolve straight to that form!\n" +
-			"• [b]🌐 Online, 👑 8-Category Ranking & 💬 Discord:[/b] Play PvP 1v1, 8-Player Tourneys & [b]Co-op 2v2[/b], climb All-Time or Active (30d) rankings, and join our Discord!\n\n" +
-			"💡 [i]Revisit the full Trainer's Guide anytime in ⚙️ Settings.[/i]",
-			"¡Entrenamiento completado! Aquí tienes el resumen de todos los sistemas del juego:\n\n" +
-			"[color=gold][b]💰 Las 3 Monedas y Mejoras:[/b][/color]\n" +
-			"• [b]💎 Diamantes:[/b] Sobres regionales (✨ Pity al #36 + 65% anti-duplicado) y Paquetes de Oro en la Tienda.\n" +
-			"• [b]💰 Oro (G):[/b] Objetos de campaña, Piedras Evolutivas, Pokébolas, Mentas y [b]Mejoras de Carta[/b] (Lv.4/7/10 piden copias de cada fase: Básico → Fase 1 → Fase 2).\n" +
-			"• [b]🍬 Rare Candies:[/b] Recicla repetidas → fabrica Common–Epic en Tienda Oculta, o canjea [b]400 🍬 → 🍃 Menta[/b] / [b]500 🍬 → ✨ Sobre Especial[/b].\n\n" +
-			"[color=#38BDF8][b]⚔️ Modos, Dificultades y Equipos:[/b][/color]\n" +
-			"• [b]🎚️ 3 Dificultades IA:[/b] [b]🟢 Fácil (50%)[/b] para aprender, [b]🟡 Normal (100%)[/b] competitivo, y [b]🔴 Difícil (150% +25% EXP)[/b] para sellos [b]👑 MASTER[/b].\n" +
-			"• [b]🥚 Selección por Fase Máxima:[/b] En Aventura, Stadium, Co-op 2v2 y Torneos eliges la fase más alta desbloqueada (incluso varias ramas como Vaporeon + Jolteon); inician en Básico hacia esa evolución fija.\n" +
-			"• [b]🌐 Online, 👑 Ranking (8 Categorías) y 💬 Discord:[/b] Juega PvP 1v1, Torneos de 8 y [b]Co-op 2v2[/b], compite en Histórico o Activos (30d) y únete a Discord.\n\n" +
-			"💡 [i]Consulta la Guía completa cuando quieras en ⚙️ Ajustes.[/i]"
-		),
-		GameData.tr_text("🚀 Let's Play! ➡️", "🚀 ¡A Jugar! ➡️"),
-		func(): pass
-	)
+	# En lugar de un modal largo final, abrir directamente la Guía del Entrenador
+	# para que el jugador descubra dónde consultar toda la información del juego.
+	_open_trainer_guide("combat", true)
 
 func _open_starter_selection_modal() -> void:
 	if tutorial_confirm_modal:
@@ -5963,6 +6080,9 @@ func _refresh_starter_cards_display() -> void:
 
 func _on_starter_selected(starter_id: int) -> void:
 	GameData.play_combat_sfx("click")
+	if _skipping_tutorial_to_starter:
+		_finalize_skip_tutorial_with_starter(starter_id)
+		return
 	GameData.set_tutorial_starter(starter_id)
 	GameData.tutorial_step = 3
 	GameData.tutorial_combat_phase = 1
@@ -6002,15 +6122,24 @@ func _show_camp_evolution_tutorial_guidance() -> void:
 		return
 		
 	if owned_stones <= 0:
-		_show_tutorial_prompt_modal(
-			GameData.tr_text("⛺ Camp & Evolution", "⛺ Campamento y Evolución"),
-			GameData.tr_text(
-				"Welcome to the Adventure Camp!\n\nHere your Pokémon heal, revive, and evolve. Your [b]%s[/b] has maxed out its EXP, and needs a [b]%s[/b] to evolve.\n\n💡 [b]3-Stop Shop Rule:[/b] In Campaigns, the Item Shop opens at the [b]Start[/b], [b]Mid-Run[/b], and [b]Pre-Final[/b] camps — while [b]Evolution Stones[/b] are always available right here!\n\n✨ Tap below to open Evolution and get your [b]%s[/b] (%d G)." % [st_name, stone_name, stone_name, GameData.ITEM_COST_STONE],
-				"¡Bienvenido al Campamento de Aventura!\n\nAquí tus Pokémon se curan, reviven y evolucionan. Tu [b]%s[/b] ya llenó su EXP y necesita una [b]%s[/b] para evolucionar.\n\n💡 [b]Tienda en 3 Paradas:[/b] En Campañas la Tienda de ítems abre al [b]Inicio[/b], a [b]Mitad de Ruta[/b] y [b]Pre-Final[/b], ¡pero las [b]Piedras Evolutivas[/b] siempre están disponibles aquí!\n\n✨ Pulsa abajo para abrir Evolución y comprar tu [b]%s[/b] (%d G)." % [st_name, stone_name, stone_name, GameData.ITEM_COST_STONE]
-			),
-			GameData.tr_text("✨ Open Evolution ➡️", "✨ Abrir Evolución ➡️"),
-			func(): _open_camp_evolution_selector(0)
-		)
+		var camp_pages: Array[Dictionary] = [
+			{
+				"title": GameData.tr_text("⛺ Adventure Camp", "⛺ Campamento de Aventura"),
+				"msg": GameData.tr_text(
+					"Welcome to Camp! Here your Pokémon heal, revive, and evolve.\n\nYour [b]%s[/b] maxed out its EXP and needs a [b]%s[/b] to evolve!" % [st_name, stone_name],
+					"¡Bienvenido al Campamento! Aquí tus Pokémon se curan, reviven y evolucionan.\n\nTu [b]%s[/b] ya llenó su EXP y necesita una [b]%s[/b] para evolucionar." % [st_name, stone_name]
+				)
+			},
+			{
+				"title": GameData.tr_text("🏪 3-Stop Shop & Stones", "🏪 Tienda y Piedras"),
+				"msg": GameData.tr_text(
+					"In Campaigns, the Item Shop opens at [b]Start[/b], [b]Mid-Run[/b], and [b]Pre-Final[/b] camps — while [b]Evolution Stones[/b] are always available right here!\n\nTap below to get your [b]%s[/b] (%d G)." % [stone_name, GameData.ITEM_COST_STONE],
+					"En Campañas, la Tienda de ítems abre al [b]Inicio[/b], [b]Mitad de Ruta[/b] y [b]Pre-Final[/b], ¡pero las [b]Piedras Evolutivas[/b] siempre están disponibles aquí!\n\nPulsa abajo para conseguir tu [b]%s[/b] (%d G)." % [stone_name, GameData.ITEM_COST_STONE]
+				),
+				"btn": GameData.tr_text("✨ Open Evolution ➡️", "✨ Abrir Evolución ➡️")
+			}
+		]
+		_show_tutorial_pages_modal(camp_pages, func(): _open_camp_evolution_selector(0))
 	else:
 		_show_tutorial_prompt_modal(
 			GameData.tr_text("✨ Ready to Evolve!", "✨ ¡Listo para Evolucionar!"),
@@ -6043,7 +6172,8 @@ func _show_camp_combat2_prompt() -> void:
 			GameData.save_profile()
 			if bgm_player and bgm_player.playing:
 				bgm_player.stop()
-			get_tree().change_scene_to_file("res://scenes/battle.tscn")
+			get_tree().change_scene_to_file("res://scenes/battle.tscn"),
+		true
 	)
 
 func open_team_select_for_campaign() -> void:
@@ -10058,14 +10188,14 @@ func build_team_select_cards_grid() -> void:
 		empty_lbl.add_theme_color_override("font_color", Color(0.65, 0.75, 0.85))
 		team_grid_cards.add_child(empty_lbl)
 	
-	const CARDS_PER_ROW = 4
+	const CARDS_PER_ROW = 3
 	var row_hbox: HBoxContainer = null
 	
 	for i in range(current_sorted_team_pool.size()):
 		if i % CARDS_PER_ROW == 0:
 			row_hbox = HBoxContainer.new()
 			row_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-			row_hbox.add_theme_constant_override("separation", 10)
+			row_hbox.add_theme_constant_override("separation", 8)
 			row_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			team_grid_cards.add_child(row_hbox)
 			
@@ -10076,14 +10206,14 @@ func build_team_select_cards_grid() -> void:
 		var theme = AssembledCardScript.TYPE_THEMES.get(type_key, AssembledCardScript.TYPE_THEMES["NORMAL"])
 		
 		var cell_vbox = VBoxContainer.new()
-		cell_vbox.custom_minimum_size = Vector2(106, 185)
+		cell_vbox.custom_minimum_size = Vector2(150, 194)
 		cell_vbox.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		cell_vbox.add_theme_constant_override("separation", 2)
 		cell_vbox.alignment = BoxContainer.ALIGNMENT_BEGIN
 		
 		# 1. Miniatura idéntica a Colección con marco temático y sprite
 		var thumb_btn = Button.new()
-		thumb_btn.custom_minimum_size = Vector2(106, 136)
+		thumb_btn.custom_minimum_size = Vector2(150, 140)
 		thumb_btn.focus_mode = Control.FOCUS_NONE
 		thumb_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		
@@ -10161,7 +10291,7 @@ func build_team_select_cards_grid() -> void:
 		btn_inspect.tooltip_text = GameData.tr_text("Inspect Pokémon Stats & Moves", "Inspeccionar Estadísticas y Movimientos")
 		btn_inspect.custom_minimum_size = Vector2(24, 24)
 		btn_inspect.size = Vector2(24, 24)
-		btn_inspect.position = Vector2(78, 4)
+		btn_inspect.position = Vector2(122, 4)
 		btn_inspect.focus_mode = Control.FOCUS_NONE
 		btn_inspect.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn_inspect.add_theme_font_size_override("font_size", 11)
@@ -10205,13 +10335,16 @@ func build_team_select_cards_grid() -> void:
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 10)
 		name_lbl.text = "#%s %s" % [p_num, card.get("short_name", "PKMN")]
-		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		cell_vbox.add_child(name_lbl)
 		
 		# 3. Estadísticas base (HP / ATK / DEF / SPD)
 		var stats_lbl = Label.new()
 		stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		stats_lbl.add_theme_font_size_override("font_size", 8)
+		stats_lbl.clip_text = true
+		stats_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var t_val = str(card.get("tier", "C")).strip_edges().to_upper()
 		if t_val == "": t_val = "C"
 		stats_lbl.text = "❤️%d ⚔️%d 🛡️%d 👟%d" % [int(card.get("hp", 10)), int(card.get("attack", 10)), int(card.get("defense", 10)), int(card.get("speed", 1))]
@@ -10221,7 +10354,7 @@ func build_team_select_cards_grid() -> void:
 		# 4. Indicador de Evolución para modos con evolución (Aventura, Stadium, Co-op 2v2, Torneo Online)
 		var show_evo_badge = (team_select_mode in ["ONLINE_COOP", "ONLINE_TOURNEY"]) or (team_select_mode == "CAMPAIGN" and not (GameData.campaign_submode in ["CHAOS", "CHAMPIONSHIP", "LAKE_OF_RAGE", "PSYCHIC_DUEL", "CELESTIAL_FLIGHT", "PRIMAL_CALL"]))
 		if show_evo_badge:
-			cell_vbox.custom_minimum_size = Vector2(106, 208)
+			cell_vbox.custom_minimum_size = Vector2(150, 218)
 			var evo_info = GameData.get_pokemon_evolution_chain_status(cid)
 			var evo_color = Color(evo_info.get("color_hex", "#78909C"))
 			
@@ -10229,7 +10362,7 @@ func build_team_select_cards_grid() -> void:
 			var thumb_evo_badge = PanelContainer.new()
 			thumb_evo_badge.mouse_filter = Control.MOUSE_FILTER_PASS
 			thumb_evo_badge.tooltip_text = evo_info.get("tooltip", "")
-			thumb_evo_badge.position = Vector2(76, 110)
+			thumb_evo_badge.position = Vector2(120, 114)
 			thumb_evo_badge.custom_minimum_size = Vector2(24, 20)
 			
 			var thumb_sb = StyleBoxFlat.new()
@@ -10370,6 +10503,8 @@ func _setup_team_select_filters() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(0, 30)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.add_theme_font_size_override("font_size", 11)
 		var r_id = rid
 		b.pressed.connect(func(): _on_team_region_pressed(r_id))
@@ -15096,6 +15231,8 @@ func _setup_collection_filters() -> void:
 		btn_r.text = reg["label"]
 		btn_r.custom_minimum_size = Vector2(0, 30)
 		btn_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_r.clip_text = true
+		btn_r.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn_r.add_theme_font_size_override("font_size", 11)
 		var rid = reg["id"]
 		btn_r.pressed.connect(func(): _on_col_region_pressed(rid))
@@ -16544,6 +16681,7 @@ func _on_language_changed(_new_lang: String) -> void:
 		btn_close_settings.text = "🌟 Continuar al Tutorial ➡️" if GameData.is_spanish() else "🌟 Continue to Tutorial ➡️"
 	_update_lobby_header_badge()
 	_refresh_settings_gba_frame_buttons()
+	_refresh_settings_display_panel()
 	_refresh_notif_settings_ui()
 	_ensure_settings_qa_button()
 	_refresh_settings_visual_polish()
@@ -16586,6 +16724,7 @@ func _on_mute_sfx_toggled(pressed: bool) -> void:
 func _on_settings_pressed() -> void:
 	_apply_audio_settings()
 	_refresh_settings_gba_frame_buttons()
+	_refresh_settings_display_panel()
 	_refresh_notif_settings_ui()
 	_ensure_settings_qa_button()
 	_refresh_settings_visual_polish()
@@ -16675,6 +16814,7 @@ func _ensure_settings_qa_button() -> void:
 	btn.text = ("🛠️ Diagnóstico" if GameData.is_spanish() else "🛠️ Diagnostics") + badge
 
 var _gba_frame_picker_refresh: Callable = Callable()
+var _display_settings_panel_refresh: Callable = Callable()
 
 func _setup_settings_gba_frame_picker() -> void:
 	var settings_box = get_node_or_null("SettingsModal/SettingsBox")
@@ -16687,12 +16827,28 @@ func _setup_settings_gba_frame_picker() -> void:
 	settings_box.add_child(panel)
 	_refresh_settings_gba_frame_buttons()
 
+	if settings_box.find_child("DisplaySettingsPanel", true, false) == null:
+		var disp_res: Dictionary = UIStyle.build_display_settings_panel(false, func():
+			_refresh_settings_display_panel()
+		)
+		var disp_panel: PanelContainer = disp_res["root"]
+		_display_settings_panel_refresh = disp_res["refresh"]
+		settings_box.add_child(disp_panel)
+		if not GameData.display_settings_changed.is_connected(_refresh_settings_display_panel):
+			GameData.display_settings_changed.connect(_refresh_settings_display_panel)
+		_refresh_settings_display_panel()
+
+func _refresh_settings_display_panel() -> void:
+	if _display_settings_panel_refresh.is_valid():
+		_display_settings_panel_refresh.call()
+
 func _refresh_settings_gba_frame_buttons() -> void:
 	if _gba_frame_picker_refresh.is_valid():
 		_gba_frame_picker_refresh.call()
 
 func _on_ui_frame_changed(_new_frame: String) -> void:
 	_refresh_settings_gba_frame_buttons()
+	_refresh_settings_display_panel()
 	_refresh_all_gba_frames()
 	_refresh_settings_visual_polish()
 
@@ -17756,6 +17912,9 @@ func _load_cloud_profile_and_enter(email: String, is_authenticated: bool = false
 
 func _show_welcome_notification() -> void:
 	if not welcome_modal:
+		return
+	if not GameData.tutorial_completed:
+		welcome_modal.visible = false
 		return
 	if not GameData.can_claim_welcome_gift():
 		welcome_modal.visible = false
@@ -19691,22 +19850,19 @@ func _refresh_achievements_ui() -> void:
 
 # --- MODAL NOTIFICACIÓN AUTOMÁTICA DE LOGRO DESBLOQUEADO (EN LOBBY) ---
 func _check_pending_achievement_notifications() -> void:
+	if not GameData.tutorial_completed:
+		return
 	if login_modal != null and login_modal.visible:
 		return
 	if settings_modal != null and settings_modal.visible:
 		return
-	if not GameData.tutorial_completed and GameData.tutorial_step == 1 and not GameData.initial_settings_shown:
+	if _trainer_guide_modal != null and is_instance_valid(_trainer_guide_modal) and _trainer_guide_modal.visible:
 		return
 	if not GameData.has_pending_achievement_notifications():
-		if _pending_tutorial_after_achievements:
-			_pending_tutorial_after_achievements = false
-			if not GameData.tutorial_completed and GameData.tutorial_step == 1:
-				_show_tutorial_step1_intro_guidance()
+		_pending_tutorial_after_achievements = false
 		return
 	if achievement_notif_modal != null and achievement_notif_modal.visible:
 		return
-	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
-		_pending_tutorial_after_achievements = true
 	var ach = GameData.peek_pending_achievement_notification()
 	if not ach.is_empty():
 		_show_achievement_notification_modal(ach)
@@ -22359,7 +22515,7 @@ const _CaptureMinigameScript = preload("res://scripts/capture_minigame_ui.gd")
 const _TrainerGuideScript = preload("res://scripts/trainer_guide_ui.gd")
 const DISCORD_INVITE_URL: String = "https://discord.gg/GN2zaCT2e"
 
-func _open_trainer_guide(initial_tab: String = "combat") -> void:
+func _open_trainer_guide(initial_tab: String = "combat", from_tutorial_complete: bool = false) -> void:
 	if _trainer_guide_modal == null or not is_instance_valid(_trainer_guide_modal):
 		_trainer_guide_modal = _TrainerGuideScript.new()
 		_trainer_guide_modal.name = "TrainerGuideModal"
@@ -22370,7 +22526,14 @@ func _open_trainer_guide(initial_tab: String = "combat") -> void:
 				settings_modal.visible = false
 			_show_tutorial_confirmation_modal()
 		)
-	_trainer_guide_modal.open_guide(initial_tab)
+		_trainer_guide_modal.guide_closed.connect(func():
+			if GameData.tutorial_completed:
+				_refresh_notifications_from_local_state(true)
+				_poll_cloud_notifications(true)
+				_check_update_silently_for_notifications()
+				_check_pending_achievement_notifications()
+		)
+	_trainer_guide_modal.open_guide(initial_tab, from_tutorial_complete)
 
 func _maybe_show_contextual_tip(tip_key: String, title_en: String, title_es: String, body_en: String, body_es: String) -> void:
 	if not GameData.tutorial_completed:
@@ -22767,11 +22930,12 @@ func _build_notif_toast_ui() -> void:
 	add_child(_notif_toast_timer)
 
 func _can_show_notif_toast_now() -> bool:
-	if not GameData.tutorial_completed and GameData.tutorial_step == 1:
+	if not GameData.tutorial_completed:
 		return false
 	var blocking_modals = [
 		login_modal,
 		_notif_center_modal,
+		_trainer_guide_modal,
 		settings_modal,
 		online_lobby_modal,
 		online_tourney_modal,
@@ -23235,8 +23399,8 @@ func _setup_settings_scroll_and_notif_panel() -> void:
 
 	scroll_vb.add_child(_notif_settings_panel)
 
-	# Orden final en SettingsScrollVBox: Idioma -> Audio -> Notificaciones -> Bordes GBA (más abajo y destacados) -> Sistema
-	var desired_order = ["LanguagePanel", "AudioPanel", "NotifSettingsPanel", "GbaFramePanel", "InfoPanel"]
+	# Orden final en SettingsScrollVBox: Idioma -> Pantalla/Texto -> Audio -> Notificaciones -> Bordes GBA -> Sistema
+	var desired_order = ["LanguagePanel", "DisplaySettingsPanel", "AudioPanel", "NotifSettingsPanel", "GbaFramePanel", "InfoPanel"]
 	var pos_idx := 0
 	for p_name in desired_order:
 		var p_node = scroll_vb.get_node_or_null(p_name)
@@ -23294,12 +23458,16 @@ func _refresh_notif_settings_ui() -> void:
 func _on_notif_poll_timeout() -> void:
 	if not is_inside_tree():
 		return
+	if not GameData.tutorial_completed:
+		return
 	if login_modal and login_modal.visible:
 		return
 	_refresh_notifications_from_local_state(true)
 	_poll_cloud_notifications(true)
 
 func _poll_cloud_notifications(allow_toast: bool = true) -> void:
+	if not GameData.tutorial_completed:
+		return
 	if _notif_cloud_poll_in_flight:
 		return
 	if not GameData.profile_is_logged_in and GameData.profile_email.strip_edges().is_empty():
@@ -23339,6 +23507,8 @@ func _poll_cloud_notifications(allow_toast: bool = true) -> void:
 		)
 
 func _check_update_silently_for_notifications() -> void:
+	if not GameData.tutorial_completed:
+		return
 	if _notif_silent_update_checked or not GameData.settings_notif_events:
 		return
 	_notif_silent_update_checked = true
@@ -23367,6 +23537,11 @@ func _check_update_silently_for_notifications() -> void:
 		http.queue_free()
 
 func _refresh_notifications_from_local_state(allow_toast: bool = false) -> void:
+	if not GameData.tutorial_completed:
+		_notif_items.clear()
+		_hide_notif_toast(true)
+		_update_all_notification_badges()
+		return
 	var is_es = GameData.is_spanish()
 	var next_items: Array[Dictionary] = []
 
@@ -23603,6 +23778,11 @@ func _get_unread_notifications_count() -> int:
 	return c
 
 func _update_all_notification_badges() -> void:
+	if not GameData.tutorial_completed:
+		_set_badge_value({"panel": _notif_bell_badge, "label": _notif_bell_badge_lbl}, 0, false)
+		for bk in ["daily", "friends", "online", "achievements", "shop"]:
+			_set_badge_value(_lobby_btn_badges.get(bk, {}), 0, false)
+		return
 	var unread = _get_unread_notifications_count()
 	_set_badge_value({"panel": _notif_bell_badge, "label": _notif_bell_badge_lbl}, unread, false)
 
